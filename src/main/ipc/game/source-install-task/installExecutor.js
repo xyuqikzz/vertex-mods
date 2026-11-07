@@ -1,5 +1,7 @@
 import { assertInstallSourceAvailable } from '../retiredSourceInstallGuard.js'
 import { inspectPackageInstallability } from '../../../services/packageInstallability.js'
+import { previewFingerprint } from '../../../services/mcp/installGuard.js'
+import { mcpText } from '../../../../shared/mcp/messages.js'
 import { withDeploymentOperationContext } from '../deploymentScopeMutationLock.js'
 import { withDeferredLocalModRefresh } from '../../data/localModRefresh.js'
 import { FAILURE_STAGE, SOURCE_INSTALL_TASK_ERROR_CODE, toPlainJson, toSafeText } from './contracts.js'
@@ -142,12 +144,17 @@ async function executeInstallItemInner(event, options = {}, dependencyOverrides 
   await assertInstallSourceAvailable({ source, filePath, installPayload })
   const type = Number(options.type || 1)
   const signal = options.signal || null
+  // 阶段回调：inspect（检查安装包）→ plan（生成安装预案）→ deploy（部署文件）。回调里可以抛出取消/暂停错误。
+  const enterPhase = (phase) => {
+    throwIfAborted(signal)
+    if (typeof options.onPhase === 'function') options.onPhase(phase)
+  }
 
   if (!filePath) {
     throw new Error('缺少待安装文件路径')
   }
 
-  throwIfAborted(signal)
+  enterPhase('inspect')
 
   let packageSupport
   try {
@@ -194,7 +201,7 @@ async function executeInstallItemInner(event, options = {}, dependencyOverrides 
   const invokeEvent = event
   if (source === 'thunderstore' || installPayload.sourceAdapter === 'thunderstore') {
     const deps = await getInstallExecutorDeps(dependencyOverrides, { thunderstore: true })
-    throwIfAborted(signal)
+    enterPhase('deploy')
     const installResult = await deps.runThunderstoreStorageOperation(() =>
       deps.thunderstoreInstallDownloadedPackages(invokeEvent, {
         community: installPayload.community || installPayload.sourceGameId,
@@ -228,6 +235,7 @@ async function executeInstallItemInner(event, options = {}, dependencyOverrides 
   const deps = await getInstallExecutorDeps(dependencyOverrides, { standard: true })
   const standardPreflightAuthorization = getStandardPreflightAuthorization(installPayload)
   const standardInstallPayload = stripStandardPreflightAuthorizationFromPayload(installPayload)
+  enterPhase('plan')
   const previewResult = await deps.inspectStandardSourceInstallPlan(
     invokeEvent,
     {
@@ -256,6 +264,12 @@ async function executeInstallItemInner(event, options = {}, dependencyOverrides 
   }
 
   const inspectToken = toSafeText(previewResult?.inspectToken || previewResult?.stagingToken)
+  if (options.mcpApproval && (!options.mcpApproval.previewFingerprint ||
+      previewFingerprint(previewResult.standardInstallPlan) !== options.mcpApproval.previewFingerprint)) {
+    throw createInstallExecutionError(mcpText(options.mcpApproval.locale, 'errors.plan_changed'), {
+      errorCode: 'plan_changed', previewResult, inspectToken
+    })
+  }
   const authorizationCheck = verifyStandardPreflightAuthorization(
     previewResult,
     standardPreflightAuthorization
@@ -282,7 +296,7 @@ async function executeInstallItemInner(event, options = {}, dependencyOverrides 
   }
 
   // PR5/A2：实际落盘部署前的最后检查点——若期间被取消，则不再启动安装。
-  throwIfAborted(signal)
+  enterPhase('deploy')
   const installResult = await deps.installStandardSourcePackage(invokeEvent, executePayload, {
     source
   })

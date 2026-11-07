@@ -473,7 +473,9 @@ onBeforeUnmount(() => {
     <ToolNotice v-if="error" tone="danger" class="page-error">
       {{ serviceText(error) }}
       <template #actions>
-        <VxButton variant="secondary" size="sm" @click="refresh">{{ tt('重试') }}</VxButton>
+        <VxButton variant="secondary" size="sm" :loading="loading" @click="refresh">{{
+          tt('重试')
+        }}</VxButton>
       </template>
     </ToolNotice>
 
@@ -524,7 +526,7 @@ onBeforeUnmount(() => {
       <ToolNotice v-if="scanError" tone="danger" class="page-error">
         {{ serviceText(scanError) }}
         <template #actions>
-          <VxButton variant="secondary" size="sm" :disabled="scanning" @click="scanLibrary">
+          <VxButton variant="secondary" size="sm" :loading="scanning" @click="scanLibrary">
             {{ tt('重试扫描') }}
           </VxButton>
         </template>

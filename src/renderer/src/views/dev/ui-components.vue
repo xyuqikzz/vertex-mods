@@ -496,6 +496,7 @@ defineOptions({ name: 'DevUiComponents' })
               <span>{{ $t('ui.taskProgress') }}</span>
               <VxProgress :value="68" />
               <VxProgress :value="42" tone="warning" />
+              <VxProgress indeterminate />
             </div>
           </div>
         </section>

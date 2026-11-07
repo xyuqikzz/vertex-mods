@@ -181,60 +181,58 @@ onBeforeUnmount(() => {
 <template>
   <div class="profile-page" :aria-busy="Boolean(busy)">
     <div class="account-row" :class="{ 'is-editing': file }">
-      <span class="account-row-label">{{ $t('ui.avatar') }}</span>
-      <div class="account-row-body">
-        <div class="avatar-line">
-          <span class="account-avatar is-sm" :class="{ 'is-replaced': file }">
-            <img
-              v-if="userStore.userInfo.avatar && !avatarFailed"
-              :src="userStore.userInfo.avatar"
-              :alt="$t('ui.currentAvatar')"
-              @error="avatarFailed = true"
-            />
-            <span v-else :aria-label="$t('home.defaultAvatar')">{{
-              getUserAvatarInitial(userStore.userInfo.nickname)
-            }}</span>
-          </span>
-          <template v-if="file">
-            <svg
-              class="avatar-arrow"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              aria-hidden="true"
-            >
-              <path d="M5 12h14M13 6l6 6-6 6"></path>
-            </svg>
-            <span class="account-avatar is-sm is-new">
-              <img :src="preview" :alt="$t('ui.newAvatarPreview')" @error="handlePreviewError" />
-            </span>
-            <span class="avatar-file">
-              <strong>{{ fileText }}</strong>
-              <span>{{ $t('ui.takesEffectImmediatelyYouCannotChangeItAgainFor30') }}</span>
-            </span>
-          </template>
-          <span v-else class="account-row-hint"
-            >{{ $t('ui.pNGJPGOrWebPUpTo512KBChangeOnce') }}</span
-          >
-        </div>
+      <div class="account-row-text">
+        <div class="account-row-label">{{ $t('ui.avatar') }}</div>
+        <p v-if="file" class="account-row-desc">
+          <strong class="avatar-file">{{ fileText }}</strong> ·
+          {{ $t('ui.takesEffectImmediatelyYouCannotChangeItAgainFor30') }}
+        </p>
+        <p v-else class="account-row-desc">{{ $t('ui.pNGJPGOrWebPUpTo512KBChangeOnce') }}</p>
         <p v-if="avatarError" class="account-error" role="alert">{{ avatarError }}</p>
-        <p v-if="avatarNotice" class="account-row-hint" role="status">{{ avatarNotice }}</p>
+        <p v-if="avatarNotice" class="account-row-desc" role="status">{{ avatarNotice }}</p>
       </div>
-      <div class="account-row-actions">
-        <span v-if="saved === 'avatar'" class="account-saved" role="status">{{ $t('ui.updated') }}</span>
+      <div class="account-row-control">
+        <span v-if="saved === 'avatar'" class="account-saved" role="status">{{
+          $t('ui.updated')
+        }}</span>
+        <span class="account-avatar is-sm" :class="{ 'is-replaced': file }">
+          <img
+            v-if="userStore.userInfo.avatar && !avatarFailed"
+            :src="userStore.userInfo.avatar"
+            :alt="$t('ui.currentAvatar')"
+            @error="avatarFailed = true"
+          />
+          <span v-else :aria-label="$t('home.defaultAvatar')">{{
+            getUserAvatarInitial(userStore.userInfo.nickname)
+          }}</span>
+        </span>
         <template v-if="file">
-          <VxButton
-            size="sm"
-            :loading="busy === 'avatar'"
-            :disabled="Boolean(busy)"
-            @click="saveAvatar"
-            >{{ avatarError ? $t('ui.retryAvatarUpload') : $t('ui.uploadAvatar') }}</VxButton
+          <svg
+            class="avatar-arrow"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            aria-hidden="true"
           >
-          <VxButton size="sm" variant="ghost" :disabled="Boolean(busy)" @click="cancelAvatar"
-            >{{ $t('ui.cancel') }}</VxButton
-          >
+            <path d="M5 12h14M13 6l6 6-6 6"></path>
+          </svg>
+          <span class="account-avatar is-sm is-new">
+            <img :src="preview" :alt="$t('ui.newAvatarPreview')" @error="handlePreviewError" />
+          </span>
+          <span class="account-row-actions">
+            <VxButton
+              size="sm"
+              :loading="busy === 'avatar'"
+              :disabled="Boolean(busy)"
+              @click="saveAvatar"
+              >{{ avatarError ? $t('ui.retryAvatarUpload') : $t('ui.uploadAvatar') }}</VxButton
+            >
+            <VxButton size="sm" variant="ghost" :disabled="Boolean(busy)" @click="cancelAvatar">{{
+              $t('ui.cancel')
+            }}</VxButton>
+          </span>
         </template>
         <VxButton
           v-else
@@ -262,40 +260,51 @@ onBeforeUnmount(() => {
       @submit.prevent="saveNickname"
       @keydown.esc.prevent.stop="cancelNickname"
     >
-      <span class="account-row-label">{{ $t('auth.register.nickname') }}</span>
-      <div class="account-row-body">
+      <div class="account-row-text">
+        <div class="account-row-label">{{ $t('auth.register.nickname') }}</div>
+      </div>
+      <div class="account-row-edit">
         <div class="nickname-field">
           <VxInput
             v-model="nickname"
             :aria-label="$t('auth.register.nickname')"
-            :hint="$t('ui.210CharactersPreviousNicknameValue', { value1: (currentNickname || $t('ui.notSet')) })"
+            :hint="
+              $t('ui.210CharactersPreviousNicknameValue', {
+                value1: currentNickname || $t('ui.notSet')
+              })
+            "
             :error="nicknameError"
             :disabled="busy === 'profile'"
           />
           <span class="nickname-count" aria-hidden="true">{{ nickname.trim().length }}/10</span>
+          <span class="account-row-actions">
+            <VxButton
+              type="submit"
+              size="sm"
+              :loading="busy === 'profile'"
+              :disabled="Boolean(busy) || nickname.trim() === currentNickname"
+              >{{ error ? $t('ui.retrySave') : $t('dialogs.vamCookie.save') }}</VxButton
+            >
+            <VxButton size="sm" variant="ghost" :disabled="Boolean(busy)" @click="cancelNickname">{{
+              $t('ui.cancel')
+            }}</VxButton>
+          </span>
         </div>
         <p v-if="error" class="account-error" role="alert">{{ error }}</p>
       </div>
-      <div class="account-row-actions">
-        <VxButton
-          type="submit"
-          size="sm"
-          :loading="busy === 'profile'"
-          :disabled="Boolean(busy) || nickname.trim() === currentNickname"
-          >{{ error ? $t('ui.retrySave') : $t('dialogs.vamCookie.save') }}</VxButton
-        >
-        <VxButton size="sm" variant="ghost" :disabled="Boolean(busy)" @click="cancelNickname"
-          >{{ $t('ui.cancel') }}</VxButton
-        >
-      </div>
     </form>
     <div v-else class="account-row">
-      <span class="account-row-label">{{ $t('auth.register.nickname') }}</span>
-      <div class="account-row-body">
-        <span class="account-row-value">{{ currentNickname || $t('ui.notSet') }}</span>
+      <div class="account-row-text">
+        <div class="account-row-label">{{ $t('auth.register.nickname') }}</div>
+        <p class="account-row-desc">{{ $t('ui.nicknameLengthHint') }}</p>
       </div>
-      <div class="account-row-actions">
-        <span v-if="saved === 'nickname'" class="account-saved" role="status">{{ $t('ui.saved') }}</span>
+      <div class="account-row-control">
+        <span v-if="saved === 'nickname'" class="account-saved" role="status">{{
+          $t('ui.saved')
+        }}</span>
+        <span class="account-row-value is-ellipsis" :title="currentNickname">{{
+          currentNickname || $t('ui.notSet')
+        }}</span>
         <VxButton
           ref="nicknameButton"
           size="sm"
@@ -308,17 +317,19 @@ onBeforeUnmount(() => {
     </div>
 
     <div class="account-row">
-      <span class="account-row-label">{{ $t('auth.register.email') }}</span>
-      <div class="account-row-body account-row-inline">
+      <div class="account-row-text">
+        <div class="account-row-label">{{ $t('auth.register.email') }}</div>
+        <p class="account-row-desc">{{ $t('ui.emailCannotBeChangedInClient') }}</p>
+      </div>
+      <div class="account-row-control">
         <template v-if="userStore.userInfo.email">
-          <span class="account-row-value is-ellipsis" :title="userStore.userInfo.email">{{
+          <span class="account-row-value is-ellipsis is-email" :title="userStore.userInfo.email">{{
             userStore.userInfo.email
           }}</span>
           <VxTag class="account-status-tag" size="sm" tone="success">{{ $t('ui.set') }}</VxTag>
         </template>
-        <span v-else class="account-row-hint">{{ $t('ui.noEmailAddress') }}</span>
+        <span v-else class="account-row-desc">{{ $t('ui.noEmailAddress') }}</span>
       </div>
-      <div class="account-row-actions"></div>
     </div>
   </div>
 </template>

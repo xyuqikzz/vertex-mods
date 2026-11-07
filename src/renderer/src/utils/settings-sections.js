@@ -19,6 +19,7 @@ export const SETTINGS_SECTIONS = Object.freeze([
   { id: 'services', group: 'ai', name: '模型服务', icon: 'server' },
   { id: 'translate', group: 'general', name: '模组翻译', icon: 'translate' },
   { id: 'assistant', group: 'ai', name: 'AI 助手', icon: 'sparkle' },
+  { id: 'mcp', group: 'ai', name: 'MCP', icon: 'plug', badge: 'MCP' },
   { id: 'privacy', group: 'system', name: '隐私', icon: 'shield' },
   { id: 'about', group: 'system', name: '关于', icon: 'info' }
 ])
@@ -43,6 +44,13 @@ export function resolveSettingsSection(value = '') {
 
 // 搜索只匹配设置名和关键词（不搜说明全文）。
 export const SETTINGS_SEARCH_INDEX = Object.freeze([
+  [
+    'mcp',
+    '',
+    'mcp codex claude cursor external agent access 外部 智能体 接入 连接 令牌 授权 批准 approve',
+    'settings.sections.mcp'
+  ],
+  ['mcp', '', 'mcp 端口 port 地址 服务 service 本机', 'mcp.service.enable'],
   ['general', '界面语言', 'language 语言 中文 英文 english'],
   ['general', '开机时自动启动', '开机 自启 启动 autostart'],
   ['general', '关闭主窗口时', '托盘 退出 关闭 窗口 tray'],

@@ -15,6 +15,11 @@ const props = defineProps({
   loading: {
     type: Boolean,
     default: false
+  },
+  // 游戏 key → 正在准备的操作（manage / preview / open-dir）
+  pendingActions: {
+    type: Object,
+    default: () => ({})
   }
 })
 
@@ -222,6 +227,7 @@ defineOptions({
       :keyword="searchKeyword"
       :selected-key="selectedKey"
       :layout-mode="layoutMode"
+      :pending-actions="pendingActions"
       @select="handleSelectGame"
       @start-game="handleStartGame"
       @manage-mod="(item) => handleCardAction('manage-mod', item)"

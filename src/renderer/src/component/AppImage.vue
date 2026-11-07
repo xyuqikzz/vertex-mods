@@ -101,7 +101,7 @@ const { host, resolvedSrc, failureMessage, isLoaded, isError, onLoad, onError } 
   position: absolute;
   height: 100%;
   width: 40%;
-  background: linear-gradient(90deg, #ea8e2e, #f59e0b);
+  background: var(--color-warning);
   border-radius: 2px;
   animation: progress-move 1.2s ease-in-out infinite;
 }
@@ -129,14 +129,14 @@ const { host, resolvedSrc, failureMessage, isLoaded, isError, onLoad, onError } 
 .error-icon {
   width: 36px;
   height: 36px;
-  color: #ff5252;
+  color: var(--color-danger);
   animation: pulse 1.5s infinite;
 }
 
 .error-text {
   margin: 0;
   font-size: 14px;
-  color: #666;
+  color: var(--color-text-muted);
   font-weight: 500;
 }
 

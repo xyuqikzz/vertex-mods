@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { VxProgress } from '@renderer/component/vertex-ui'
 import TaskCenterStatePill from './TaskCenterStatePill.vue'
+import { isInstallPhaseItem, resolveItemPresentation } from './task-center-stages.js'
 
 const props = defineProps({
   task: { type: Object, required: true },
@@ -19,19 +20,26 @@ const items = computed(() => {
       version: item.version || item.modVersion || '',
       type: 'main',
       state: 'cancelled',
+      tone: 'muted',
+      installing: false,
       progress: props.task.progress,
       error: props.task.raw?.errorMsg || ''
     }))
   }
-  return (Array.isArray(props.detail?.items) ? props.detail.items : []).map((item, index) => ({
-    id: item.item_id || index,
-    title: item.title || `#${index + 1}`,
-    version: item.version || '',
-    type: item.item_type || 'main',
-    state: item.state || '',
-    progress: Math.max(0, Math.min(100, Number(item.progress || 0))),
-    error: item.error_message || item.failure?.message || ''
-  }))
+  return (Array.isArray(props.detail?.items) ? props.detail.items : []).map((item, index) => {
+    const presentation = resolveItemPresentation(item)
+    return {
+      id: item.item_id || index,
+      title: item.title || `#${index + 1}`,
+      version: item.version || '',
+      type: item.item_type || 'main',
+      state: presentation.key,
+      tone: presentation.tone,
+      installing: isInstallPhaseItem(item),
+      progress: Math.max(0, Math.min(100, Number(item.progress || 0))),
+      error: item.error_message || item.failure?.message || ''
+    }
+  })
 })
 
 function stateLabel(state = '') {
@@ -39,22 +47,9 @@ function stateLabel(state = '') {
   return state && te(key) ? t(key) : state || t('taskCenter.states.unknown')
 }
 
-function stateTone(state = '') {
-  if (['installed', 'file_ready', 'skipped_installed', 'completed'].includes(state))
-    return 'success'
-  if (['failed', 'precheck_blocked'].includes(state)) return 'danger'
-  if (
-    ['waiting_dependency', 'waiting_authorization', 'authenticating', 'waiting'].includes(state)
-  ) {
-    return 'warning'
-  }
-  if (['waiting_artifact', 'waiting_install', 'skipped', 'cancelled'].includes(state))
-    return 'muted'
-  return 'info'
-}
-
+// 下载中显示百分比；解析、预案、部署没有可信的百分比，显示进行中。
 function showProgress(item = {}) {
-  return item.progress > 0 && item.progress < 100 && stateTone(item.state) === 'info'
+  return item.installing || (item.progress > 0 && item.progress < 100 && item.tone === 'info')
 }
 </script>
 
@@ -76,7 +71,7 @@ function showProgress(item = {}) {
             <TaskCenterStatePill v-if="item.type !== 'main'" tone="muted">{{
               t('taskCenter.detail.dependency')
             }}</TaskCenterStatePill>
-            <TaskCenterStatePill :tone="stateTone(item.state)">{{
+            <TaskCenterStatePill :tone="item.tone">{{
               stateLabel(item.state)
             }}</TaskCenterStatePill>
           </div>
@@ -84,9 +79,14 @@ function showProgress(item = {}) {
         <div v-if="showProgress(item)" class="task-center-items__progress">
           <VxProgress
             :value="item.progress"
-            role="progressbar"
+            :indeterminate="item.installing"
             :aria-label="
-              t('taskCenter.table.progressLabel', { title: item.title, progress: item.progress })
+              item.installing
+                ? t('taskCenter.table.installingLabel', { title: item.title })
+                : t('taskCenter.table.progressLabel', {
+                    title: item.title,
+                    progress: item.progress
+                  })
             "
           />
         </div>

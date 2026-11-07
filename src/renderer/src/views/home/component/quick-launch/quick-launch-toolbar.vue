@@ -126,7 +126,7 @@ defineOptions({
 
 .ql-toolbar__title {
   margin: 0;
-  color: #1a2233;
+  color: var(--color-text);
   font-size: 18px;
   font-weight: 700;
   line-height: 1.2;
@@ -149,7 +149,7 @@ defineOptions({
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  border: 1px solid rgba(226, 232, 240, 0.9);
+  border: 1px solid var(--color-border);
   border-radius: 10px;
   background: rgba(248, 250, 252, 0.82);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
@@ -165,7 +165,7 @@ defineOptions({
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: #8b99ab;
+  color: var(--color-text-subtle);
   cursor: pointer;
   transition:
     color var(--duration-fast) var(--ease-standard),
@@ -183,17 +183,17 @@ defineOptions({
   }
 
   &:hover {
-    color: #1a2233;
+    color: var(--color-text);
   }
 
   &[data-active='true'] {
-    background: #ffffff;
-    color: #0a96ff;
+    background: var(--color-surface);
+    color: var(--color-accent);
     box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
   }
 
   &:focus-visible {
-    outline: 2px solid rgba(37, 99, 235, 0.28);
+    outline: 2px solid var(--color-focus-outline);
     outline-offset: 1px;
   }
 }
@@ -208,15 +208,15 @@ defineOptions({
   align-items: center;
   gap: 8px;
   padding: 0 8px 0 12px;
-  border: 1px solid rgba(226, 232, 240, 0.9);
+  border: 1px solid var(--color-border);
   border-radius: 10px;
-  background: #ffffff;
-  color: #8b99ab;
+  background: var(--color-surface);
+  color: var(--color-text-subtle);
   transition: border-color var(--duration-base) var(--ease-standard);
 
   &:focus-within {
-    border-color: rgba(10, 150, 255, 0.5);
-    box-shadow: 0 0 0 3px rgba(10, 150, 255, 0.1);
+    border-color: color-mix(in srgb, var(--color-accent) 50%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 10%, transparent);
   }
 
   input {
@@ -227,12 +227,12 @@ defineOptions({
     border: 0;
     outline: none;
     background: transparent;
-    color: #1a2233;
+    color: var(--color-text);
     font: inherit;
     font-size: 13px;
 
     &::placeholder {
-      color: #8b99ab;
+      color: var(--color-text-subtle);
     }
 
     &::-webkit-search-cancel-button {
@@ -262,7 +262,7 @@ defineOptions({
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: #64748b;
+  color: var(--color-text-muted);
   cursor: pointer;
 
   svg {
@@ -275,12 +275,12 @@ defineOptions({
   }
 
   &:hover {
-    background: rgba(148, 163, 184, 0.14);
-    color: #1a2233;
+    background: var(--color-surface-strong);
+    color: var(--color-text);
   }
 
   &:focus-visible {
-    outline: 2px solid rgba(37, 99, 235, 0.28);
+    outline: 2px solid var(--color-focus-outline);
     outline-offset: 1px;
   }
 }

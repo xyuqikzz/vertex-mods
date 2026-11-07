@@ -11,9 +11,11 @@ import { toolMessages } from './tool-messages.js'
 import { steamAccountMessages } from './steam-account-messages.js'
 import { appUpdateMessages } from '../../../shared/i18n/app-update-messages.js'
 import { trainerMessages } from '../../../shared/i18n/trainer-messages.js'
+import { mcpMessages } from '../../../shared/mcp/messages.js'
 
 export const messages = {
   'zh-CN': {
+    mcp: mcpMessages['zh-CN'],
     trainer: trainerMessages['zh-CN'],
     updates: appUpdateMessages['zh-CN'],
     ui: interfaceMessages['zh-CN'],
@@ -27,6 +29,32 @@ export const messages = {
     dialogs: dialogMessages['zh-CN'],
     localMod: localModMessages['zh-CN'],
     common: { loading: '加载中', close: '关闭', reload: '重新加载' },
+    pageStatus: {
+      loading: '正在加载',
+      slow: '服务器响应较慢，仍在加载',
+      offlineTitle: '无法连接 Vertex 服务器',
+      offlineDesc: '账号、整合包分享、公告等联网功能暂时用不了。本机游戏和已安装的模组不受影响。',
+      dismiss: '关闭提示',
+      recovered: '已重新连接 Vertex 服务器'
+    },
+    profilePanel: {
+      allProfiles: '全部方案',
+      newProfile: '新建方案',
+      defaultTag: '默认',
+      inUse: '使用中 · {count} 个模组',
+      switchingTo: '正在切换到「{name}」',
+      switchingGeneric: '正在切换方案',
+      switchingLocked: '完成前不能新建、重命名或删除方案',
+      newProfileName: '新方案名称',
+      createHint: '回车创建，Esc 取消。名称最多 {max} 个字。',
+      transferTitle: '分享与导入',
+      onlineTitle: '在线分享',
+      onlineDesc: '把当前方案发布成整合包分享码，别人预览后就能导入。',
+      onlineSignedOut: '分享和更新需要登录 Vertex 账号，导入分享码不需要。',
+      signIn: '登录',
+      importShareCode: '导入分享码',
+      offlineTitle: '离线安装包'
+    },
     pagination: {
       label: '分页',
       previous: '上一页',
@@ -54,9 +82,11 @@ export const messages = {
     },
     tabs: {
       actions: '页面操作',
-      openBrowser: '浏览器打开',
-      closeCurrent: '关闭当前页面',
-      closeAll: '关闭全部页面',
+      openBrowser: '在浏览器中打开',
+      closeCurrent: '关闭页签',
+      closeOthers: '关闭其他页签',
+      closeRight: '关闭右侧页签',
+      closeAll: '关闭全部页签',
       scrollHint: 'Tab较多，可使用鼠标滚轮左右滑动'
     },
     language: {
@@ -182,6 +212,7 @@ export const messages = {
         system: '系统'
       },
       sections: {
+        mcp: '智能体接入',
         general: '常规',
         pet: '桌宠',
         nexus: 'Nexus Mods',
@@ -197,6 +228,7 @@ export const messages = {
         about: '关于'
       },
       descriptions: {
+        mcp: mcpMessages['zh-CN'].page.description,
         general: '界面语言，以及 Vertex 如何启动和关闭。',
         pet: '页面右下角的 AI 助手形象。',
         nexus: '授权 Vertex 浏览和下载 Nexus Mods 上的模组。',
@@ -332,6 +364,7 @@ export const messages = {
     startup: { failed: '客户端连接初始化失败，请重新加载。' }
   },
   'en-US': {
+    mcp: mcpMessages['en-US'],
     trainer: trainerMessages['en-US'],
     updates: appUpdateMessages['en-US'],
     ui: interfaceMessages['en-US'],
@@ -345,6 +378,35 @@ export const messages = {
     dialogs: dialogMessages['en-US'],
     localMod: localModMessages['en-US'],
     common: { loading: 'Loading', close: 'Close', reload: 'Reload' },
+    pageStatus: {
+      loading: 'Loading',
+      slow: 'The server is slow to respond. Still loading',
+      offlineTitle: "Can't reach the Vertex server",
+      offlineDesc:
+        "Online features such as your account, modpack sharing and announcements are unavailable for now. Local games and installed mods aren't affected.",
+      dismiss: 'Dismiss',
+      recovered: 'Reconnected to the Vertex server'
+    },
+    profilePanel: {
+      allProfiles: 'All profiles',
+      newProfile: 'New profile',
+      defaultTag: 'Default',
+      inUse: 'In use · {count} mod | In use · {count} mods',
+      switchingTo: 'Switching to “{name}”',
+      switchingGeneric: 'Switching profiles',
+      switchingLocked: "You can't create, rename or delete profiles until it finishes",
+      newProfileName: 'New profile name',
+      createHint: 'Press Enter to create or Esc to cancel. Up to {max} characters.',
+      transferTitle: 'Share and import',
+      onlineTitle: 'Online sharing',
+      onlineDesc:
+        'Publish the current profile as a modpack share code that others can preview and import.',
+      onlineSignedOut:
+        "Sharing and updating need a Vertex account. Importing a share code doesn't.",
+      signIn: 'Sign in',
+      importShareCode: 'Import share code',
+      offlineTitle: 'Offline package'
+    },
     pagination: {
       label: 'Pagination',
       previous: 'Previous page',
@@ -374,6 +436,8 @@ export const messages = {
       actions: 'Tab actions',
       openBrowser: 'Open in browser',
       closeCurrent: 'Close tab',
+      closeOthers: 'Close other tabs',
+      closeRight: 'Close tabs to the right',
       closeAll: 'Close all tabs',
       scrollHint: 'Use the mouse wheel to scroll through tabs'
     },
@@ -504,6 +568,7 @@ export const messages = {
         system: 'System'
       },
       sections: {
+        mcp: 'Agent access',
         general: 'General',
         pet: 'Desktop pet',
         nexus: 'Nexus Mods',
@@ -519,6 +584,7 @@ export const messages = {
         about: 'About'
       },
       descriptions: {
+        mcp: mcpMessages['en-US'].page.description,
         general: 'Interface language and how Vertex starts and closes.',
         pet: 'The AI assistant character in the bottom-right corner.',
         nexus: 'Let Vertex browse and download mods from Nexus Mods.',

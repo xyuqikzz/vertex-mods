@@ -953,7 +953,7 @@ $ease: cubic-bezier(0.22, 0.68, 0, 1);
 .cm-logo-fallback {
   font-size: 20px;
   font-weight: 700;
-  color: #9bb8ff;
+  color: var(--color-accent-on-dark);
 }
 .cm-head-copy {
   min-width: 0;
@@ -1036,21 +1036,21 @@ $ease: cubic-bezier(0.22, 0.68, 0, 1);
   background: #677284;
 }
 .cm-status-dot.success {
-  background: #35c985;
-  box-shadow: 0 0 8px rgba(53, 201, 133, 0.45);
+  background: var(--color-success);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--color-success) 45%, transparent);
 }
 .cm-status-dot.warning {
-  background: #f4b74a;
-  box-shadow: 0 0 8px rgba(244, 183, 74, 0.4);
+  background: var(--color-warning);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--color-warning) 40%, transparent);
 }
 .cm-status-dot.info {
-  background: #5aa7ff;
-  box-shadow: 0 0 8px rgba(90, 167, 255, 0.45);
+  background: var(--color-accent);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--color-accent) 45%, transparent);
 }
 .cm-status-dot.danger,
 .cm-status-dot.error {
-  background: #e45d6b;
-  box-shadow: 0 0 8px rgba(228, 93, 107, 0.4);
+  background: var(--color-danger);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--color-danger) 40%, transparent);
 }
 .cm-header-actions {
   display: flex;
@@ -1106,18 +1106,18 @@ $ease: cubic-bezier(0.22, 0.68, 0, 1);
 .cm-icon-btn:hover:not(:disabled),
 .cm-ghost-btn:hover:not(:disabled),
 .cm-page-btn:hover:not(:disabled) {
-  background: rgba(90, 167, 255, 0.14);
-  border-color: rgba(90, 167, 255, 0.24);
+  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+  border-color: color-mix(in srgb, var(--color-accent) 24%, transparent);
   color: #fff;
 }
 .cm-icon-btn.danger:hover:not(:disabled),
 .cm-ghost-btn.danger:hover:not(:disabled) {
-  background: rgba(228, 93, 107, 0.18);
-  border-color: rgba(228, 93, 107, 0.24);
-  color: #ffcad2;
+  background: color-mix(in srgb, var(--color-danger) 18%, transparent);
+  border-color: color-mix(in srgb, var(--color-danger) 24%, transparent);
+  color: color-mix(in srgb, var(--color-danger) 30%, var(--color-white));
 }
 .cm-close:hover:not(:disabled) {
-  background: rgba(228, 93, 107, 0.86);
+  background: color-mix(in srgb, var(--color-danger) 86%, transparent);
   color: #fff;
 }
 .cm-icon-btn:disabled,
@@ -1193,8 +1193,8 @@ $ease: cubic-bezier(0.22, 0.68, 0, 1);
   border-radius: 14px;
 }
 .cm-stat.accent {
-  background: rgba(90, 167, 255, 0.16);
-  border-color: rgba(90, 167, 255, 0.24);
+  background: color-mix(in srgb, var(--color-accent) 16%, transparent);
+  border-color: color-mix(in srgb, var(--color-accent) 24%, transparent);
 }
 .cm-stat-value {
   font-size: 18px;
@@ -1247,12 +1247,12 @@ $ease: cubic-bezier(0.22, 0.68, 0, 1);
   cursor: pointer;
 }
 .cm-seg-btn.active {
-  background: rgba(90, 167, 255, 0.18);
+  background: color-mix(in srgb, var(--color-accent) 18%, transparent);
   color: #fff;
 }
 .cm-seg-count {
   margin-left: 6px;
-  color: #bfd4ff;
+  color: var(--color-accent-on-dark);
 }
 .cm-scope-label,
 .cm-scope-extra {
@@ -1274,7 +1274,7 @@ $ease: cubic-bezier(0.22, 0.68, 0, 1);
   display: flex;
   flex-direction: column;
   gap: 4px;
-  color: #c8dafe;
+  color: var(--color-accent-on-dark);
   font-size: 12px;
 }
 .cm-list-head {
@@ -1330,8 +1330,8 @@ $ease: cubic-bezier(0.22, 0.68, 0, 1);
 .cm-row:hover,
 .cm-row:focus-visible,
 .cm-row.selected {
-  border-color: rgba(90, 167, 255, 0.22);
-  background: rgba(90, 167, 255, 0.08);
+  border-color: color-mix(in srgb, var(--color-accent) 22%, transparent);
+  background: color-mix(in srgb, var(--color-accent) 8%, transparent);
   outline: none;
 }
 .cm-row.disabled {
@@ -1344,17 +1344,17 @@ $ease: cubic-bezier(0.22, 0.68, 0, 1);
   background: rgba(255, 255, 255, 0.08);
 }
 .cm-row-accent.success {
-  background: #35c985;
+  background: var(--color-success);
 }
 .cm-row-accent.warning {
-  background: #f4b74a;
+  background: var(--color-warning);
 }
 .cm-row-accent.info {
-  background: #5aa7ff;
+  background: var(--color-accent);
 }
 .cm-row-accent.danger,
 .cm-row-accent.error {
-  background: #e45d6b;
+  background: var(--color-danger);
 }
 .cm-row-main {
   min-width: 0;
@@ -1438,29 +1438,29 @@ $ease: cubic-bezier(0.22, 0.68, 0, 1);
 }
 .cm-status-pill.success,
 .cm-badge.success {
-  background: rgba(53, 201, 133, 0.1);
-  border-color: rgba(53, 201, 133, 0.22);
-  color: #7fe1a8;
+  background: color-mix(in srgb, var(--color-success) 10%, transparent);
+  border-color: color-mix(in srgb, var(--color-success) 22%, transparent);
+  color: color-mix(in srgb, var(--color-success) 50%, var(--color-white));
 }
 .cm-status-pill.warning,
 .cm-badge.warning {
-  background: rgba(244, 183, 74, 0.1);
-  border-color: rgba(244, 183, 74, 0.22);
-  color: #ffd07b;
+  background: color-mix(in srgb, var(--color-warning) 10%, transparent);
+  border-color: color-mix(in srgb, var(--color-warning) 22%, transparent);
+  color: color-mix(in srgb, var(--color-warning) 45%, var(--color-white));
 }
 .cm-status-pill.info,
 .cm-badge.info {
-  background: rgba(90, 167, 255, 0.1);
-  border-color: rgba(90, 167, 255, 0.22);
-  color: #bcd8ff;
+  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+  border-color: color-mix(in srgb, var(--color-accent) 22%, transparent);
+  color: var(--color-accent-on-dark);
 }
 .cm-status-pill.danger,
 .cm-status-pill.error,
 .cm-badge.danger,
 .cm-badge.error {
-  background: rgba(228, 93, 107, 0.1);
-  border-color: rgba(228, 93, 107, 0.22);
-  color: #ffbdc7;
+  background: color-mix(in srgb, var(--color-danger) 10%, transparent);
+  border-color: color-mix(in srgb, var(--color-danger) 22%, transparent);
+  color: color-mix(in srgb, var(--color-danger) 30%, var(--color-white));
 }
 .cm-right {
   background: linear-gradient(180deg, rgba(12, 17, 25, 0.9), rgba(9, 14, 22, 0.94));
@@ -1519,14 +1519,14 @@ $ease: cubic-bezier(0.22, 0.68, 0, 1);
   line-height: 1.6;
 }
 .cm-note.info {
-  background: rgba(90, 167, 255, 0.09);
-  border-color: rgba(90, 167, 255, 0.18);
-  color: #d9e8ff;
+  background: color-mix(in srgb, var(--color-accent) 9%, transparent);
+  border-color: color-mix(in srgb, var(--color-accent) 18%, transparent);
+  color: var(--color-accent-on-dark);
 }
 .cm-note.warn {
-  background: rgba(244, 183, 74, 0.09);
-  border-color: rgba(244, 183, 74, 0.18);
-  color: #ffe1a6;
+  background: color-mix(in srgb, var(--color-warning) 9%, transparent);
+  border-color: color-mix(in srgb, var(--color-warning) 18%, transparent);
+  color: color-mix(in srgb, var(--color-warning) 45%, var(--color-white));
 }
 .cm-risk-list {
   display: flex;
@@ -1536,9 +1536,9 @@ $ease: cubic-bezier(0.22, 0.68, 0, 1);
 .cm-risk-item {
   padding: 10px 12px;
   border-radius: 12px;
-  background: rgba(228, 93, 107, 0.08);
-  border-color: rgba(228, 93, 107, 0.14);
-  color: #ffd0d7;
+  background: color-mix(in srgb, var(--color-danger) 8%, transparent);
+  border-color: color-mix(in srgb, var(--color-danger) 14%, transparent);
+  color: color-mix(in srgb, var(--color-danger) 30%, var(--color-white));
 }
 .cm-detail-actions {
   display: flex;
@@ -1565,8 +1565,8 @@ $ease: cubic-bezier(0.22, 0.68, 0, 1);
   color: #76859a;
 }
 .cm-page-btn.active {
-  background: rgba(90, 167, 255, 0.16);
-  border-color: rgba(90, 167, 255, 0.24);
+  background: color-mix(in srgb, var(--color-accent) 16%, transparent);
+  border-color: color-mix(in srgb, var(--color-accent) 24%, transparent);
 }
 .cm-backdrop {
   position: absolute;
@@ -1583,7 +1583,7 @@ $ease: cubic-bezier(0.22, 0.68, 0, 1);
   width: min(480px, calc(100vw - 80px));
   padding: 24px;
   border-radius: 18px;
-  border: 1px solid rgba(228, 93, 107, 0.22);
+  border: 1px solid color-mix(in srgb, var(--color-danger) 22%, transparent);
   background: rgba(20, 24, 33, 0.98);
   box-shadow: 0 28px 60px rgba(0, 0, 0, 0.48);
   gap: 14px;
@@ -1595,8 +1595,8 @@ $ease: cubic-bezier(0.22, 0.68, 0, 1);
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(228, 93, 107, 0.12);
-  color: #ffb7c1;
+  background: color-mix(in srgb, var(--color-danger) 12%, transparent);
+  color: color-mix(in srgb, var(--color-danger) 30%, var(--color-white));
   font-size: 22px;
   font-weight: 700;
 }
@@ -1644,7 +1644,7 @@ $ease: cubic-bezier(0.22, 0.68, 0, 1);
   width: 28px;
   height: 28px;
   border: 2px solid rgba(255, 255, 255, 0.1);
-  border-top-color: #5aa7ff;
+  border-top-color: var(--color-accent);
 }
 .cm-spinner-small {
   width: 13px;
@@ -1668,7 +1668,7 @@ $ease: cubic-bezier(0.22, 0.68, 0, 1);
   padding: 0;
 }
 :deep(.ant-switch.ant-switch-checked) {
-  background-color: #35c985;
+  background-color: var(--color-accent);
   border-color: transparent;
 }
 :deep(.ant-switch.ant-switch-small .ant-switch-handle) {
@@ -1716,6 +1716,6 @@ $ease: cubic-bezier(0.22, 0.68, 0, 1);
 }
 :deep(.cm-dark-dropdown .ant-select-item-option-active),
 :deep(.cm-dark-dropdown .ant-select-item-option-selected) {
-  background: rgba(90, 167, 255, 0.12);
+  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
 }
 </style>

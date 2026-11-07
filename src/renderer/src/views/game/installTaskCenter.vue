@@ -8,7 +8,7 @@ import DownloadTasksPanel from './component/task-center/DownloadTasksPanel.vue'
 import { useDownloadStore } from '@renderer/store/downloadStore.js'
 import { standaloneDownloads } from '../../../../shared/tasks/task-center-counts.js'
 import PageBody from '@renderer/component/page-body.vue'
-import { VxButton, VxConfirmModal, VxModal } from '@renderer/component/vertex-ui'
+import { VxButton, VxConfirmModal } from '@renderer/component/vertex-ui'
 import { ToolIcon } from '@renderer/component/tool-page'
 import ipcRenderer from '@renderer/common/ipcRenderer.js'
 import { $message } from '@renderer/common/message.js'
@@ -24,6 +24,9 @@ import {
 } from '../../../../shared/installation/install-failure-recovery.js'
 import InstallTaskEntry from '@renderer/views/game/component/modDetails/install-task-entry.vue'
 import TaskCenterDetail from './component/task-center/TaskCenterDetail.vue'
+import TaskCenterDrawer from './component/task-center/TaskCenterDrawer.vue'
+import TaskCenterGameTile from './component/task-center/TaskCenterGameTile.vue'
+import { setTaskCenterLibraryGames } from './component/task-center/task-center-game-art.js'
 import TaskCenterTable from './component/task-center/TaskCenterTable.vue'
 import TaskCenterToolbar from './component/task-center/TaskCenterToolbar.vue'
 import { openNexusAuthorizationPanel } from '@renderer/store/nexusAuthorizationPanel.js'
@@ -132,9 +135,15 @@ const gameIndex = computed(() => {
   for (const record of gameIndexRecords.value) {
     const task = adaptSourceInstallTask(record)
     if (!task.gameKey) continue
-    const entry = games.get(task.gameKey) || { key: task.gameKey, name: task.gameName, count: 0 }
+    const entry = games.get(task.gameKey) || {
+      key: task.gameKey,
+      name: task.gameName,
+      root: task.gameRoot,
+      count: 0
+    }
     entry.count += 1
     if (!entry.name && task.gameName) entry.name = task.gameName
+    if (!entry.root && task.gameRoot) entry.root = task.gameRoot
     games.set(task.gameKey, entry)
   }
   return [...games.values()].sort((left, right) => right.count - left.count)
@@ -196,15 +205,6 @@ const listCount = computed(() => {
     return sourceTotal.value + baseTasks.value.filter((task) => task.kind === 'legacy').length
   }
   return getTaskCenterViewCount(summary.value, activeView.value)
-})
-const listTitle = computed(() => {
-  if (gameFilter.value) {
-    return (
-      gameIndex.value.find((game) => game.key === gameFilter.value)?.name ||
-      t('taskCenter.unknownGame')
-    )
-  }
-  return t(`taskCenter.viewTitles.${activeView.value}`)
 })
 const emptyTitle = computed(() => t(`taskCenter.empty.${activeView.value}`))
 const emptyText = computed(() =>
@@ -828,7 +828,9 @@ async function confirmDangerAction() {
 function handleTaskAction(action, task, options = {}) {
   if (action === 'diagnose') return diagnoseFailedTask(task)
   if (action === 'legacy_open') return openLegacyTask(task)
-  if (action === 'handle') return openTask(task)
+  if (['handle', 'select'].includes(action)) return openTask(task)
+  // 校验失败时「重新校验」就是重试：已装好的任务项会复用，只重新跑校验。
+  if (action === 'recheck') return executeSourceAction('retry', task, options)
   if (action === 'authorize') {
     const authorizationItems = Array.isArray(selectedDetail.value?.nexusAuthorization?.items)
       ? selectedDetail.value.nexusAuthorization.items
@@ -944,6 +946,8 @@ function nextPage() {
 }
 
 useIpc('source-install-task:updated', scheduleRefresh)
+// 任务图标用游戏库快照里的封面，进入页面和手动刷新时读取；读不到时图标显示游戏名首字。
+useIpc('getTaskCenterGameListDataSuccess', (data = []) => setTaskCenterLibraryGames(data))
 useIpc('source-install-task:item-updated', scheduleRefresh)
 useIpc('source-install-task:artifact-updated', scheduleRefresh)
 
@@ -996,9 +1000,23 @@ watch(
   { deep: true }
 )
 
+function requestLibraryGames() {
+  try {
+    ipcRenderer.send('getTaskCenterGameListData')
+  } catch {
+    // 通道不可用时只是没有封面，不影响任务列表。
+  }
+}
+
+function refreshAll() {
+  requestLibraryGames()
+  return loadTasks({ manual: true, withIndex: true })
+}
+
 onMounted(async () => {
   setPageMenuName('任务中心')
   installStore.cleanupInstallTasks()
+  requestLibraryGames()
   await loadTasks({ withIndex: true })
   await openTaskById(route.query?.jobId || route.query?.job_id)
   await openLegacyTaskById(route.query?.legacyTaskId || route.query?.legacy_task_id)
@@ -1096,6 +1114,12 @@ onBeforeUnmount(() => {
                   :title="game.name || t('taskCenter.unknownGame')"
                   @click="selectGame(game.key)"
                 >
+                  <TaskCenterGameTile
+                    :game-key="game.key"
+                    :game-name="game.name"
+                    :game-root="game.root"
+                    :size="24"
+                  />
                   <span class="task-center-sidebar__name">{{
                     game.name || t('taskCenter.unknownGame')
                   }}</span>
@@ -1138,8 +1162,6 @@ onBeforeUnmount(() => {
             v-model:search="searchText"
             v-model:source="sourceFilter"
             v-model:sort="sortMode"
-            :title="listTitle"
-            :count="listCount"
             :source-options="sourceOptions"
             :loading="loading || refreshing"
             :operation-loading="toolbarOperationLoading"
@@ -1147,7 +1169,7 @@ onBeforeUnmount(() => {
             :selected-count="selectedCount"
             :bulk-actions="bulkActions"
             :can-clear-history="canClearHistory"
-            @refresh="loadTasks({ manual: true, withIndex: true })"
+            @refresh="refreshAll"
             @bulk="requestBulkAction"
             @clear-selection="clearSelection"
             @clear-history="requestClearHistory"
@@ -1187,28 +1209,25 @@ onBeforeUnmount(() => {
             <span v-else>{{ t('taskCenter.table.priorityHint') }}</span>
           </footer>
         </main>
+
+        <TaskCenterDrawer
+          :model-value="detailOpen && Boolean(selectedTask)"
+          :aria-label="drawerLabel"
+          @update:model-value="$event || closeDetail()"
+        >
+          <TaskCenterDetail
+            v-if="selectedTask"
+            :task="selectedTask"
+            :detail="selectedDetail"
+            :loading="detailLoading"
+            :copying="copyingDiagnostics"
+            :operating="selectedOperating"
+            @action="handleTaskAction"
+            @close="closeDetail"
+          />
+        </TaskCenterDrawer>
       </div>
     </div>
-
-    <VxModal
-      :model-value="detailOpen && Boolean(selectedTask)"
-      plain
-      close-on-overlay
-      :aria-label="drawerLabel"
-      panel-class="task-center-drawer"
-      @update:model-value="$event || closeDetail()"
-    >
-      <TaskCenterDetail
-        v-if="selectedTask"
-        :task="selectedTask"
-        :detail="selectedDetail"
-        :loading="detailLoading"
-        :copying="copyingDiagnostics"
-        :operating="selectedOperating"
-        @action="handleTaskAction"
-        @close="closeDetail"
-      />
-    </VxModal>
 
     <VxConfirmModal
       v-model="confirmOpen"
@@ -1237,6 +1256,9 @@ onBeforeUnmount(() => {
 }
 
 .task-center-shell {
+  // 详情抽屉绝对定位在这个容器里，只覆盖布局容器，不盖住整个应用窗口。
+  position: relative;
+  isolation: isolate;
   display: flex;
   height: 100%;
   min-height: 0;
@@ -1415,61 +1437,6 @@ onBeforeUnmount(() => {
 }
 
 :deep(.vx-ui-scrollbar::-webkit-scrollbar-button) {
-  display: none;
-  width: 0;
-  height: 0;
-}
-
-// ==================== 详情抽屉（VxModal plain + 右侧面板） ====================
-:global(.base-dialog:has(> .task-center-drawer)) {
-  padding: 0;
-  background: rgba(15, 23, 42, 0.18);
-}
-
-:global(.base-dialog-panel.task-center-drawer) {
-  position: fixed;
-  top: 0;
-  right: var(--assistant-dock-inset, 0px);
-  bottom: 0;
-  width: min(520px, 100vw);
-  max-width: 100vw;
-  height: 100vh;
-  max-height: 100vh;
-  padding: 0;
-  overflow: hidden;
-  background: var(--color-surface);
-  border: 0;
-  border-left: 1px solid var(--color-border);
-  border-radius: 0;
-  box-shadow: var(--shadow-lg);
-}
-
-:global(.base-dialog-panel.task-center-drawer > .base-dialog-body) {
-  display: flex;
-  flex: 1 1 auto;
-  width: 100%;
-  min-height: 0;
-  height: 100%;
-  margin: 0;
-  padding: 0;
-  overflow: hidden;
-}
-
-:global(.base-dialog-panel.task-center-drawer .task-center-detail) {
-  flex: 1;
-}
-
-:global(.base-dialog-panel.task-center-drawer .vx-ui-scrollbar::-webkit-scrollbar) {
-  width: 7px;
-  height: 7px;
-}
-
-:global(.base-dialog-panel.task-center-drawer .vx-ui-scrollbar::-webkit-scrollbar-thumb) {
-  background: var(--scrollbar-thumb-color);
-  border-radius: 4px;
-}
-
-:global(.base-dialog-panel.task-center-drawer .vx-ui-scrollbar::-webkit-scrollbar-button) {
   display: none;
   width: 0;
   height: 0;

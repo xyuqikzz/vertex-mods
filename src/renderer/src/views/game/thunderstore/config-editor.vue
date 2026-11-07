@@ -996,13 +996,19 @@ onActivated(() => {
               <ToolNotice v-if="conflictPath === selectedPath" tone="warning">
                 {{ $t('ui.anotherProgramChangedThisFileAfterYouOpenedItBepInEx') }}
                 <template #actions>
-                  <VxButton variant="secondary" size="sm" @click="reloadFromDisk()"
+                  <VxButton
+                    variant="secondary"
+                    size="sm"
+                    :loading="fileLoading"
+                    :disabled="saving"
+                    @click="reloadFromDisk()"
                     >{{ $t('ui.reload') }}</VxButton
                   >
                   <VxButton
                     variant="ghost"
                     size="sm"
                     :disabled="!canSave"
+                    :loading="saving"
                     @click="saveCurrentFile({ force: true })"
                     >{{ $t('ui.saveAnyway') }}</VxButton
                   >
@@ -1015,6 +1021,7 @@ onActivated(() => {
                     variant="secondary"
                     size="sm"
                     :disabled="!canSave"
+                    :loading="saving"
                     @click="saveCurrentFile()"
                     >{{ $t('tools.retry') }}</VxButton
                   >
@@ -1023,7 +1030,11 @@ onActivated(() => {
               <ToolNotice v-if="fileError" tone="danger">
                 {{ fileError }}
                 <template #actions>
-                  <VxButton variant="secondary" size="sm" @click="readFile(selectedPath)"
+                  <VxButton
+                    variant="secondary"
+                    size="sm"
+                    :loading="fileLoading"
+                    @click="readFile(selectedPath)"
                     >{{ $t('tools.retry') }}</VxButton
                   >
                 </template>

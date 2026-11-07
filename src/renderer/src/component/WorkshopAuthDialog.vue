@@ -204,7 +204,7 @@ async function cancel() {
   height: 280px;
   max-width: 100%;
   margin: var(--space-4) auto;
-  background: #fff;
+  background: var(--color-surface);
 }
 .workshop-auth,
 .workshop-auth__form,

@@ -318,7 +318,7 @@ function getMenuEntries(item = {}) {
     entries.push({
       key: 'secondary',
       label: localizeModUiText(item.secondaryText),
-      disabled: !!item.secondaryDisabled
+      disabled: !!item.secondaryDisabled || !!item.secondaryLoading
     })
   }
   return entries
@@ -718,11 +718,21 @@ onBeforeUnmount(() => {
                 class="main-action"
                 :variant="isUpdatable(item) ? 'primary' : 'secondary'"
                 size="sm"
-                :disabled="!!item.secondaryDisabled"
+                :disabled="!!item.secondaryDisabled || !!item.secondaryLoading"
+                :aria-busy="!!item.secondaryLoading"
                 @click="emit('secondary-action', item)"
               >
                 <span class="button-inner">
-                  <svg v-if="isUpdatable(item)" viewBox="0 0 24 24" aria-hidden="true">
+                  <svg
+                    v-if="item.secondaryLoading"
+                    class="spin"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <circle cx="12" cy="12" r="9" opacity="0.25" />
+                    <path d="M12 3a9 9 0 0 1 9 9" />
+                  </svg>
+                  <svg v-else-if="isUpdatable(item)" viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M12 20V5M6 11l6-6 6 6" />
                   </svg>
                   {{ localizeModUiText(item.secondaryText) }}
@@ -841,10 +851,22 @@ onBeforeUnmount(() => {
                 v-else-if="showSecondaryAsMain(item)"
                 variant="secondary"
                 size="sm"
-                :disabled="!!item.secondaryDisabled"
+                :disabled="!!item.secondaryDisabled || !!item.secondaryLoading"
+                :aria-busy="!!item.secondaryLoading"
                 @click="emit('secondary-action', item)"
               >
-                {{ localizeModUiText(item.secondaryText) }}
+                <span class="button-inner">
+                  <svg
+                    v-if="item.secondaryLoading"
+                    class="spin"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <circle cx="12" cy="12" r="9" opacity="0.25" />
+                    <path d="M12 3a9 9 0 0 1 9 9" />
+                  </svg>
+                  {{ localizeModUiText(item.secondaryText) }}
+                </span>
               </VxButton>
             </span>
           </div>
@@ -996,7 +1018,7 @@ onBeforeUnmount(() => {
   }
 
   &.is-active {
-    color: var(--color-text);
+    color: var(--color-accent-active);
     background: var(--color-surface);
     box-shadow: var(--shadow-sm);
   }

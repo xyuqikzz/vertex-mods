@@ -20,6 +20,7 @@ import { computed, ref } from 'vue'
 import ipcRenderer from '@renderer/common/ipcRenderer.js'
 import { $message } from '@renderer/common/message.js'
 import { useIpc } from '@renderer/hooks/useIpc.js'
+import { useAsyncAction } from '@renderer/composables/useAsyncAction.js'
 import FileIcons from 'file-icons-vue'
 
 const showModal = ref(false)
@@ -29,8 +30,15 @@ const sourceFilter = ref('all')
 const searchKeyword = ref('')
 const loading = ref(false)
 const actionLoading = ref(false)
+// 单行「删除」需要先做删除预检、「忽略」需要写入状态，按行和操作显示加载态。
+const rowAction = useAsyncAction()
+
+function isRowActionPending(action, item = {}) {
+  return rowAction.isPending(`${action}:${item?.id ?? ''}`)
+}
+const cleanupPreviewLoading = ref(false)
 const deleteConfirmVisible = ref(false)
-const deleteConfirmTitle = ref('')
+const deleteConfirmTitle = ref('ui.confirmDeletion')
 const deleteConfirmItems = ref([])
 const deleteConfirmPlan = ref({})
 const managedStats = ref({
@@ -156,16 +164,27 @@ async function executeDelete(items = []) {
   return result
 }
 
-async function deleteFile(item) {
-  const items = [toPlainJson(item)]
-  const plan = await previewDelete(items)
-  openDeleteConfirm('删除文件和记录', items, plan)
+function deleteFile(item) {
+  return rowAction.run(`delete:${item?.id ?? ''}`, async () => {
+    const items = [toPlainJson(item)]
+    const plan = await previewDelete(items)
+    openDeleteConfirm('ui.confirmDeletion', items, plan)
+  })
 }
 
 async function deleteAllFiles() {
-  const targetList = toPlainJson(pageList.value)
-  const plan = await previewDelete(targetList)
-  openDeleteConfirm('清空文件空间', targetList, plan)
+  if (cleanupPreviewLoading.value || loading.value || actionLoading.value || !pageList.value.length)
+    return
+  cleanupPreviewLoading.value = true
+  try {
+    const targetList = toPlainJson(pageList.value)
+    const plan = await previewDelete(targetList)
+    if (showModal.value) openDeleteConfirm('ui.cleanUpFiles', targetList, plan)
+  } catch (error) {
+    $message.error(error?.message || uiText('ui.operationFailed'))
+  } finally {
+    cleanupPreviewLoading.value = false
+  }
 }
 
 async function confirmDeleteAssets() {
@@ -211,8 +230,12 @@ async function retryFailedDeletes() {
   }
 }
 
-async function ignoreAsset(item = {}) {
+function ignoreAsset(item = {}) {
   if (!item?.assetId) return
+  return rowAction.run(`ignore:${item?.id ?? ''}`, () => markAssetIgnored(item))
+}
+
+async function markAssetIgnored(item = {}) {
   actionLoading.value = true
   try {
     await ipcRenderer.invoke(
@@ -439,7 +462,13 @@ defineExpose({
         </div>
 
         <div class="manager-actions">
-          <VxButton variant="secondary" size="sm" :loading="actionLoading" @click="scanOrphans">
+          <VxButton
+            variant="secondary"
+            size="sm"
+            :loading="actionLoading"
+            :disabled="cleanupPreviewLoading"
+            @click="scanOrphans"
+          >
             <SearchOutlined />
             {{ $t('ui.scanFiles') }}
           </VxButton>
@@ -447,12 +476,19 @@ defineExpose({
             variant="secondary"
             size="sm"
             :loading="actionLoading"
+            :disabled="cleanupPreviewLoading"
             @click="retryFailedDeletes"
           >
             <ReloadOutlined />
             {{ $t('ui.retryCleanup') }}
           </VxButton>
-          <VxButton variant="danger" size="sm" :disabled="!pageList.length" @click="deleteAllFiles">
+          <VxButton
+            variant="danger"
+            size="sm"
+            :loading="cleanupPreviewLoading"
+            :disabled="!pageList.length || loading || actionLoading"
+            @click="deleteAllFiles"
+          >
             <DeleteOutlined />
             {{ $t('ui.cleanUpFiles') }}
           </VxButton>
@@ -540,11 +576,20 @@ defineExpose({
                 v-if="d.state === 'orphaned' || d.state === 'missing'"
                 variant="ghost"
                 size="sm"
+                :disabled="cleanupPreviewLoading"
+                :loading="isRowActionPending('ignore', d)"
                 @click="ignoreAsset(d)"
               >
                 {{ $t('ui.skipped') }}
               </VxButton>
-              <VxButton variant="ghost" size="sm" class="delete-file-button" @click="deleteFile(d)">
+              <VxButton
+                variant="ghost"
+                size="sm"
+                class="delete-file-button"
+                :disabled="cleanupPreviewLoading"
+                :loading="isRowActionPending('delete', d)"
+                @click="deleteFile(d)"
+              >
                 <DeleteOutlined />
                 {{ $t('modelSettings.remove') }}
               </VxButton>
@@ -563,7 +608,7 @@ defineExpose({
 
   <VxConfirmModal
     v-model="deleteConfirmVisible"
-    :title="deleteConfirmTitle"
+    :title="$t(deleteConfirmTitle)"
     :description="$t('ui.onlyEligibleFilesAndTheirRecordsWillBeDeletedReasons')"
     :confirm-text="$t('ui.confirmDeletion')"
     :cancel-text="$t('ui.cancel')"

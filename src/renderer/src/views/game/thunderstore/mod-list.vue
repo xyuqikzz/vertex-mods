@@ -9,6 +9,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import PageBody from '@renderer/component/page-body.vue'
 import ipcRenderer from '@renderer/common/ipcRenderer.js'
+import { useAsyncAction } from '@renderer/composables/useAsyncAction.js'
 import { $message } from '@renderer/common/message.js'
 import { requestSystemConfigSettings } from '@renderer/utils/config-request.js'
 import { TtlLruCache } from '../../../../../shared/utils/ttl-lru-cache.js'
@@ -238,6 +239,8 @@ const installProgress = ref({
 const launchingModded = ref(false)
 const sharingProfile = ref(false)
 const importingProfile = ref(false)
+// 导出离线包 / 从文件导入：防重复触发并在配置面板按钮上显示加载态
+const profileFileAction = useAsyncAction()
 const batchInstallingFromProfile = ref(false)
 const installProgressHideTimer = ref(null)
 const importProfileModal = ref({
@@ -1967,6 +1970,8 @@ const listItems = computed(() => {
           : '',
       secondaryDisabled:
         !hasDetectedGame.value || !!updatingMap.value[item.full_name] || versionDialogLoading,
+      // 读取版本列表或切换版本进行中时，次按钮显示加载图标
+      secondaryLoading: versionDialogLoading || !!updatingMap.value[item.full_name],
       translateActionText: thunderstoreItemTranslationLoadingMap.value[itemKey]
         ? '翻译中...'
         : '翻译',
@@ -4449,6 +4454,8 @@ defineOptions({
           :profile-operation-locked="profileOperationLocked"
           :sharing-profile="sharingProfile"
           :importing-profile="importingProfile"
+          :exporting-file="profileFileAction.isPending('export')"
+          :importing-file="profileFileAction.isPending('import')"
           :batch-installing-from-profile="batchInstallingFromProfile"
           :create-profile-loading="createProfileModal.confirmLoading"
           :profile-name-max-length="PROFILE_NAME_MAX_LENGTH"
@@ -4461,8 +4468,8 @@ defineOptions({
           @share-profile="shareProfileCode"
           @update-profile="updateThunderstoreSourceModpack"
           @import-profile="openImportProfileModal"
-          @export-file="handleExportToFile"
-          @import-file="handleImportFromFile"
+          @export-file="profileFileAction.run('export', handleExportToFile)"
+          @import-file="profileFileAction.run('import', handleImportFromFile)"
         />
 
         <unified-mod-search-bar
@@ -4552,7 +4559,7 @@ defineOptions({
 .thunderstore-mod-list {
   width: 100%;
   height: 100%;
-  background: #f8fafc;
+  background: var(--color-surface-soft);
 
   .max_width {
     min-width: 0;

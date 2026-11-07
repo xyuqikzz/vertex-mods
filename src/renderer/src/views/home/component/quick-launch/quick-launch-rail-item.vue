@@ -38,6 +38,11 @@ const props = defineProps({
   layoutMode: {
     type: String,
     default: 'horizontal'
+  },
+  // 正在准备跳转的操作：manage / preview / open-dir，首次打开时需要先补全来源信息
+  pendingAction: {
+    type: String,
+    default: ''
   }
 })
 
@@ -192,9 +197,18 @@ defineOptions({
             class="ql-card__btn is-extra"
             :data-tip="t('quickLaunch.manage')"
             :aria-label="t('quickLaunch.manageGame', { name: displayName })"
+            :aria-busy="pendingAction === 'manage'"
             @click.stop="emit('manage-mod')"
           >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
+            <svg
+              v-if="pendingAction === 'manage'"
+              class="is-spinning"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
+              <path d="M12 3a9 9 0 1 1-9 9" />
+            </svg>
+            <svg v-else viewBox="0 0 24 24" aria-hidden="true">
               <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
               <circle cx="15" cy="7" r="2" />
               <circle cx="9" cy="17" r="2" />
@@ -206,9 +220,18 @@ defineOptions({
             class="ql-card__btn is-extra is-near"
             :data-tip="t('quickLaunch.browse')"
             :aria-label="t('quickLaunch.browseGame', { name: displayName })"
+            :aria-busy="pendingAction === 'preview'"
             @click.stop="emit('preview-mod')"
           >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
+            <svg
+              v-if="pendingAction === 'preview'"
+              class="is-spinning"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
+              <path d="M12 3a9 9 0 1 1-9 9" />
+            </svg>
+            <svg v-else viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="12" cy="12" r="9" />
               <path d="m15.5 8.5-2 5-5 2 2-5z" />
             </svg>
@@ -220,9 +243,18 @@ defineOptions({
           class="ql-card__btn is-extra is-near"
           :data-tip="t('quickLaunch.openDirectory')"
           :aria-label="t('quickLaunch.openGameDirectory', { name: displayName })"
+          :aria-busy="pendingAction === 'open-dir'"
           @click.stop="emit('open-game-dir')"
         >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
+          <svg
+            v-if="pendingAction === 'open-dir'"
+            class="is-spinning"
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          >
+            <path d="M12 3a9 9 0 1 1-9 9" />
+          </svg>
+          <svg v-else viewBox="0 0 24 24" aria-hidden="true">
             <path
               d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2z"
             />
@@ -323,12 +355,35 @@ defineOptions({
           v-if="hasModSource"
           type="button"
           class="ql-card__btn"
+          :aria-busy="pendingAction === 'manage'"
           @click.stop="emit('manage-mod')"
         >
+          <svg
+            v-if="pendingAction === 'manage'"
+            class="is-spinning"
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          >
+            <path d="M12 3a9 9 0 1 1-9 9" />
+          </svg>
           {{ t('quickLaunch.manage') }}
         </button>
-        <button v-else type="button" class="ql-card__btn" @click.stop="emit('open-game-dir')">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
+        <button
+          v-else
+          type="button"
+          class="ql-card__btn"
+          :aria-busy="pendingAction === 'open-dir'"
+          @click.stop="emit('open-game-dir')"
+        >
+          <svg
+            v-if="pendingAction === 'open-dir'"
+            class="is-spinning"
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          >
+            <path d="M12 3a9 9 0 1 1-9 9" />
+          </svg>
+          <svg v-else viewBox="0 0 24 24" aria-hidden="true">
             <path
               d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2z"
             />
@@ -341,9 +396,9 @@ defineOptions({
 </template>
 
 <style scoped lang="scss">
-$accent: #0a96ff;
-$ink: #1e293b;
-$muted: #607086;
+$accent: var(--color-accent);
+$ink: var(--color-text);
+$muted: var(--color-text-muted);
 
 .ql-card {
   position: relative;
@@ -352,9 +407,9 @@ $muted: #607086;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  border: 1px solid rgba(226, 232, 240, 0.86);
+  border: 1px solid var(--color-border);
   border-radius: 14px;
-  background: #ffffff;
+  background: var(--color-surface);
   overflow: hidden;
   cursor: pointer;
   box-shadow:
@@ -375,7 +430,7 @@ $muted: #607086;
   &[data-state='selected'] {
     border-color: $accent;
     box-shadow:
-      0 0 0 3px rgba(10, 150, 255, 0.16),
+      0 0 0 3px color-mix(in srgb, var(--color-accent) 16%, transparent),
       0 10px 24px rgba(15, 23, 42, 0.06);
   }
 
@@ -461,11 +516,11 @@ $muted: #607086;
   }
 
   &[data-tone='updating'] {
-    color: #0a7fd9;
+    color: var(--color-accent-active);
   }
 
   &[data-tone='disabled'] {
-    color: #c81e1e;
+    color: var(--color-danger-strong);
   }
 }
 
@@ -495,10 +550,10 @@ $muted: #607086;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  border: 1px solid rgba(226, 232, 240, 0.9);
+  border: 1px solid var(--color-border);
   border-radius: 9px;
-  background: #f8fafc;
-  color: #475569;
+  background: var(--color-surface-soft);
+  color: var(--color-text-secondary);
   font: inherit;
   font-size: 13px;
   font-weight: 600;
@@ -518,13 +573,13 @@ $muted: #607086;
   }
 
   &:hover:not(:disabled) {
-    border-color: rgba(10, 150, 255, 0.3);
-    background: rgba(10, 150, 255, 0.07);
-    color: #0a7fd9;
+    border-color: color-mix(in srgb, var(--color-accent) 30%, transparent);
+    background: color-mix(in srgb, var(--color-accent) 7%, transparent);
+    color: var(--color-accent-active);
   }
 
   &:focus-visible {
-    outline: 2px solid rgba(37, 99, 235, 0.28);
+    outline: 2px solid var(--color-focus-outline);
     outline-offset: 2px;
   }
 
@@ -533,25 +588,25 @@ $muted: #607086;
   }
 
   &.is-primary {
-    border-color: rgba(10, 150, 255, 0.4);
+    border-color: color-mix(in srgb, var(--color-accent) 40%, transparent);
     background: $accent;
-    color: #ffffff;
+    color: var(--color-text-inverse);
     font-weight: 700;
     box-shadow:
-      0 8px 18px rgba(10, 150, 255, 0.2),
+      0 8px 18px color-mix(in srgb, var(--color-accent) 20%, transparent),
       inset 0 1px 0 rgba(255, 255, 255, 0.28);
 
     &:hover:not(:disabled) {
-      border-color: rgba(10, 150, 255, 0.4);
-      background: #1a9dff;
-      color: #ffffff;
-      box-shadow: 0 6px 16px rgba(10, 150, 255, 0.38);
+      border-color: color-mix(in srgb, var(--color-accent) 40%, transparent);
+      background: var(--color-accent-hover);
+      color: var(--color-text-inverse);
+      box-shadow: 0 6px 16px color-mix(in srgb, var(--color-accent) 38%, transparent);
     }
 
     &:disabled {
-      border-color: #e2e8f0;
-      background: #eef2f6;
-      color: #7b8a9e;
+      border-color: var(--color-border);
+      background: var(--color-surface-hover);
+      color: var(--color-text-muted);
       box-shadow: none;
     }
   }
@@ -562,7 +617,7 @@ $muted: #607086;
     padding: 0;
     border-color: transparent;
     background: transparent;
-    color: #94a3b8;
+    color: var(--color-text-subtle);
 
     svg {
       width: 16px;
@@ -572,9 +627,9 @@ $muted: #607086;
 }
 
 .ql-card[data-status='updating'] .ql-card__btn.is-primary:disabled {
-  border-color: rgba(10, 150, 255, 0.2);
-  background: rgba(10, 150, 255, 0.1);
-  color: #0a7fd9;
+  border-color: color-mix(in srgb, var(--color-accent) 20%, transparent);
+  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+  color: var(--color-accent-active);
 }
 
 // 图标按钮的文字提示（悬停或键盘聚焦时显示）
@@ -591,7 +646,7 @@ $muted: #607086;
   transform: translateX(-50%);
   border-radius: 6px;
   background: $ink;
-  color: #ffffff;
+  color: var(--color-text-inverse);
   font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
@@ -632,9 +687,9 @@ $muted: #607086;
   position: relative;
   width: 34px;
   padding: 0;
-  border-color: rgba(203, 213, 225, 0.9);
+  border-color: var(--color-border-strong);
   border-radius: 10px;
-  background: #ffffff;
+  background: var(--color-surface);
   opacity: 0;
   transform: translateX(16px) scale(0.86);
   transition-delay: 40ms;
@@ -659,7 +714,7 @@ $muted: #607086;
   border: 0;
   border-radius: 50%;
   box-shadow:
-    0 6px 14px rgba(10, 150, 255, 0.32),
+    0 6px 14px color-mix(in srgb, var(--color-accent) 32%, transparent),
     inset 0 1px 0 rgba(255, 255, 255, 0.28);
 
   svg {
@@ -695,7 +750,7 @@ $muted: #607086;
 
   &:hover {
     transform: translateY(-2px);
-    border-color: rgba(10, 150, 255, 0.3);
+    border-color: color-mix(in srgb, var(--color-accent) 30%, transparent);
   }
 
   &[data-state='selected'] {
@@ -740,14 +795,14 @@ $muted: #607086;
   min-width: 0;
   overflow: hidden;
   background: rgba(15, 23, 42, 0.72);
-  color: #ffffff;
+  color: var(--color-text-inverse);
   text-overflow: ellipsis;
 }
 
 .ql-card__mods {
   flex: none;
   background: rgba(255, 255, 255, 0.92);
-  color: #334155;
+  color: var(--color-text-secondary);
 
   svg {
     width: 11px;
@@ -776,8 +831,8 @@ $muted: #607086;
 }
 
 .ql-card:hover .ql-card__head .ql-card__btn.is-icon {
-  background: #f1f5f9;
-  color: #334155;
+  background: var(--color-surface-hover);
+  color: var(--color-text-secondary);
 }
 
 .ql-card__title-row {
@@ -802,18 +857,18 @@ $muted: #607086;
   font-weight: 700;
 
   &[data-tone='updating'] {
-    background: rgba(10, 150, 255, 0.1);
-    color: #0a7fd9;
+    background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+    color: var(--color-accent-active);
   }
 
   &[data-tone='disabled'] {
-    background: rgba(220, 38, 38, 0.08);
-    color: #c81e1e;
+    background: color-mix(in srgb, var(--color-danger) 8%, transparent);
+    color: var(--color-danger-strong);
   }
 }
 
 .ql-card__body .ql-card__meta {
-  color: #7b8a9e;
+  color: var(--color-text-muted);
 }
 
 .ql-card__actions {

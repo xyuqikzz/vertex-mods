@@ -440,7 +440,7 @@ watch(
 }
 
 .cfg-upload__rule.is-invalid {
-  border-color: #f3b9b9;
+  border-color: var(--color-danger-border);
   background: var(--color-danger-soft);
 }
 

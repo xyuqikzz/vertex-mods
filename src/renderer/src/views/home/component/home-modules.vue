@@ -43,10 +43,10 @@ function useModule(data) {
 </template>
 
 <style scoped lang="scss">
-$color-primary: #0a96ff;
-$color-text-primary: #1a2233;
-$color-text-secondary: #5c6b7f;
-$color-text-tertiary: #8b99ab;
+$color-primary: var(--color-accent);
+$color-text-primary: var(--color-text);
+$color-text-secondary: var(--color-text-secondary);
+$color-text-tertiary: var(--color-text-subtle);
 
 .modules-section {
   min-width: 0;
@@ -62,9 +62,9 @@ $color-text-tertiary: #8b99ab;
   align-items: center;
   gap: 16px;
   padding: 0 22px;
-  border: 1px solid rgba(0, 0, 0, 0.05);
+  border: 1px solid var(--color-border);
   border-radius: 12px;
-  background: #ffffff;
+  background: var(--color-surface);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.03);
   color: inherit;
   font: inherit;
@@ -75,7 +75,7 @@ $color-text-tertiary: #8b99ab;
     border-color var(--duration-base) var(--ease-standard);
 
   &:hover {
-    border-color: rgba(10, 150, 255, 0.16);
+    border-color: color-mix(in srgb, var(--color-accent) 16%, transparent);
     box-shadow: 0 6px 18px rgba(0, 0, 0, 0.08);
 
     .module-arrow {
@@ -85,7 +85,7 @@ $color-text-tertiary: #8b99ab;
   }
 
   &:focus-visible {
-    outline: 2px solid rgba(37, 99, 235, 0.28);
+    outline: 2px solid var(--color-focus-outline);
     outline-offset: 2px;
   }
 
@@ -104,7 +104,7 @@ $color-text-tertiary: #8b99ab;
   align-items: center;
   justify-content: center;
   border-radius: 12px;
-  background: rgba(10, 150, 255, 0.08);
+  background: color-mix(in srgb, var(--color-accent) 8%, transparent);
   color: $color-primary;
 
   :deep(svg) {

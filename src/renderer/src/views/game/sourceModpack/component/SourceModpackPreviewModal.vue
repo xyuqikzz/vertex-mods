@@ -21,7 +21,9 @@ const props = defineProps({
   intent: { type: String, default: 'auto' },
   pendingManualCount: { type: Number, default: 0 },
   failedItemCount: { type: Number, default: 0 },
-  canSubmit: { type: Boolean, default: false }
+  canSubmit: { type: Boolean, default: false },
+  // 点赞/收藏/订阅请求进行中的状态：{ like, favorite, subscribe }
+  interactionPending: { type: Object, default: () => ({}) }
 })
 
 const emit = defineEmits([
@@ -308,13 +310,28 @@ watch(
         class="source-modpack-preview__interactions"
         :aria-label="$t('ui.publicModpackEngagement')"
       >
-        <VxButton variant="ghost" size="sm" @click="emit('toggle-interaction', 'like')">
+        <VxButton
+          variant="ghost"
+          size="sm"
+          :loading="Boolean(interactionPending.like)"
+          @click="emit('toggle-interaction', 'like')"
+        >
           {{ detail?.liked ? $t('ui.liked') : $t('ui.like') }} {{ interactionCount('likeCount') }}
         </VxButton>
-        <VxButton variant="ghost" size="sm" @click="emit('toggle-interaction', 'favorite')">
+        <VxButton
+          variant="ghost"
+          size="sm"
+          :loading="Boolean(interactionPending.favorite)"
+          @click="emit('toggle-interaction', 'favorite')"
+        >
           {{ detail?.favorited ? $t('ui.favorited') : $t('ui.favorite') }} {{ interactionCount('favoriteCount') }}
         </VxButton>
-        <VxButton variant="ghost" size="sm" @click="emit('toggle-interaction', 'subscribe')">
+        <VxButton
+          variant="ghost"
+          size="sm"
+          :loading="Boolean(interactionPending.subscribe)"
+          @click="emit('toggle-interaction', 'subscribe')"
+        >
           {{ detail?.subscribed ? $t('ui.subscribed') : $t('ui.subscribe') }} {{ interactionCount('subscribeCount') }}
         </VxButton>
       </div>

@@ -248,7 +248,7 @@ $warning-bg: color-mix(in srgb, var(--color-warning-soft) 45%, var(--color-white
   border: 0;
   border-radius: var(--radius-pill);
   outline: none;
-  box-shadow: 0 6px 16px -6px rgba(10, 150, 255, 0.6);
+  box-shadow: 0 6px 16px -6px color-mix(in srgb, var(--color-accent) 60%, transparent);
   cursor: pointer;
   opacity: 0;
   transform: translateY(4px);

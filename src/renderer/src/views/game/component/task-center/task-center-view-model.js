@@ -88,6 +88,11 @@ export function adaptSourceInstallTask(job = {}) {
     itemTotal,
     itemCompleted,
     failureStage: safeText(job.failure_stage || job.failureStage || failure.stage),
+    // 主进程返回的失败原文，列表状态胶囊的悬停提示用。
+    failureMessage: safeText(failure.message || job.error_message || job.errorMessage),
+    warningCount: Math.max(0, safeNumber(job.warning_count || job.warningCount, 0)),
+    gameRoot: safeText(job.game_root || job.gameRoot),
+    completedAt: safeText(job.completed_at || job.completedAt),
     progress: clampProgress(job.progress),
     progressText: itemTotal > 0 ? uiText('ui.valueValueItems', { value1: (itemCompleted), value2: (itemTotal) }) : '',
     attention: presentation.attention,
@@ -144,6 +149,10 @@ export function adaptLegacyEnableTask(task = {}) {
     itemTotal: requiredCount,
     itemCompleted: Math.max(installedCount, selectedCount),
     failureStage: '',
+    failureMessage: '',
+    warningCount: 0,
+    gameRoot: '',
+    completedAt: '',
     progress: clampProgress(progress),
     progressText:
       requiredCount > 0 ? uiText('ui.valueValueItems', { value1: (Math.max(installedCount, selectedCount)), value2: (requiredCount) }) : '',

@@ -22,12 +22,12 @@ const message = getRetiredSourceFailure().message
 
 <style scoped>
 .retired-source-page {
-  padding: var(--space-6, 24px);
+  padding: var(--space-6);
   color: var(--color-text-primary);
 }
 h1 {
   font-size: 20px;
-  margin-bottom: var(--space-4, 16px);
+  margin-bottom: var(--space-4);
 }
 p {
   color: var(--color-text-secondary);
@@ -36,7 +36,7 @@ p {
 .retired-source-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-3, 12px);
-  margin-top: var(--space-6, 24px);
+  gap: var(--space-3);
+  margin-top: var(--space-6);
 }
 </style>

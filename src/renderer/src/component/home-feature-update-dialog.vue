@@ -192,10 +192,10 @@ function handleConfirm() {
 </script>
 
 <style scoped lang="scss">
-$accent: #0a96ff;
-$ink: #1e293b;
-$muted: #607086;
-$line: #eef2f6;
+$accent: var(--color-accent);
+$ink: var(--color-text);
+$muted: var(--color-text-muted);
+$line: var(--color-border);
 
 .feature-dialog {
   position: relative;
@@ -206,7 +206,7 @@ $line: #eef2f6;
   flex-direction: column;
   overflow: hidden;
   border-radius: 12px;
-  background: #ffffff;
+  background: var(--color-surface);
   color: $ink;
   box-shadow:
     0 24px 64px rgba(15, 23, 42, 0.24),
@@ -248,7 +248,7 @@ $line: #eef2f6;
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: #7b8a9e;
+  color: var(--color-text-muted);
   cursor: pointer;
   transition:
     background-color var(--duration-fast) var(--ease-standard),
@@ -264,12 +264,12 @@ $line: #eef2f6;
   }
 
   &:hover {
-    background: #f1f5f9;
-    color: #334155;
+    background: var(--color-surface-hover);
+    color: var(--color-text-secondary);
   }
 
   &:focus-visible {
-    outline: 2px solid rgba(37, 99, 235, 0.28);
+    outline: 2px solid var(--color-focus-outline);
     outline-offset: 2px;
   }
 }
@@ -312,12 +312,12 @@ $line: #eef2f6;
   display: flex;
   align-items: center;
   gap: 10px;
-  color: #0a7fd9;
+  color: var(--color-accent-active);
   font-size: 12px;
   font-weight: 700;
 
   span {
-    color: #7b8a9e;
+    color: var(--color-text-muted);
     font-weight: 600;
   }
 
@@ -325,7 +325,7 @@ $line: #eef2f6;
     content: '';
     flex: 1;
     height: 1px;
-    background: #e8edf3;
+    background: var(--color-surface-strong);
   }
 }
 
@@ -364,8 +364,8 @@ $line: #eef2f6;
   display: inline-flex;
   align-items: center;
   border-radius: 999px;
-  background: rgba(10, 150, 255, 0.1);
-  color: #0a7fd9;
+  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+  color: var(--color-accent-active);
   font-size: 11px;
   font-weight: 700;
 }
@@ -387,8 +387,8 @@ $line: #eef2f6;
   gap: 2px;
   border: 0;
   border-radius: 8px;
-  background: rgba(10, 150, 255, 0.08);
-  color: #0a7fd9;
+  background: color-mix(in srgb, var(--color-accent) 8%, transparent);
+  color: var(--color-accent-active);
   font: inherit;
   font-size: 13px;
   font-weight: 600;
@@ -407,11 +407,11 @@ $line: #eef2f6;
   }
 
   &:hover {
-    background: rgba(10, 150, 255, 0.14);
+    background: color-mix(in srgb, var(--color-accent) 14%, transparent);
   }
 
   &:focus-visible {
-    outline: 2px solid rgba(37, 99, 235, 0.28);
+    outline: 2px solid var(--color-focus-outline);
     outline-offset: 2px;
   }
 }

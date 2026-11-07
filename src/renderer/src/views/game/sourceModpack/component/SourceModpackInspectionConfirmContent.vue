@@ -241,7 +241,7 @@ watch(packCover, () => {
   display: grid;
   gap: 2px;
   padding: var(--space-3) 14px;
-  border: 1px solid #f3b9b9;
+  border: 1px solid var(--color-danger-border);
   border-radius: 10px;
   background: var(--color-danger-soft);
   color: var(--color-danger-strong);

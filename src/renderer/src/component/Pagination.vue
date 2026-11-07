@@ -243,7 +243,7 @@ const handlePageChange = (page) => {
   display: flex;
   justify-content: center;
   width: 100%;
-  padding: var(--space-3, 12px) 0;
+  padding: var(--space-3) 0;
   box-sizing: border-box;
   pointer-events: none;
 }
@@ -253,11 +253,11 @@ const handlePageChange = (page) => {
   align-items: center;
   gap: 2px;
   padding: 5px;
-  border: 1px solid var(--color-border, #d9e0e8);
-  border-radius: var(--radius-lg, 12px);
-  background: color-mix(in srgb, var(--color-surface, #ffffff) 92%, transparent);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--color-surface) 92%, transparent);
   backdrop-filter: blur(12px);
-  box-shadow: var(--shadow-md, 0 4px 12px rgba(15, 23, 42, 0.08));
+  box-shadow: var(--shadow-md);
   pointer-events: auto;
 }
 
@@ -279,30 +279,30 @@ const handlePageChange = (page) => {
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: var(--radius-md, 8px);
+  border-radius: var(--radius-md);
   background: transparent;
-  color: var(--color-text-tertiary, #5d6779);
+  color: var(--color-text-tertiary);
   font: inherit;
   font-size: 13.5px;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
   transition:
-    background var(--duration-fast, 0.15s) var(--ease-standard, ease),
-    color var(--duration-fast, 0.15s) var(--ease-standard, ease);
+    background var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
 }
 
 .vx-pagination__btn.is-arrow {
-  color: var(--color-text-secondary, #344054);
+  color: var(--color-text-secondary);
 }
 
 .vx-pagination__btn:hover:not(:disabled):not(.is-current) {
-  background: var(--color-bg, #eef1f5);
-  color: var(--color-text, #151922);
+  background: var(--color-bg);
+  color: var(--color-text);
 }
 
 .vx-pagination__btn:focus-visible {
   outline: none;
-  box-shadow: var(--focus-ring, 0 0 0 3px #d8efff);
+  box-shadow: var(--focus-ring);
 }
 
 .vx-pagination__btn:disabled {
@@ -310,13 +310,13 @@ const handlePageChange = (page) => {
 }
 
 .vx-pagination__btn.is-arrow:disabled {
-  color: var(--color-border-strong, #c4ceda);
+  color: var(--color-border-strong);
   cursor: not-allowed;
 }
 
 .vx-pagination__btn.is-current {
-  background: var(--color-text, #151922);
-  color: var(--color-text-inverse, #ffffff);
+  background: var(--color-accent);
+  color: var(--color-text-inverse);
   font-weight: 600;
   cursor: default;
 }
@@ -325,7 +325,7 @@ const handlePageChange = (page) => {
   min-width: 26px;
   display: inline-flex;
   justify-content: center;
-  color: var(--color-text-subtle, #98a2b3);
+  color: var(--color-text-subtle);
   font-size: 13.5px;
   user-select: none;
 }
@@ -335,7 +335,7 @@ const handlePageChange = (page) => {
   min-width: 72px;
   padding: 0 8px;
   text-align: center;
-  color: var(--color-text-secondary, #344054);
+  color: var(--color-text-secondary);
   font-size: 13.5px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -346,7 +346,7 @@ const handlePageChange = (page) => {
 }
 
 .vx-pagination__compact strong {
-  color: var(--color-text, #151922);
+  color: var(--color-text);
   font-weight: 600;
 }
 
@@ -354,13 +354,13 @@ const handlePageChange = (page) => {
   width: 1px;
   height: 16px;
   margin: 0 6px;
-  background: var(--color-border, #d9e0e8);
+  background: var(--color-border);
 }
 
 .vx-pagination__summary {
   padding-right: 8px;
   white-space: nowrap;
-  color: var(--color-text-muted, #667085);
+  color: var(--color-text-muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
@@ -397,7 +397,7 @@ const handlePageChange = (page) => {
   align-items: center;
   gap: 6px;
   padding-right: 4px;
-  color: var(--color-text-muted, #667085);
+  color: var(--color-text-muted);
   font-size: 12px;
   white-space: nowrap;
 }
@@ -407,29 +407,29 @@ const handlePageChange = (page) => {
   height: 30px;
   padding: 0 6px;
   box-sizing: border-box;
-  color: var(--color-text, #151922);
+  color: var(--color-text);
   font: inherit;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
   text-align: center;
-  background: var(--control-bg, #ffffff);
-  border: 1px solid var(--color-border, #d9e0e8);
-  border-radius: var(--radius-sm, 6px);
+  background: var(--control-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
   outline: none;
-  transition: border-color var(--duration-fast, 0.15s) var(--ease-standard, ease);
+  transition: border-color var(--duration-fast) var(--ease-standard);
 }
 
 .vx-pagination__jumper-input:hover:not(:disabled) {
-  border-color: var(--color-border-strong, #c4ceda);
+  border-color: var(--color-border-strong);
 }
 
 .vx-pagination__jumper-input:focus {
-  border-color: var(--color-border-strong, #c4ceda);
-  box-shadow: inset 0 -2px 0 var(--color-accent, #0a96ff);
+  border-color: var(--color-border-strong);
+  box-shadow: inset 0 -2px 0 var(--color-accent);
 }
 
 .vx-pagination__jumper-input::placeholder {
-  color: var(--color-placeholder, #667085);
+  color: var(--color-placeholder);
 }
 
 @container (max-width: 520px) {

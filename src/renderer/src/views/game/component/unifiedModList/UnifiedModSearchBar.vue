@@ -311,7 +311,7 @@ function onReset() {
   // 左右延伸到页面内边距，吸顶后成为一条通栏工具栏。
   margin: var(--space-2) calc(-1 * var(--search-bar-gutter)) 0;
   padding: var(--space-2) var(--search-bar-gutter);
-  background: var(--app-view-bc, var(--color-bg));
+  background: var(--color-bg);
   transition: box-shadow var(--duration-base) var(--ease-standard);
 
   &.is-stuck {

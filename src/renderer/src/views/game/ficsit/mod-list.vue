@@ -10,6 +10,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { Modal } from 'ant-design-vue'
 import PageBody from '@renderer/component/page-body.vue'
 import ipcRenderer from '@renderer/common/ipcRenderer.js'
+import { useAsyncAction } from '@renderer/composables/useAsyncAction.js'
 import storage from '@renderer/common/storage.js'
 import { $message } from '@renderer/common/message.js'
 import { requestSystemConfigSettings } from '@renderer/utils/config-request.js'
@@ -125,6 +126,8 @@ const profileConfigModal = ref({ open: false })
 const profileSwitching = ref(false)
 const sharingProfileLoading = ref(false)
 const importingProfile = ref(false)
+// 导出离线包 / 从文件导入：防重复触发并在配置面板按钮上显示加载态
+const profileFileAction = useAsyncAction()
 const createProfileModal = ref({ open: false, confirmLoading: false, name: '' })
 
 // 配置切换进度弹窗
@@ -2215,16 +2218,16 @@ function confirmFicsitSourceInstallPlans(previewItems = []) {
             'div',
             {
               key: `${String(item?.filePath || '')}-${index}`,
-              style: 'padding:12px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc;'
+              style: 'padding:12px;border:1px solid var(--color-border);border-radius:8px;background:var(--color-surface-soft);'
             },
             [
               h(
                 'div',
-                { style: 'font-weight:700;color:#0f172a;margin-bottom:8px;' },
+                { style: 'font-weight:700;color:var(--color-text);margin-bottom:8px;' },
                 String(item?.name || item?.archiveName || uiText('ui.installationItemValue', { value1: (index + 1) })).trim()
               ),
               ...buildFicsitSourceInstallPlanPreviewRows(item).map((line) =>
-                h('div', { style: 'font-size:12px;line-height:1.7;color:#475569;' }, line)
+                h('div', { style: 'font-size:12px;line-height:1.7;color:var(--color-text-secondary);' }, line)
               )
             ]
           )
@@ -3785,6 +3788,8 @@ defineOptions({
           :profile-operation-locked="false"
           :sharing-profile="sharingProfileLoading"
           :importing-profile="importingProfile"
+          :exporting-file="profileFileAction.isPending('export')"
+          :importing-file="profileFileAction.isPending('import')"
           :show-namespace-hint="false"
           :create-profile-loading="createProfileModal.confirmLoading"
           :profile-name-max-length="ficsitProfileState.PROFILE_NAME_MAX_LENGTH"
@@ -3797,8 +3802,8 @@ defineOptions({
           @share-profile="shareFicsitSourceModpack"
           @update-profile="updateFicsitSourceModpack"
           @import-profile="openSourceModpackImportModal"
-          @export-file="handleExportToFile"
-          @import-file="handleImportFromFile"
+          @export-file="profileFileAction.run('export', handleExportToFile)"
+          @import-file="profileFileAction.run('import', handleImportFromFile)"
         />
 
         <mod-source-create-profile-modal
@@ -3949,15 +3954,15 @@ defineOptions({
   margin-top: 14px;
   padding: 12px;
   border-radius: 10px;
-  border: 1px solid #c7d2fe;
-  background: #f8faff;
+  border: 1px solid var(--color-accent-border);
+  background: var(--color-accent-tint);
 
   .progress-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
     margin-bottom: 8px;
-    color: #1e293b;
+    color: var(--color-text);
     font-size: 13px;
     gap: 10px;
   }
@@ -3968,7 +3973,7 @@ defineOptions({
     align-items: center;
     flex-wrap: wrap;
     gap: 14px;
-    color: #475569;
+    color: var(--color-text-secondary);
     font-size: 12px;
   }
 }

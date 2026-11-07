@@ -21,6 +21,8 @@ import {
 
 const visible = ref(false)
 const busy = ref(false)
+// 设置行按钮触发的操作：open（读取后打开编辑）/ reveal（在文件夹中显示），用于显示加载态
+const pendingAction = ref('')
 const draft = ref('')
 const revision = ref('')
 const error = ref('')
@@ -50,6 +52,7 @@ async function invoke(payload) {
 }
 async function read(open = false) {
   busy.value = true
+  if (open) pendingAction.value = 'open'
   error.value = ''
   try {
     const result = await invoke({ action: 'read' })
@@ -62,6 +65,7 @@ async function read(open = false) {
     error.value = e.message
   } finally {
     busy.value = false
+    pendingAction.value = ''
   }
 }
 function selectRole(id) {
@@ -88,6 +92,7 @@ async function save() {
 }
 async function reveal() {
   busy.value = true
+  pendingAction.value = 'reveal'
   try {
     const result = await invoke({ action: 'reveal' })
     if (!result.success) throw new Error(result.message)
@@ -96,6 +101,7 @@ async function reveal() {
     error.value = e.message
   } finally {
     busy.value = false
+    pendingAction.value = ''
   }
 }
 function mergeSkills() {
@@ -121,12 +127,24 @@ onMounted(() => read())
       :label="$t('ui.agentConfiguration')"
       :description="$t('ui.valueEditRolePresetsSkillInstructionsAndToolSwitchesSaved', { value1: (summary) })"
     >
-      <VxButton variant="secondary" size="sm" :disabled="busy" @click="read(true)"
+      <VxButton
+        variant="secondary"
+        size="sm"
+        :disabled="busy"
+        :loading="pendingAction === 'open'"
+        @click="read(true)"
         >{{ $t('ui.editConfiguration') }}</VxButton
       >
     </SettingRow>
     <SettingRow :label="$t('ui.configurationFile')" :description="$t('ui.changesMadeToAiAgentJsonInAnExternalEditor')">
-      <VxButton variant="ghost" size="sm" :disabled="busy" @click="reveal">{{ $t('ui.showFile') }}</VxButton>
+      <VxButton
+        variant="ghost"
+        size="sm"
+        :disabled="busy"
+        :loading="pendingAction === 'reveal'"
+        @click="reveal"
+        >{{ $t('ui.showFile') }}</VxButton
+      >
     </SettingRow>
     <p v-if="error && !visible" class="definition-error setting-inline-error" role="alert">
       {{ error }}
@@ -191,7 +209,7 @@ onMounted(() => read())
 .definition-editor :deep(textarea) {
   height: clamp(150px, 28vh, 360px);
   resize: none;
-  font-family: var(--font-family-mono, monospace);
+  font-family: var(--font-family-mono);
 }
 .definition-error {
   padding: 0 var(--space-5) var(--space-4);

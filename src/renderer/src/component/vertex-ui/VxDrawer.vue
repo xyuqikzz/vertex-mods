@@ -182,7 +182,7 @@ defineExpose({ close: closeDrawer })
   z-index: var(--vx-drawer-z-index, 2000);
   display: flex;
   justify-content: flex-end;
-  background: rgba(15, 23, 42, 0.42);
+  background: var(--color-overlay);
 }
 
 .vx-drawer__panel {
@@ -191,10 +191,10 @@ defineExpose({ close: closeDrawer })
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  background: var(--color-surface, #ffffff);
-  border-left: 1px solid var(--color-border, #d9e0e8);
+  background: var(--color-surface);
+  border-left: 1px solid var(--color-border);
   box-shadow: -10px 0 24px rgba(15, 23, 42, 0.08);
-  color: var(--color-text, #151922);
+  color: var(--color-text);
   font-size: 14px;
   outline: none;
 }
@@ -205,7 +205,7 @@ defineExpose({ close: closeDrawer })
   align-items: flex-start;
   gap: 14px;
   padding: 20px 20px 16px;
-  border-bottom: 1px solid var(--color-border, #d9e0e8);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .vx-drawer__heading {
@@ -225,7 +225,7 @@ defineExpose({ close: closeDrawer })
 
 .vx-drawer__subtitle {
   margin: 0;
-  color: var(--color-text-muted, #667085);
+  color: var(--color-text-muted);
   font-size: 13px;
 }
 
@@ -240,18 +240,18 @@ defineExpose({ close: closeDrawer })
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--color-text-secondary, #344054);
+  color: var(--color-text-secondary);
   cursor: pointer;
 }
 
 .vx-drawer__close:hover {
-  background: var(--color-surface-hover, #f1f4f8);
-  color: var(--color-text, #151922);
+  background: var(--color-surface-hover);
+  color: var(--color-text);
 }
 
 .vx-drawer__close:focus-visible {
   outline: none;
-  box-shadow: var(--focus-ring, 0 0 0 3px #d8efff);
+  box-shadow: var(--focus-ring);
 }
 
 .vx-drawer__body {
@@ -267,7 +267,7 @@ defineExpose({ close: closeDrawer })
   align-items: center;
   gap: 12px;
   padding: 14px 20px;
-  border-top: 1px solid var(--color-border, #d9e0e8);
+  border-top: 1px solid var(--color-border);
 }
 
 .vx-drawer-enter-active,
@@ -284,7 +284,7 @@ defineExpose({ close: closeDrawer })
 
 .vx-drawer-enter-from,
 .vx-drawer-leave-to {
-  background-color: rgba(15, 23, 42, 0);
+  background-color: var(--color-surface-hover);
 }
 
 .vx-drawer-enter-from .vx-drawer__panel,

@@ -345,7 +345,7 @@ watch(
   flex-wrap: wrap;
   gap: 8px;
   padding: 12px 0 16px;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .profile-workspace__meta-tag {
@@ -354,17 +354,17 @@ watch(
   gap: 6px;
   padding: 4px 10px;
   border-radius: 6px;
-  background: rgba(0, 0, 0, 0.04);
+  background: var(--color-surface-hover);
   font-size: 12px;
   line-height: 1.5;
 }
 
 .profile-workspace__meta-label {
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--color-text-muted);
 }
 
 .profile-workspace__meta-value {
-  color: rgba(0, 0, 0, 0.82);
+  color: var(--color-text);
   font-weight: 500;
 }
 
@@ -379,22 +379,22 @@ watch(
   }
 
   :deep(.ant-tabs-nav::before) {
-    border-bottom-color: rgba(0, 0, 0, 0.06);
+    border-bottom-color: var(--color-border);
   }
 
   :deep(.ant-tabs-tab) {
     padding: 10px 4px;
-    color: rgba(0, 0, 0, 0.55);
+    color: var(--color-text-muted);
     font-size: 13px;
     font-weight: 500;
   }
 
   :deep(.ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn) {
-    color: #0a84ff;
+    color: var(--color-accent-active);
   }
 
   :deep(.ant-tabs-ink-bar) {
-    background: #0a84ff;
+    background: var(--color-accent);
   }
 
   :deep(.ant-tabs-content-holder),
@@ -425,13 +425,13 @@ watch(
 }
 
 .profile-workspace__field-label {
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--color-text-muted);
   font-size: 12px;
   font-weight: 500;
 }
 
 .profile-workspace__field-value {
-  color: rgba(0, 0, 0, 0.82);
+  color: var(--color-text);
   font-size: 14px;
   line-height: 1.6;
   word-break: break-word;
@@ -444,7 +444,7 @@ watch(
   &.is-desc {
     padding: 12px 14px;
     border-radius: 8px;
-    background: rgba(0, 0, 0, 0.03);
+    background: var(--color-surface-hover);
     font-size: 13px;
     white-space: pre-wrap;
     min-height: 60px;
@@ -454,7 +454,7 @@ watch(
 // 编辑表单
 .profile-workspace__form {
   :deep(.ant-form-item-label > label) {
-    color: rgba(0, 0, 0, 0.65);
+    color: var(--color-text-secondary);
     font-size: 13px;
     font-weight: 500;
   }
@@ -463,8 +463,8 @@ watch(
   :deep(.ant-input-affix-wrapper),
   :deep(.ant-input-textarea textarea) {
     border-radius: 8px;
-    border-color: rgba(0, 0, 0, 0.12);
-    background: #fafbfc;
+    border-color: var(--color-border);
+    background: var(--color-surface-soft);
     box-shadow: none;
     font-size: 14px;
   }
@@ -472,15 +472,15 @@ watch(
   :deep(.ant-input:hover),
   :deep(.ant-input-affix-wrapper:hover),
   :deep(.ant-input-textarea textarea:hover) {
-    border-color: rgba(10, 132, 255, 0.4);
+    border-color: color-mix(in srgb, var(--color-accent) 40%, transparent);
   }
 
   :deep(.ant-input:focus),
   :deep(.ant-input-affix-wrapper-focused),
   :deep(.ant-input-textarea textarea:focus) {
-    border-color: #0a84ff;
-    box-shadow: 0 0 0 3px rgba(10, 132, 255, 0.08);
-    background: #ffffff;
+    border-color: var(--color-accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 8%, transparent);
+    background: var(--color-surface);
   }
 }
 
@@ -494,14 +494,14 @@ watch(
 
 .profile-workspace__rule-status {
   font-size: 12px;
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--color-text-muted);
 
   &.is-valid {
-    color: #34c759;
+    color: var(--color-success);
   }
 
   &.is-invalid {
-    color: #ff3b30;
+    color: var(--color-danger);
   }
 }
 
@@ -515,7 +515,7 @@ watch(
   min-height: 320px;
   border-radius: 8px;
   overflow: hidden;
-  border: 1px solid rgba(0, 0, 0, 0.08);
+  border: 1px solid var(--color-border);
 }
 
 // ===== 顶部操作栏（始终可见） =====
@@ -526,12 +526,12 @@ watch(
   gap: 16px;
   padding: 0 0 12px;
   margin-bottom: 0;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+  border-bottom: 1px solid var(--color-border);
   flex-shrink: 0;
 }
 
 .profile-workspace__header-hint {
-  color: rgba(0, 0, 0, 0.38);
+  color: var(--color-text-subtle);
   font-size: 12px;
 }
 
@@ -541,12 +541,12 @@ watch(
   padding: 0 20px;
   font-size: 13px;
   font-weight: 500;
-  background: #0a84ff;
-  border-color: #0a84ff;
+  background: var(--color-accent);
+  border-color: var(--color-accent);
 
   &:hover {
-    background: #409cff !important;
-    border-color: #409cff !important;
+    background: var(--color-accent-hover) !important;
+    border-color: var(--color-accent-hover) !important;
   }
 }
 </style>

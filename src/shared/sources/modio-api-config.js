@@ -26,12 +26,13 @@ function dedupeModioApiConfigs(list = []) {
 }
 
 function normalizeModioApiConfigEntry(entry = {}, fallback = {}) {
-  const source =
+  const source = sanitizeUserApiConfig(
     entry && typeof entry === 'object'
       ? entry
       : {
           apiKey: entry
         }
+  )
   if (source.enabled === false || source.disabled === true) {
     return null
   }

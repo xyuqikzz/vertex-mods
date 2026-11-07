@@ -10,6 +10,7 @@ import { computed, onActivated, onDeactivated, onMounted, onUnmounted, ref, watc
 import { useRoute, useRouter } from 'vue-router'
 import PageBody from '@renderer/component/page-body.vue'
 import ipcRenderer from '@renderer/common/ipcRenderer.js'
+import { useAsyncAction } from '@renderer/composables/useAsyncAction.js'
 import { $message } from '@renderer/common/message.js'
 import { sanitizeIpcPayload } from '@renderer/utils/ipc-payload.js'
 import { requestSystemConfigSettings } from '@renderer/utils/config-request.js'
@@ -115,6 +116,8 @@ const profileConfigModal = ref({ open: false })
 const profileSwitching = ref(false)
 const sharingProfile = ref(false)
 const importingProfile = ref(false)
+// 导出离线包 / 从文件导入：防重复触发并在配置面板按钮上显示加载态
+const profileFileAction = useAsyncAction()
 const createProfileModal = ref({ open: false, confirmLoading: false, name: '' })
 
 // 配置切换进度弹窗
@@ -3752,6 +3755,8 @@ defineOptions({
           :profile-operation-locked="false"
           :sharing-profile="sharingProfile"
           :importing-profile="importingProfile"
+          :exporting-file="profileFileAction.isPending('export')"
+          :importing-file="profileFileAction.isPending('import')"
           :show-namespace-hint="false"
           :create-profile-loading="createProfileModal.confirmLoading"
           :profile-name-max-length="modioProfileState.PROFILE_NAME_MAX_LENGTH"
@@ -3764,8 +3769,8 @@ defineOptions({
           @share-profile="shareModioSourceModpack"
           @update-profile="updateModioSourceModpack"
           @import-profile="openSourceModpackImportModal"
-          @export-file="handleExportToFile"
-          @import-file="handleImportFromFile"
+          @export-file="profileFileAction.run('export', handleExportToFile)"
+          @import-file="profileFileAction.run('import', handleImportFromFile)"
         />
 
         <mod-source-create-profile-modal
@@ -3876,6 +3881,6 @@ defineOptions({
 .modio-mod-list-page {
   width: 100%;
   height: 100%;
-  background: #f8fafc;
+  background: var(--color-surface-soft);
 }
 </style>

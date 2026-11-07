@@ -135,11 +135,7 @@ const menuTriggerEl = ref(null)
 
 const confirmDialog = reactive({
   open: false,
-  title: '',
-  content: '',
-  get confirmText() { return uiText('ui.confirm') },
-  danger: false,
-  action: null
+  options: {}
 })
 
 const sourceCountMap = computed(() => {
@@ -345,6 +341,16 @@ function getInstalledModCount(game = {}) {
 // 同一游戏目录可能关联多个来源记录，展示时按记录汇总。
 function getLibraryEntries(game = {}) {
   return Array.isArray(game?.sourceEntries) && game.sourceEntries.length ? game.sourceEntries : [game]
+}
+
+function shouldShowLibraryGame(game = {}) {
+  // 按游戏分组检查，保留任一来源的路径和两端模组记录，避免隐藏仍需管理的游戏。
+  return getLibraryEntries(game).some((entry) => {
+    const hasBoundPath = [entry.client_root_path, entry.client_exe_path, entry.server_exe_path].some((path) =>
+      String(path || '').trim()
+    )
+    return hasBoundPath || getInstalledModCount(entry) > 0 || toSafeNumber(entry.serverModCount, 0) > 0
+  })
 }
 
 function getLibraryModCount(game = {}) {
@@ -579,7 +585,9 @@ function mapGameWithSourceInfo(game = {}) {
 }
 
 async function rebuildPageWithSourceInfo(rawList = []) {
-  pageList.value = groupGameLibrary((Array.isArray(rawList) ? rawList : []).map(mapGameWithSourceInfo))
+  pageList.value = groupGameLibrary(
+    (Array.isArray(rawList) ? rawList : []).map(mapGameWithSourceInfo)
+  ).filter(shouldShowLibraryGame)
 }
 
 function refreshLibrary() {
@@ -907,13 +915,16 @@ async function goToModManagement(options = {}) {
   })
 }
 
-function openConfirm({ title, content, confirmText = uiText('ui.confirm'), danger = false, action = null }) {
-  Object.assign(confirmDialog, { open: true, title, content, confirmText, danger, action })
+function openConfirm(options) {
+  // 整体替换配置，保留文案 getter 的语言响应性，并在打开前绑定操作。
+  confirmDialog.options = options
+  confirmDialog.open = true
 }
 
 async function runConfirmAction() {
-  const action = confirmDialog.action
-  if (typeof action === 'function') await action()
+  const action = confirmDialog.options.action
+  if (typeof action !== 'function') throw new Error(uiText('ui.operationIncomplete'))
+  return await action()
 }
 
 function takeoverLocalMods() {
@@ -932,8 +943,7 @@ function confirmGameRootBindingBeforeLocalModManage() {
 
   openConfirm({
     get title() { return uiText('ui.noGameDetected') },
-    content:
-      '当前还未识别游戏目录，是否先前往来源页面绑定游戏根目录？绑定完成后才能管理本地模组。',
+    get content() { return uiText('ui.bindGameRootBeforeManagingLocalMods') },
     get confirmText() { return uiText('ui.chooseAFolder') },
     action: () => goToModDownload()
   })
@@ -977,18 +987,28 @@ function requestRemoveGame() {
   if (!game || removeBlockReason.value) return
 
   const hasMultipleSources = (game.availableSources || []).length > 1
-  const sourceText = hasMultipleSources ? uiText('ui.sourceRecordForValue', { value1: (selectedSourceLabel.value) }) : ''
+  const sourceLabel = selectedSourceLabel.value
   openConfirm({
     get title() { return uiText('ui.removeFromLibrary') },
-    content: game.discovered
-      ? uiText('ui.removeTheInvalidAutomaticallyDetectedRecordForValueGameFiles', { value1: (game.chineseTitle) })
-      : uiText('ui.removeValueValueFromTheLibraryOnlyVertexManagementRecords', { value1: (game.chineseTitle), value2: (sourceText) }),
+    get content() {
+      const sourceText = hasMultipleSources ? uiText('ui.sourceRecordForValue', { value1: sourceLabel }) : ''
+      return game.discovered
+        ? uiText('ui.removeTheInvalidAutomaticallyDetectedRecordForValueGameFiles', { value1: game.chineseTitle })
+        : uiText('ui.removeValueValueFromTheLibraryOnlyVertexManagementRecords', { value1: game.chineseTitle, value2: sourceText })
+    },
     get confirmText() { return uiText('ui.remove') },
     danger: true,
     action: async () => {
       const result = await ipcRenderer.invoke('removeGame', game.id)
-      if (!result?.success) throw new Error(result?.message || uiText('ui.couldNotRemoveTheGame'))
-      $message.success(result.message || '已从游戏库移除')
+      if (!result?.success) {
+        const errorKeys = {
+          game_not_found: 'ui.gameLibraryRecordChangedRefreshAndRetry',
+          game_directory_available: 'ui.gameFolderRestoredRefreshAndRetry',
+          game_has_installed_mods: 'ui.uninstallAllModsBeforeRemovingThisGame'
+        }
+        throw new Error(uiText(errorKeys[result?.code] || 'ui.couldNotRemoveTheGame'))
+      }
+      $message.success(uiMessage('ui.removedFromTheLibrary'))
       refreshLibrary()
     }
   })
@@ -1589,10 +1609,10 @@ defineOptions({
 
     <VxConfirmModal
       v-model="confirmDialog.open"
-      :title="confirmDialog.title"
-      :content="confirmDialog.content"
-      :confirm-text="confirmDialog.confirmText"
-      :danger="confirmDialog.danger"
+      :title="confirmDialog.options.title || ''"
+      :content="confirmDialog.options.content || ''"
+      :confirm-text="confirmDialog.options.confirmText || uiText('ui.confirm')"
+      :danger="confirmDialog.options.danger"
       :confirm-action="runConfirmAction"
     />
   </div>
@@ -1681,7 +1701,7 @@ $grid-gap-y: 28px;
   white-space: nowrap;
   background: var(--color-surface-hover);
   border: 0;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-md);
   cursor: pointer;
   transition:
     background var(--duration-fast) var(--ease-standard),
@@ -1693,10 +1713,14 @@ $grid-gap-y: 28px;
 
   &.is-active {
     color: var(--color-text-inverse);
-    background: var(--color-text);
+    background: var(--color-accent);
+
+    &:hover {
+      background: var(--color-accent-hover);
+    }
 
     .repo-filter__count {
-      color: color-mix(in srgb, var(--color-text-inverse) 78%, var(--color-text));
+      color: color-mix(in srgb, var(--color-text-inverse) 82%, var(--color-accent));
     }
   }
 }

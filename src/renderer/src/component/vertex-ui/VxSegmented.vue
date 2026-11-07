@@ -96,7 +96,7 @@ function selectOption(option) {
 
 .vx-segmented button:hover,
 .vx-segmented button.is-active {
-  color: var(--color-text-secondary);
+  color: var(--color-accent-active);
 }
 .vx-segmented button:focus-visible {
   outline: 2px solid var(--color-accent-active);

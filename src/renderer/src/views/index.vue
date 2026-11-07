@@ -59,6 +59,12 @@ const routerU = useRouter()
 // 响应式变量
 const canGoBack = ref(false)
 const cachedViews = computed(() => appStore.cachedViews)
+// 页面「重新加载」后 key 多一个版本号，keep-alive 会挂载一个新实例。
+function getViewKey(viewRoute) {
+  const baseKey = appStore.getPageViewKey(viewRoute)
+  const version = appStore.pageReloadVersions[baseKey]
+  return version ? `${baseKey}#reload-${version}` : baseKey
+}
 const {
   release: forceUpdateData,
   visible: forceUpdateActive,
@@ -690,7 +696,7 @@ useIpc('data-log', (data) => {
               <component
                 :is="Component"
                 v-if="viewRoute.name !== 'GameSiteDetail'"
-                :key="viewRoute.meta.usePathKey ? viewRoute.path : viewRoute.fullPath"
+                :key="getViewKey(viewRoute)"
               />
             </keep-alive>
           </router-view>
@@ -758,7 +764,7 @@ useIpc('data-log', (data) => {
     width: 100%;
     height: 100%;
     padding: 15px;
-    background: var(--right-view-bottom-bc);
+    background: var(--color-surface-soft);
   }
 
   // 与原先 page-body 内的 calc(100% - 42px) 等价，页面内容区尺寸保持不变。
@@ -780,8 +786,8 @@ useIpc('data-log', (data) => {
   height: 42px;
   border: none;
   border-radius: 50%;
-  background: #ffffff;
-  color: #2563eb;
+  background: var(--color-surface);
+  color: var(--color-accent-active);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -796,7 +802,7 @@ useIpc('data-log', (data) => {
     box-shadow 0.2s ease;
 
   &:hover {
-    color: #1d4ed8;
+    color: var(--color-accent-strong);
     transform: translateY(-2px);
     box-shadow:
       0 12px 30px rgba(15, 23, 42, 0.16),
@@ -820,9 +826,9 @@ useIpc('data-log', (data) => {
     height: 18px;
     padding: 0 4px;
     border-radius: 9px;
-    background: rgba(37, 99, 235, 0.14);
+    background: color-mix(in srgb, var(--color-accent) 14%, transparent);
     font-size: 12px;
-    color: #1d4ed8;
+    color: var(--color-accent-active);
     font-weight: 700;
     display: inline-flex;
     align-items: center;

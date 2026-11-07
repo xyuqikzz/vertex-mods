@@ -268,17 +268,17 @@ defineOptions({ name: 'GameNexusModList' })
   button {
     min-height: 30px;
     padding: 0 12px;
-    border: 1px solid rgba(37, 99, 235, 0.22);
+    border: 1px solid color-mix(in srgb, var(--color-accent) 22%, transparent);
     border-radius: 8px;
-    background: #ffffff;
-    color: #1d4ed8;
+    background: var(--color-surface);
+    color: var(--color-accent-active);
     font-size: 12px;
     font-weight: 700;
     cursor: pointer;
 
     &.is-danger {
-      border-color: rgba(220, 38, 38, 0.22);
-      color: #dc2626;
+      border-color: color-mix(in srgb, var(--color-danger) 22%, transparent);
+      color: var(--color-danger);
     }
   }
 }
@@ -289,56 +289,56 @@ defineOptions({ name: 'GameNexusModList' })
   margin-top: 14px;
   padding: 12px 12px 10px;
   border-radius: 10px;
-  border: 1px solid #c7d2fe;
-  background: #f8faff;
-  box-shadow: 0 10px 22px rgba(37, 99, 235, 0.08);
+  border: 1px solid var(--color-accent-border);
+  background: var(--color-accent-tint);
+  box-shadow: 0 10px 22px color-mix(in srgb, var(--color-accent) 8%, transparent);
 
   &.is-warning {
-    border-color: #f8d38d;
-    background: linear-gradient(180deg, #fffdf5 0%, #fff7db 100%);
-    box-shadow: 0 10px 24px rgba(234, 179, 8, 0.12);
+    border-color: var(--color-warning-border);
+    background: var(--color-warning-soft);
+    box-shadow: 0 10px 24px color-mix(in srgb, var(--color-warning) 12%, transparent);
 
     .progress-head,
     .progress-meta {
-      color: #92400e;
+      color: var(--color-warning-strong);
     }
 
     .progress-package-name,
     .progress-close-button {
-      color: #a16207;
+      color: var(--color-warning-strong);
     }
 
     .progress-close-button {
-      border-color: rgba(234, 179, 8, 0.28);
+      border-color: color-mix(in srgb, var(--color-warning) 28%, transparent);
       background: rgba(255, 255, 255, 0.72);
     }
 
     .progress-close-button:hover {
-      border-color: rgba(202, 138, 4, 0.45);
-      background: #fff7cc;
-      color: #854d0e;
+      border-color: color-mix(in srgb, var(--color-warning) 45%, transparent);
+      background: var(--color-warning-soft);
+      color: var(--color-warning-strong);
     }
   }
 
   &.is-success {
-    border-color: #b9e6c6;
-    background: linear-gradient(180deg, #f7fef9 0%, #edfdf1 100%);
-    box-shadow: 0 10px 22px rgba(22, 163, 74, 0.08);
+    border-color: var(--color-success-border);
+    background: var(--color-success-soft);
+    box-shadow: 0 10px 22px color-mix(in srgb, var(--color-success) 8%, transparent);
 
     .progress-head,
     .progress-meta {
-      color: #166534;
+      color: var(--color-success-strong);
     }
 
     .progress-package-name,
     .progress-close-button {
-      color: #15803d;
+      color: var(--color-success-strong);
     }
 
     .progress-close-button:hover {
-      border-color: rgba(22, 163, 74, 0.24);
-      background: #eefcf1;
-      color: #166534;
+      border-color: color-mix(in srgb, var(--color-success) 24%, transparent);
+      background: var(--color-success-soft);
+      color: var(--color-success-strong);
     }
   }
 
@@ -347,7 +347,7 @@ defineOptions({ name: 'GameNexusModList' })
     align-items: center;
     justify-content: space-between;
     margin-bottom: 8px;
-    color: #1e293b;
+    color: var(--color-text);
     font-size: 13px;
     gap: 10px;
   }
@@ -361,7 +361,7 @@ defineOptions({ name: 'GameNexusModList' })
 
   .progress-package-name {
     min-width: 0;
-    color: #475569;
+    color: var(--color-text-secondary);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -371,10 +371,10 @@ defineOptions({ name: 'GameNexusModList' })
     width: 24px;
     height: 24px;
     padding: 0;
-    border: 1px solid rgba(148, 163, 184, 0.2);
+    border: 1px solid var(--color-border);
     border-radius: 7px;
     background: rgba(255, 255, 255, 0.78);
-    color: #64748b;
+    color: var(--color-text-muted);
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -388,9 +388,9 @@ defineOptions({ name: 'GameNexusModList' })
   }
 
   .progress-close-button:hover {
-    border-color: rgba(37, 99, 235, 0.22);
-    background: #eff6ff;
-    color: #1d4ed8;
+    border-color: color-mix(in srgb, var(--color-accent) 22%, transparent);
+    background: var(--color-accent-tint);
+    color: var(--color-accent-strong);
   }
 
   .progress-close-button:active {
@@ -403,7 +403,7 @@ defineOptions({ name: 'GameNexusModList' })
     align-items: center;
     flex-wrap: wrap;
     gap: 14px;
-    color: #475569;
+    color: var(--color-text-secondary);
     font-size: 12px;
   }
 }

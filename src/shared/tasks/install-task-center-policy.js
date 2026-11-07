@@ -31,7 +31,8 @@ const STATE_POLICY = Object.freeze({
     label: '安装后校验',
     tone: 'info'
   },
-  waiting: { group: INSTALL_TASK_STATE_GROUP.ATTENTION, label: '等待操作', tone: 'warning' },
+  // 等安装锁、等依赖、等同一文件下载：用户无事可做，归进行中。
+  waiting: { group: INSTALL_TASK_STATE_GROUP.ACTIVE, label: '排队中', tone: 'info' },
   waiting_user_action: {
     group: INSTALL_TASK_STATE_GROUP.ATTENTION,
     label: '等待用户操作',

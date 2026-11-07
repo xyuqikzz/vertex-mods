@@ -754,7 +754,7 @@ useIpc('executeSystemScriptResult', (result) => {
   --console-info: #9aa8b8;
   --console-success: #56d364;
   --console-error: #ff7b72;
-  --console-accent: #62b6ff;
+  --console-accent: var(--color-accent-on-dark);
   --console-line: 20px;
 
   display: flex;
@@ -924,7 +924,7 @@ useIpc('executeSystemScriptResult', (result) => {
   }
 
   ::selection {
-    background: rgba(98, 182, 255, 0.3);
+    background: color-mix(in srgb, var(--color-accent) 30%, transparent);
   }
 }
 

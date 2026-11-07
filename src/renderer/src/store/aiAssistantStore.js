@@ -386,6 +386,8 @@ export const useAiAssistantStore = defineStore(
     const agentTasks = ref([])
     const agentTaskLoading = ref(false)
     const agentTaskActionBusyTaskId = ref('')
+    // 候选卡片「安装」正在生成安装计划时记录候选标识，卡片据此显示加载态并防止重复生成。
+    const planningCandidateKey = ref('')
     const currentExecutionId = ref('')
     const isCancelling = ref(false)
     const remoteExecution = ref(null)
@@ -2044,13 +2046,23 @@ export const useAiAssistantStore = defineStore(
       }
     }
 
+    function resolveCandidateKey(candidate = {}) {
+      return String(candidate?.id || candidate?.modId || candidate?.name || '').trim()
+    }
+
     async function installCandidate(candidate = {}) {
-      return await createInstallPlan(candidate, {
-        autoTriggered: true,
-        autoSubmitWhenReady: true,
-        directSubmitWhenReady: true,
-        installIntentMessage: '安装'
-      })
+      if (planningCandidateKey.value) return false
+      planningCandidateKey.value = resolveCandidateKey(candidate) || 'candidate'
+      try {
+        return await createInstallPlan(candidate, {
+          autoTriggered: true,
+          autoSubmitWhenReady: true,
+          directSubmitWhenReady: true,
+          installIntentMessage: '安装'
+        })
+      } finally {
+        planningCandidateKey.value = ''
+      }
     }
 
     async function continueInstallDecision(plan = installPlan.value, options = {}) {
@@ -2565,6 +2577,7 @@ export const useAiAssistantStore = defineStore(
       agentTasks,
       agentTaskLoading,
       agentTaskActionBusyTaskId,
+      planningCandidateKey,
       assistantWindowState,
       assistantWindowOpen,
       agentTaskSummary,

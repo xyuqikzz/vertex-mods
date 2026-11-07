@@ -28,6 +28,17 @@ const props = defineProps({
 const emit = defineEmits(['update:open', 'updated', 'cancel-task'])
 const loading = ref(false)
 const operatingItemId = ref('')
+// 当前进行中的具体操作，用于把加载态显示在实际点击的按钮上（同一行的其他按钮只禁用）。
+const operatingAction = ref('')
+const openingNextPending = ref(false)
+
+function resolveOperationKey(action = '', extra = {}) {
+  return extra?.mode ? `${action}:${extra.mode}` : action
+}
+
+function isOperating(item = {}, key = '') {
+  return operatingItemId.value === item?.itemId && operatingAction.value === key
+}
 const detail = ref(null)
 const selectedItemId = ref('')
 const lastOpenedItemId = ref('')
@@ -132,6 +143,7 @@ async function loadSnapshot(options = {}) {
 async function performAction(item = {}, action = '', extra = {}) {
   if (!item?.itemId || operatingItemId.value) return null
   operatingItemId.value = item.itemId
+  operatingAction.value = resolveOperationKey(action, extra)
   try {
     const result = await ipcRenderer.invoke(
       'source-install-task:authorization-action',
@@ -149,6 +161,7 @@ async function performAction(item = {}, action = '', extra = {}) {
     return error?.result || null
   } finally {
     operatingItemId.value = ''
+    operatingAction.value = ''
   }
 }
 
@@ -193,7 +206,12 @@ async function openNextPending() {
     return
   }
   selectedItemId.value = next.itemId
-  await startSession(next)
+  openingNextPending.value = true
+  try {
+    await startSession(next)
+  } finally {
+    openingNextPending.value = false
+  }
 }
 
 function closePanel() {
@@ -296,29 +314,31 @@ onBeforeUnmount(() => {
               variant="primary"
               size="sm"
               :disabled="Boolean(operatingItemId)"
-              :loading="operatingItemId === item.itemId"
+              :loading="isOperating(item, 'open:external')"
               @click.stop="startSession(item)"
             >
               <GlobalOutlined />{{ $t('ui.downloadInBrowser') }}
             </VxButton>
             <VxButton
               variant="secondary" size="sm" :disabled="Boolean(operatingItemId)"
+              :loading="isOperating(item, 'select_local_file')"
               @click.stop="selectLocalFile(item)"><FolderOpenOutlined />{{ $t('ui.selectLocalFile') }}</VxButton>
             <VxButton
               variant="secondary"
               size="sm"
               :disabled="Boolean(operatingItemId)"
+              :loading="isOperating(item, 'open:copy')"
               @click.stop="startSession(item, 'copy')"
             >
               <CopyOutlined />{{ $t('siteDetail.copyLink') }}
             </VxButton>
-            <VxButton variant="secondary" size="sm" :disabled="Boolean(operatingItemId)" @click.stop="startSession(item, 'open')">
+            <VxButton variant="secondary" size="sm" :disabled="Boolean(operatingItemId)" :loading="isOperating(item, 'open:open')" @click.stop="startSession(item, 'open')">
               {{ $t('ui.helperWindow') }}
             </VxButton>
-            <VxButton variant="secondary" size="sm" :disabled="Boolean(operatingItemId)" @click.stop="retryItem(item)">
+            <VxButton variant="secondary" size="sm" :disabled="Boolean(operatingItemId)" :loading="isOperating(item, 'retry')" @click.stop="retryItem(item)">
               <ReloadOutlined />{{ $t('steamAccount.reauthorize') }}
             </VxButton>
-            <VxButton v-if="item.optional" variant="secondary" size="sm" :disabled="Boolean(operatingItemId)" @click.stop="skipItem(item)">
+            <VxButton v-if="item.optional" variant="secondary" size="sm" :disabled="Boolean(operatingItemId)" :loading="isOperating(item, 'skip')" @click.stop="skipItem(item)">
               <StopOutlined />{{ $t('ui.skip') }}
             </VxButton>
           </div>
@@ -332,7 +352,7 @@ onBeforeUnmount(() => {
     <template #footer>
       <div class="nexus-authorization-task__footer">
         <VxButton variant="secondary" @click="openApiSettings"><SettingOutlined />{{ $t('ui.accountAndAPIKeySettings') }}</VxButton>
-        <VxButton variant="secondary" :disabled="Boolean(operatingItemId) || !nextPendingItem" @click="openNextPending"><StepForwardOutlined />{{ $t('ui.downloadNext') }}</VxButton>
+        <VxButton variant="secondary" :disabled="Boolean(operatingItemId) || !nextPendingItem" :loading="openingNextPending" @click="openNextPending"><StepForwardOutlined />{{ $t('ui.downloadNext') }}</VxButton>
         <VxButton variant="secondary" @click="closePanel">{{ $t('ui.closeForNow') }}</VxButton>
         <VxButton
           variant="danger"

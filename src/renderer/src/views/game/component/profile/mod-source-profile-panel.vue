@@ -1,80 +1,36 @@
 <script setup>
+// 多来源模组「配置方案」面板（外壳是 mod-source-profile-modal 里的 VxModal）。
+// 方案列表：单选圆点 + 名称，当前方案浅蓝底；新建、重命名都在列表里直接输入。
+// 分享与导入：在线分享 / 离线安装包两行，未登录时分享、更新置灰并给出登录入口。
+import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-const { t: uiText } = useI18n()
-import { uiMessage } from '../../../../i18n/message.js'
-
-// 多来源模组"配置方案"面板
-// Material Design 3 风格：tonal surfaces、rounded containers、elevation layers
-// 内联新增配置（不再弹二次弹窗）
-import { computed, nextTick, ref } from 'vue'
-import {
-  CheckOutlined,
-  CloseOutlined,
-  DeleteOutlined,
-  DownloadOutlined,
-  ExportOutlined,
-  ImportOutlined,
-  EditOutlined,
-  PlusOutlined,
-  ShareAltOutlined,
-  SyncOutlined
-} from '@ant-design/icons-vue'
 import { $message } from '@renderer/common/message.js'
 import { useUserStore } from '@renderer/store/userStore.js'
+import UserLogin from '@renderer/component/auth/user-login.vue'
+import ToolIcon from '@renderer/component/tool-page/ToolIcon.vue'
+import ToolNotice from '@renderer/component/tool-page/ToolNotice.vue'
+import VxButton from '@renderer/component/vertex-ui/VxButton.vue'
+import { uiMessage } from '../../../../i18n/message.js'
 
+const { t: uiText } = useI18n()
 const userStore = useUserStore()
 
 const props = defineProps({
   showTransferActions: { type: Boolean, default: true },
-  activeProfileName: {
-    type: String,
-    default: ''
-  },
-  profileOptions: {
-    type: Array,
-    default: () => []
-  },
-  profileModCount: {
-    type: Number,
-    default: 0
-  },
-  profileSwitching: {
-    type: Boolean,
-    default: false
-  },
-  profileOperationLocked: {
-    type: Boolean,
-    default: false
-  },
-  sharingProfile: {
-    type: Boolean,
-    default: false
-  },
-  importingProfile: {
-    type: Boolean,
-    default: false
-  },
-  batchInstallingFromProfile: {
-    type: Boolean,
-    default: false
-  },
-  showNamespaceHint: {
-    type: Boolean,
-    default: false
-  },
-  extraActions: {
-    type: Array,
-    default: () => []
-  },
-  // 新增配置相关
-  createProfileLoading: {
-    type: Boolean,
-    default: false
-  },
-  profileNameMaxLength: {
-    type: Number,
-    default: 32
-  }
+  activeProfileName: { type: String, default: '' },
+  profileOptions: { type: Array, default: () => [] },
+  profileModCount: { type: Number, default: 0 },
+  profileSwitching: { type: Boolean, default: false },
+  profileOperationLocked: { type: Boolean, default: false },
+  sharingProfile: { type: Boolean, default: false },
+  importingProfile: { type: Boolean, default: false },
+  // 导出离线包前需要整理条目并签名；从文件导入需要选择并识别文件
+  exportingFile: { type: Boolean, default: false },
+  importingFile: { type: Boolean, default: false },
+  batchInstallingFromProfile: { type: Boolean, default: false },
+  showNamespaceHint: { type: Boolean, default: false },
+  createProfileLoading: { type: Boolean, default: false },
+  profileNameMaxLength: { type: Number, default: 32 }
 })
 
 const emit = defineEmits([
@@ -88,39 +44,74 @@ const emit = defineEmits([
   'update-profile',
   'import-profile',
   'export-file',
-  'import-file',
-  'extra-action'
+  'import-file'
 ])
 
-const activeProfileLabel = computed(() => {
-  const activeName = String(props.activeProfileName || '').trim()
+const userLoginRef = ref(null)
+const isLoggedIn = computed(() => Boolean(userStore.isLogin))
+
+// 切换、批量安装进行中时，方案增删改和分享导入都不可用。
+const listLocked = computed(() => props.profileOperationLocked || props.profileSwitching)
+const transferLocked = computed(() => props.profileSwitching || props.batchInstallingFromProfile)
+
+function normalizeValue(value) {
+  return String(value || '')
+    .trim()
+    .toLowerCase()
+}
+
+function isActiveProfileValue(value) {
+  return normalizeValue(value) === normalizeValue(props.activeProfileName)
+}
+
+function getOptionName(option = {}) {
+  return String(option?.name || option?.value || option?.label || '').trim()
+}
+
+// ─── 切换 ───
+const pendingSwitchValue = ref('')
+
+const switchingTitle = computed(() => {
   const option = props.profileOptions.find(
-    (item) => String(item?.value || '').trim() === activeName
+    (item) => normalizeValue(item?.value) === normalizeValue(pendingSwitchValue.value)
   )
-  return option?.label || activeName || uiText('ui.noProfileSelected')
+  return option
+    ? uiText('profilePanel.switchingTo', { name: option.label || getOptionName(option) })
+    : uiText('profilePanel.switchingGeneric')
 })
 
-const profileCountLabel = computed(() => uiText('ui.valueProfiles', { value1: (props.profileOptions.length) }))
+function isSwitchTarget(value) {
+  return (
+    props.profileSwitching &&
+    Boolean(pendingSwitchValue.value) &&
+    normalizeValue(value) === normalizeValue(pendingSwitchValue.value)
+  )
+}
 
-const isOperationDisabled = computed(() => {
-  return props.profileSwitching || props.batchInstallingFromProfile
-})
+function handleSwitch(value) {
+  if (listLocked.value) return
+  pendingSwitchValue.value = String(value || '')
+  emit('switch-profile', value)
+}
 
-// ─── 内联新增配置 ───
+watch(
+  () => props.profileSwitching,
+  (switching) => {
+    if (!switching) pendingSwitchValue.value = ''
+  }
+)
+
+// ─── 新建（行内） ───
 const showCreateInput = ref(false)
 const newProfileName = ref('')
 const createInputRef = ref(null)
-const renamingProfileValue = ref('')
-const renameProfileName = ref('')
-const renameInputRef = ref(null)
 
 function openCreateInput() {
-  if (props.profileOperationLocked) return
+  if (listLocked.value) return
+  cancelRename()
   showCreateInput.value = true
   newProfileName.value = ''
-  nextTick(() => {
-    createInputRef.value?.focus()
-  })
+  nextTick(() => createInputRef.value?.focus())
 }
 
 function cancelCreate() {
@@ -130,28 +121,43 @@ function cancelCreate() {
 
 function confirmCreate() {
   const name = newProfileName.value.trim()
-  if (!name) return
+  if (!name || props.createProfileLoading) return
   emit('confirm-create-profile', name)
 }
 
-function handleCreateKeydown(e) {
-  if (e.key === 'Enter') {
+function handleCreateKeydown(event) {
+  if (event.key === 'Enter') {
+    event.preventDefault()
     confirmCreate()
-  } else if (e.key === 'Escape') {
+  } else if (event.key === 'Escape') {
+    // 只收起输入行，不关闭整个弹窗。
+    event.stopPropagation()
     cancelCreate()
   }
 }
 
-function getOptionName(option = {}) {
-  return String(option?.name || option?.value || option?.label || '').trim()
-}
+// 新方案出现在列表里就说明创建成功，收起输入行。
+watch(
+  () => props.profileOptions.length,
+  (count, previousCount) => {
+    if (showCreateInput.value && count > previousCount) cancelCreate()
+  }
+)
+
+// ─── 重命名（行内） ───
+const renamingProfileValue = ref('')
+const renameProfileName = ref('')
+const renameInputRef = ref(null)
 
 function openRenameInput(option = {}) {
-  if (props.profileOperationLocked || props.profileSwitching) return
+  if (listLocked.value) return
+  cancelCreate()
   renamingProfileValue.value = String(option?.value || '').trim()
   renameProfileName.value = getOptionName(option)
   nextTick(() => {
-    const input = Array.isArray(renameInputRef.value) ? renameInputRef.value[0] : renameInputRef.value
+    const input = Array.isArray(renameInputRef.value)
+      ? renameInputRef.value[0]
+      : renameInputRef.value
     input?.focus()
     input?.select()
   })
@@ -171,28 +177,27 @@ function confirmRename() {
 }
 
 function handleRenameKeydown(event) {
-  if (event.key === 'Enter') confirmRename()
-  if (event.key === 'Escape') cancelRename()
-}
-
-function isActiveProfileValue(value) {
-  return (
-    String(value || '')
-      .trim()
-      .toLowerCase() ===
-    String(props.activeProfileName || '')
-      .trim()
-      .toLowerCase()
-  )
+  if (event.key === 'Enter') {
+    event.preventDefault()
+    confirmRename()
+  } else if (event.key === 'Escape') {
+    event.stopPropagation()
+    cancelRename()
+  }
 }
 
 function handleDeleteProfile(value) {
-  if (isActiveProfileValue(value)) return
+  if (listLocked.value || isActiveProfileValue(value)) return
   emit('delete-profile', value)
 }
 
+// ─── 分享与导入 ───
+function openLogin() {
+  userLoginRef.value?.open?.()
+}
+
 function handleShareProfile() {
-  if (!userStore.isLogin) {
+  if (!isLoggedIn.value) {
     $message.warning(uiMessage('ui.signInToShare'))
     return
   }
@@ -200,7 +205,7 @@ function handleShareProfile() {
 }
 
 function handleUpdateProfile() {
-  if (!userStore.isLogin) {
+  if (!isLoggedIn.value) {
     $message.warning(uiMessage('ui.signInToUpdateAShare'))
     return
   }
@@ -209,968 +214,639 @@ function handleUpdateProfile() {
 </script>
 
 <template>
-  <div class="mp">
-    <header class="mp-header">
-      <div class="mp-header__text">
-        <h2 class="mp-header__title">{{ $t('modBrowser.profiles') }}</h2>
-        <p class="mp-header__desc">{{ $t('ui.switchBetweenDifferentModCombinations') }}</p>
-      </div>
-      <button
-        type="button"
-        class="mp-header__close"
-        :aria-label="$t('ui.closeProfiles')"
-        @click="emit('close')"
-      >
-        <close-outlined />
-      </button>
-    </header>
+  <div class="profile-panel">
+    <ToolNotice v-if="showNamespaceHint" tone="info">
+      {{ $t('ui.switchingProfilesOnlyChangesWhereNewInstallationsBelongExistingMods') }}
+    </ToolNotice>
 
-    <section class="mp-current" :aria-label="$t('ui.currentProfileVariant2')">
-      <span class="mp-current__label">{{ $t('ui.currentProfileVariant2') }}</span>
-      <span class="mp-current__indicator" aria-hidden="true">
-        <span class="mp-current__dot"></span>
-      </span>
-      <strong class="mp-current__name">{{ activeProfileLabel }}</strong>
-    </section>
+    <ToolNotice v-if="profileSwitching" tone="progress" :title="switchingTitle">
+      {{ $t('profilePanel.switchingLocked') }}
+    </ToolNotice>
 
-    <div v-if="showNamespaceHint" class="mp-banner">
-      <span class="mp-banner__text"
-        >{{ $t('ui.switchingProfilesOnlyChangesWhereNewInstallationsBelongExistingMods') }}</span
-      >
-    </div>
-
-    <div class="mp-list">
-      <div class="mp-list__head">
-        <div class="mp-list__title-group">
-          <span class="mp-list__label">{{ $t('ui.allProfiles') }}</span>
-          <span class="mp-list__count">{{ profileCountLabel }}</span>
+    <section class="profile-panel__section" aria-labelledby="profile-panel-list-title">
+      <div class="profile-panel__head">
+        <div class="profile-panel__heading">
+          <span id="profile-panel-list-title" class="profile-panel__label">
+            {{ $t('profilePanel.allProfiles') }}
+          </span>
+          <span class="profile-panel__count">{{ profileOptions.length }}</span>
         </div>
-        <button
+        <VxButton
           v-if="!showCreateInput"
-          type="button"
-          class="mp-list__add"
-          :disabled="profileOperationLocked"
+          variant="secondary"
+          size="sm"
+          :disabled="listLocked"
           @click="openCreateInput"
         >
-          <plus-outlined />
-          <span>{{ $t('ui.newProfile') }}</span>
-        </button>
+          <span class="profile-btn">
+            <ToolIcon name="plus" :size="14" />
+            {{ $t('profilePanel.newProfile') }}
+          </span>
+        </VxButton>
       </div>
 
-      <Transition name="mp-slide">
-        <div v-if="showCreateInput" class="mp-create">
-          <input
-            ref="createInputRef"
-            v-model="newProfileName"
-            class="mp-create__input"
-            type="text"
-            :maxlength="profileNameMaxLength"
-            :placeholder="$t('ui.enterANewProfileNameAndPressEnter')"
-            :disabled="createProfileLoading"
-            @keydown="handleCreateKeydown"
-          />
-          <button
-            type="button"
-            class="mp-create__confirm"
-            :disabled="!newProfileName.trim() || createProfileLoading"
-            @click="confirmCreate"
-          >
-            {{ createProfileLoading ? $t('ui.creating') : $t('ui.create') }}
-          </button>
-          <button
-            type="button"
-            class="mp-create__cancel"
-            :disabled="createProfileLoading"
-            @click="cancelCreate"
-          >
-            {{ $t('ui.cancel') }}
-          </button>
-        </div>
-      </Transition>
-
-      <div class="mp-list__items" role="list">
+      <div class="profile-list" role="list">
         <div
           v-for="option in profileOptions"
           :key="option.value"
-          class="mp-item"
+          class="profile-row"
           :class="{ 'is-active': isActiveProfileValue(option.value) }"
           role="listitem"
+          :aria-current="isActiveProfileValue(option.value) ? 'true' : undefined"
         >
-          <span class="mp-item__indicator">
-            <span class="mp-item__dot"></span>
-          </span>
-          <div v-if="renamingProfileValue === option.value" class="mp-item__rename">
-            <input
-              ref="renameInputRef"
-              v-model="renameProfileName"
-              class="mp-item__rename-input"
-              type="text"
-              :maxlength="profileNameMaxLength"
-              :disabled="profileOperationLocked || profileSwitching"
-              :aria-label="$t('ui.renameProfileValue', { value1: (getOptionName(option)) })"
-              @keydown="handleRenameKeydown"
-            />
+          <span class="profile-row__radio" aria-hidden="true"></span>
+
+          <div v-if="renamingProfileValue === option.value" class="profile-row__edit">
+            <label class="profile-input">
+              <input
+                ref="renameInputRef"
+                v-model="renameProfileName"
+                type="text"
+                :maxlength="profileNameMaxLength"
+                :disabled="listLocked"
+                :aria-label="$t('ui.renameProfileValue', { value1: getOptionName(option) })"
+                @keydown="handleRenameKeydown"
+              />
+              <span class="profile-input__count" aria-hidden="true">
+                {{ renameProfileName.length }}/{{ profileNameMaxLength }}
+              </span>
+            </label>
             <button
               type="button"
-              class="mp-item__rename-action"
-              :disabled="!renameProfileName.trim() || profileOperationLocked || profileSwitching"
+              class="profile-icon-btn is-confirm"
+              :disabled="!renameProfileName.trim() || listLocked"
               :aria-label="$t('ui.confirmRename')"
               @click="confirmRename"
             >
-              <check-outlined />
+              <ToolIcon name="check" :size="16" />
             </button>
             <button
               type="button"
-              class="mp-item__rename-action"
-              :disabled="profileOperationLocked || profileSwitching"
+              class="profile-icon-btn"
               :aria-label="$t('ui.cancelRename')"
               @click="cancelRename"
             >
-              <close-outlined />
+              <ToolIcon name="close" :size="14" />
             </button>
           </div>
-          <span v-else class="mp-item__name">{{ option.label }}</span>
-          <div class="mp-item__actions">
-            <button
-              v-if="!isActiveProfileValue(option.value)"
-              type="button"
-              class="mp-item__switch"
-              :disabled="profileOperationLocked || profileSwitching"
-              @click="emit('switch-profile', option.value)"
+
+          <div v-else class="profile-row__main">
+            <span class="profile-row__name" :title="option.label">{{ option.label }}</span>
+            <span v-if="option.isDefault" class="profile-row__tag">
+              {{ $t('profilePanel.defaultTag') }}
+            </span>
+          </div>
+
+          <div
+            v-if="renamingProfileValue !== option.value"
+            class="profile-row__actions"
+            :class="{
+              'is-dimmed':
+                profileSwitching &&
+                !isActiveProfileValue(option.value) &&
+                !isSwitchTarget(option.value)
+            }"
+          >
+            <span v-if="isActiveProfileValue(option.value)" class="profile-row__status">
+              <ToolIcon name="check" :size="14" />
+              {{ $t('profilePanel.inUse', { count: profileModCount }, profileModCount) }}
+            </span>
+            <span v-else-if="isSwitchTarget(option.value)" class="profile-row__status">
+              <span class="profile-spinner" aria-hidden="true"></span>
+              {{ $t('ui.switching') }}
+            </span>
+            <VxButton
+              v-else
+              variant="secondary"
+              size="sm"
+              :disabled="listLocked"
+              @click="handleSwitch(option.value)"
             >
               {{ $t('ui.switch') }}
-            </button>
-            <span v-else class="mp-item__current">{{ $t('tools.current') }}</span>
+            </VxButton>
+
             <button
-              v-if="renamingProfileValue !== option.value"
               type="button"
-              class="mp-item__edit"
-              :disabled="profileOperationLocked || profileSwitching"
-              :aria-label="$t('ui.renameProfileValue', { value1: (getOptionName(option)) })"
-              @click.stop="openRenameInput(option)"
+              class="profile-icon-btn"
+              :disabled="listLocked"
+              :aria-label="$t('ui.renameProfileValue', { value1: getOptionName(option) })"
+              @click="openRenameInput(option)"
             >
-              <edit-outlined />
+              <ToolIcon name="edit" :size="15" />
             </button>
             <button
               v-if="!option.isDefault && !isActiveProfileValue(option.value)"
               type="button"
-              class="mp-item__delete"
-              :disabled="profileOperationLocked"
-              :aria-label="$t('ui.deleteProfileValue', { value1: (option.label) })"
-              @click.stop="handleDeleteProfile(option.value)"
+              class="profile-icon-btn is-danger"
+              :disabled="listLocked"
+              :aria-label="$t('ui.deleteProfileValue', { value1: option.label })"
+              @click="handleDeleteProfile(option.value)"
             >
-              <delete-outlined />
+              <ToolIcon name="trash" :size="15" />
             </button>
+            <span v-else class="profile-icon-spacer" aria-hidden="true"></span>
           </div>
         </div>
-        <div v-if="!profileOptions.length" class="mp-list__empty">{{ $t('ui.noProfiles') }}</div>
+
+        <div v-if="showCreateInput" class="profile-row is-create">
+          <span class="profile-row__radio is-dashed" aria-hidden="true"></span>
+          <label class="profile-input">
+            <input
+              ref="createInputRef"
+              v-model="newProfileName"
+              type="text"
+              :maxlength="profileNameMaxLength"
+              :placeholder="$t('profilePanel.newProfileName')"
+              :aria-label="$t('profilePanel.newProfileName')"
+              :disabled="createProfileLoading"
+              @keydown="handleCreateKeydown"
+            />
+            <span class="profile-input__count" aria-hidden="true">
+              {{ newProfileName.length }}/{{ profileNameMaxLength }}
+            </span>
+          </label>
+          <VxButton
+            size="sm"
+            :loading="createProfileLoading"
+            :disabled="!newProfileName.trim()"
+            @click="confirmCreate"
+          >
+            {{ $t('ui.create') }}
+          </VxButton>
+          <VxButton
+            variant="ghost"
+            size="sm"
+            :disabled="createProfileLoading"
+            @click="cancelCreate"
+          >
+            {{ $t('ui.cancel') }}
+          </VxButton>
+        </div>
+
+        <div v-if="!profileOptions.length && !showCreateInput" class="profile-list__empty">
+          {{ $t('ui.noProfiles') }}
+        </div>
       </div>
 
-      <div v-if="profileSwitching" class="mp-list__status">
-        <span class="mp-spinner"></span>
-        <span>{{ $t('ui.switching') }}</span>
-      </div>
-    </div>
+      <p v-if="showCreateInput" class="profile-panel__hint">
+        {{ $t('profilePanel.createHint', { max: profileNameMaxLength }) }}
+      </p>
+    </section>
 
-    <div v-if="extraActions && extraActions.length" class="mp-extras">
-      <button
-        v-for="item in extraActions"
-        :key="item.key"
-        type="button"
-        class="mp-extras__btn"
-        :disabled="item.disabled === true"
-        @click="emit('extra-action', item.key)"
-      >
-        <span v-if="item.loading" class="mp-spinner mp-spinner--sm"></span>
-        <span>{{ item.label }}</span>
-      </button>
-    </div>
-
-    <footer v-if="showTransferActions" class="mp-footer">
-      <div class="mp-ops">
-        <button
-          type="button"
-          class="mp-op"
-          :class="{ 'is-loading': sharingProfile }"
-          :disabled="isOperationDisabled"
-          @click="handleShareProfile"
-        >
-          <span class="mp-op__icon"><share-alt-outlined /></span>
-          <span class="mp-op__label">{{ $t('ui.shareCurrentProfile') }}</span>
-        </button>
-        <button
-          v-if="profileModCount > 0"
-          type="button"
-          class="mp-op"
-          :class="{ 'is-loading': sharingProfile }"
-          :disabled="isOperationDisabled"
-          @click="handleUpdateProfile"
-        >
-          <span class="mp-op__icon"><sync-outlined /></span>
-          <span class="mp-op__label">{{ $t('ui.updateExistingShare') }}</span>
-        </button>
-        <button
-          type="button"
-          class="mp-op"
-          :class="{ 'is-loading': importingProfile }"
-          :disabled="isOperationDisabled"
-          @click="emit('import-profile')"
-        >
-          <span class="mp-op__icon"><import-outlined /></span>
-          <span class="mp-op__label">{{ $t('ui.importShare') }}</span>
-        </button>
+    <section
+      v-if="showTransferActions"
+      class="profile-panel__section"
+      aria-labelledby="profile-panel-transfer-title"
+    >
+      <div id="profile-panel-transfer-title" class="profile-panel__label">
+        {{ $t('profilePanel.transferTitle') }}
       </div>
 
-      <div class="mp-ops">
-        <button
-          type="button"
-          class="mp-op"
-          :disabled="isOperationDisabled"
-          @click="emit('export-file')"
-        >
-          <span class="mp-op__icon"><export-outlined /></span>
-          <span class="mp-op__label">{{ $t('ui.exportFile') }}</span>
-        </button>
-        <button
-          type="button"
-          class="mp-op"
-          :disabled="isOperationDisabled"
-          @click="emit('import-file')"
-        >
-          <span class="mp-op__icon"><download-outlined /></span>
-          <span class="mp-op__label">{{ $t('ui.importFromFile') }}</span>
-        </button>
+      <div class="profile-transfer">
+        <div class="profile-transfer__row">
+          <div class="profile-transfer__text">
+            <div class="profile-transfer__title">{{ $t('profilePanel.onlineTitle') }}</div>
+            <p v-if="isLoggedIn" class="profile-transfer__desc">
+              {{ $t('profilePanel.onlineDesc') }}
+            </p>
+            <p v-else class="profile-transfer__desc">
+              {{ $t('profilePanel.onlineSignedOut') }}
+              <button type="button" class="profile-link" @click="openLogin">
+                {{ $t('profilePanel.signIn') }}
+              </button>
+            </p>
+          </div>
+          <div class="profile-transfer__actions">
+            <VxButton
+              variant="secondary"
+              size="sm"
+              :loading="sharingProfile"
+              :disabled="transferLocked || !isLoggedIn"
+              @click="handleShareProfile"
+            >
+              <span class="profile-btn">
+                <ToolIcon name="share" :size="14" />
+                {{ $t('ui.shareCurrentProfile') }}
+              </span>
+            </VxButton>
+            <VxButton
+              v-if="profileModCount > 0"
+              variant="secondary"
+              size="sm"
+              :loading="sharingProfile"
+              :disabled="transferLocked || !isLoggedIn"
+              @click="handleUpdateProfile"
+            >
+              <span class="profile-btn">
+                <ToolIcon name="refresh" :size="14" />
+                {{ $t('ui.updateExistingShare') }}
+              </span>
+            </VxButton>
+            <VxButton
+              variant="secondary"
+              size="sm"
+              :loading="importingProfile"
+              :disabled="transferLocked"
+              @click="emit('import-profile')"
+            >
+              <span class="profile-btn">
+                <ToolIcon name="link" :size="14" />
+                {{ $t('profilePanel.importShareCode') }}
+              </span>
+            </VxButton>
+          </div>
+        </div>
+
+        <div class="profile-transfer__row">
+          <div class="profile-transfer__text">
+            <div class="profile-transfer__title">{{ $t('profilePanel.offlineTitle') }}</div>
+            <p class="profile-transfer__desc">
+              {{ $t('ui.bundleTheProfileInstallationRulesAndOfflineFilesIntoOne') }}
+            </p>
+          </div>
+          <div class="profile-transfer__actions">
+            <VxButton
+              variant="secondary"
+              size="sm"
+              :loading="exportingFile"
+              :disabled="transferLocked"
+              @click="emit('export-file')"
+            >
+              <span class="profile-btn">
+                <ToolIcon name="upload" :size="14" />
+                {{ $t('ui.exportFile') }}
+              </span>
+            </VxButton>
+            <VxButton
+              variant="secondary"
+              size="sm"
+              :loading="importingFile"
+              :disabled="transferLocked"
+              @click="emit('import-file')"
+            >
+              <span class="profile-btn">
+                <ToolIcon name="download" :size="14" />
+                {{ $t('ui.importFromFile') }}
+              </span>
+            </VxButton>
+          </div>
+        </div>
       </div>
-    </footer>
+    </section>
+
+    <UserLogin v-if="showTransferActions" ref="userLoginRef" />
   </div>
 </template>
 
 <style scoped lang="scss">
-.mp {
-  --mp-primary: var(--themecolor, var(--color-accent, #0a96ff));
-  --mp-on-primary: #ffffff;
-  --mp-surface: var(--color-surface, #ffffff);
-  --mp-surface-soft: var(--color-surface-soft, var(--right-view-bottom-bc, #f5f7fa));
-  --mp-surface-hover: var(--color-surface-hover, #eef3f8);
-  --mp-on-surface: var(--color-text, var(--primary-text-color, #1f2937));
-  --mp-on-surface-variant: var(--color-text-muted, var(--desc-color, #667085));
-  --mp-outline: var(--color-border, #d9e1ea);
-  --mp-outline-strong: var(--color-border-strong, #c7d1dd);
-  --mp-error: var(--color-danger, #d93025);
-  --mp-radius: var(--secondary-border-radius, 8px);
-
+.profile-panel {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  width: min(920px, calc(100vw - 48px));
-  height: min(560px, calc(100vh - 64px));
-  min-height: 0;
-  overflow: hidden;
-  padding: 24px 28px 20px;
-  border: 1px solid var(--mp-outline);
-  border-radius: var(--mp-radius);
-  background: var(--mp-surface);
-  box-shadow:
-    0 18px 44px rgba(15, 23, 42, 0.18),
-    0 2px 8px rgba(15, 23, 42, 0.08);
-  font-family:
-    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', system-ui, sans-serif;
-  color: var(--mp-on-surface);
-  -webkit-font-smoothing: antialiased;
+  gap: var(--space-3);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-base);
+  color: var(--color-text);
 }
 
-.mp,
-.mp * {
-  box-sizing: border-box;
-}
-
-.mp-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.mp-header__text {
-  min-width: 0;
-  flex: 1;
-}
-
-.mp-header__title {
-  margin: 0;
-  color: var(--mp-on-surface);
-  font-size: 22px;
-  font-weight: 600;
-  line-height: 30px;
-}
-
-.mp-header__desc {
-  margin: 3px 0 0;
-  font-size: 14px;
-  color: var(--mp-on-surface-variant);
-  line-height: 22px;
-}
-
-.mp-header__close {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  flex: 0 0 auto;
-  border: 1px solid var(--mp-outline);
-  border-radius: 6px;
-  background: var(--mp-surface);
-  color: var(--mp-on-surface-variant);
-  font-size: 14px;
-  cursor: pointer;
-  transition:
-    color 0.15s ease,
-    background 0.15s ease,
-    border-color 0.15s ease;
-
-  &:hover {
-    color: var(--mp-on-surface);
-    background: var(--mp-surface-hover);
-    border-color: var(--mp-outline-strong);
-  }
-
-  &:focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--mp-primary) 32%, transparent);
-    outline-offset: 2px;
-  }
-}
-
-.mp-current {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  min-height: 64px;
-  padding: 0 20px;
-  border: 1px solid var(--mp-outline);
-  border-radius: var(--mp-radius);
-  background: color-mix(in srgb, var(--mp-primary) 4%, var(--mp-surface));
-}
-
-.mp-current__label {
-  min-width: 76px;
-  color: var(--mp-on-surface-variant);
-  font-size: 14px;
-  line-height: 20px;
-}
-
-.mp-current__indicator,
-.mp-item__indicator {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  flex: 0 0 auto;
-  border: 2px solid var(--mp-outline-strong);
-  border-radius: 50%;
-}
-
-.mp-current__indicator {
-  border-color: var(--mp-primary);
-  background: var(--mp-primary);
-}
-
-.mp-current__dot,
-.mp-item__dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: transparent;
-}
-
-.mp-current__dot,
-.is-active .mp-item__dot {
-  background: var(--mp-on-primary);
-}
-
-.mp-current__name {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--mp-primary);
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 22px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.mp-banner {
-  border: 1px solid #fdd663;
-  border-radius: var(--mp-radius);
-  padding: 10px 14px;
-  background: #fff9e8;
-}
-
-.mp-banner__text {
-  font-size: 12px;
-  line-height: 18px;
-  color: #3c3000;
-}
-
-.mp-list {
+.profile-panel__section {
   display: flex;
   flex-direction: column;
-  min-height: 0;
-  flex: 1 1 auto;
-  border: 1px solid var(--mp-outline);
-  border-radius: var(--mp-radius);
-  overflow: hidden;
+  gap: var(--space-2);
 }
 
-.mp-list__head {
+.profile-panel__section + .profile-panel__section {
+  padding-top: var(--space-1);
+}
+
+.profile-panel__head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 56px;
-  gap: 16px;
-  padding: 10px 16px 10px 20px;
-  border-bottom: 1px solid var(--mp-outline);
-  background: var(--mp-surface);
+  gap: var(--space-3);
+  min-height: var(--control-height-sm);
 }
 
-.mp-list__title-group {
+.profile-panel__heading {
   display: flex;
   align-items: baseline;
-  min-width: 0;
-  gap: 16px;
+  gap: 6px;
 }
 
-.mp-list__label {
-  color: var(--mp-on-surface);
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 22px;
+.profile-panel__label {
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-secondary);
 }
 
-.mp-list__count {
-  color: var(--mp-on-surface-variant);
-  font-size: 13px;
-  line-height: 20px;
+.profile-panel__count {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
-.mp-list__add {
+.profile-panel__hint {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+.profile-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 36px;
-  padding: 0 16px;
-  border: 1px solid var(--mp-primary);
-  border-radius: 6px;
-  background: var(--mp-primary);
-  color: var(--mp-on-primary);
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  transition:
-    filter 0.15s ease,
-    box-shadow 0.15s ease;
-
-  &:hover:not(:disabled) {
-    box-shadow: 0 3px 8px color-mix(in srgb, var(--mp-primary) 22%, transparent);
-    filter: brightness(1.05);
-  }
-
-  &:focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--mp-primary) 30%, transparent);
-    outline-offset: 2px;
-  }
-
-  &:disabled {
-    opacity: 0.38;
-    cursor: default;
-    box-shadow: none;
-  }
 }
 
-.mp-create {
+// ─── 列表 ───
+.profile-list {
+  overflow: hidden;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.profile-list__empty {
+  padding: var(--space-6) var(--space-4);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+.profile-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-3);
   min-height: 52px;
-  padding: 8px 16px 8px 20px;
-  border-bottom: 1px solid var(--mp-outline);
-  background: var(--mp-surface-soft);
-}
+  padding: 0 var(--space-2) 0 var(--space-3);
+  box-sizing: border-box;
 
-.mp-create__input {
-  flex: 1;
-  min-width: 0;
-  height: 32px;
-  padding: 0 12px;
-  border-radius: 6px;
-  border: 1px solid var(--mp-outline);
-  background: var(--mp-surface);
-  color: var(--mp-on-surface);
-  font-size: 14px;
-  font-family: inherit;
-  outline: none;
-  transition:
-    border-color 0.2s ease,
-    box-shadow 0.2s ease;
-
-  &::placeholder {
-    color: var(--mp-on-surface-variant);
-    opacity: 0.6;
-  }
-
-  &:focus {
-    border-color: var(--mp-primary);
-    box-shadow: 0 0 0 2px rgba(26, 115, 232, 0.15);
-  }
-
-  &:disabled {
-    opacity: 0.5;
-  }
-}
-
-.mp-create__confirm {
-  padding: 0 16px;
-  height: 34px;
-  border-radius: 6px;
-  border: none;
-  background: var(--mp-primary);
-  color: var(--mp-on-primary);
-  font-size: 13px;
-  font-weight: 500;
-  font-family: inherit;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: all 0.15s ease;
-
-  &:hover:not(:disabled) {
-    filter: brightness(1.05);
-  }
-
-  &:disabled {
-    opacity: 0.38;
-    cursor: default;
-  }
-}
-
-.mp-create__cancel {
-  padding: 0 12px;
-  height: 34px;
-  border-radius: 6px;
-  border: none;
-  background: transparent;
-  color: var(--mp-primary);
-  font-size: 13px;
-  font-weight: 500;
-  font-family: inherit;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background 0.15s ease;
-
-  &:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--mp-primary) 8%, transparent);
-  }
-
-  &:disabled {
-    opacity: 0.38;
-    cursor: default;
-  }
-}
-
-.mp-list__items {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-
-  &::-webkit-scrollbar {
-    width: 7px;
-  }
-
-  &::-webkit-scrollbar-track {
-    background: var(--scrollbar-track-color);
-    border-radius: var(--default-border-radius);
-    margin: 24px 0;
-  }
-
-  &::-webkit-scrollbar-thumb {
-    background: var(--scrollbar-thumb-color);
-    border-radius: 4px;
-    min-height: 40px;
-  }
-
-  &::-webkit-scrollbar-thumb:hover {
-    background: var(--scrollbar-thumb-hover);
-  }
-}
-
-.mp-item {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 56px;
-  padding: 9px 16px 9px 20px;
-  transition: background 0.15s ease;
-
-  &:not(:last-child) {
-    border-bottom: 1px solid var(--mp-outline);
-  }
-
-  &:hover {
-    background: var(--mp-surface-soft);
+  & + & {
+    border-top: 1px solid var(--color-surface-strong);
   }
 
   &.is-active {
-    background: color-mix(in srgb, var(--mp-primary) 5%, var(--mp-surface));
+    background: var(--color-accent-tint);
+  }
+
+  &.is-create {
+    padding: 10px var(--space-3);
+    background: var(--color-surface-soft);
   }
 }
 
-.mp-item__indicator {
-  transition: all 0.2s ease;
-
-  .is-active & {
-    border-color: var(--mp-primary);
-    background: var(--mp-primary);
-  }
-}
-
-.mp-item__name {
-  flex: 1;
-  min-width: 0;
-  font-size: 14px;
-  font-weight: 400;
-  color: var(--mp-on-surface);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  line-height: 20px;
-
-  .is-active & {
-    font-weight: 500;
-    color: var(--mp-primary);
-  }
-}
-
-.mp-item__rename {
-  display: flex;
-  align-items: center;
-  flex: 1;
-  min-width: 0;
-  gap: 6px;
-}
-
-.mp-item__rename-input {
-  width: 100%;
-  min-width: 0;
-  height: 32px;
-  padding: 0 10px;
-  border: 1px solid var(--mp-primary);
-  border-radius: 6px;
-  background: var(--mp-surface);
-  color: var(--mp-on-surface);
-  font: inherit;
-  outline: none;
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--mp-primary) 14%, transparent);
-}
-
-.mp-item__rename-action,
-.mp-item__edit {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
+.profile-row__radio {
   flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  box-sizing: border-box;
+  background: var(--color-surface);
+  border: 1.5px solid var(--color-border-strong);
+  border-radius: 50%;
+
+  .profile-row.is-active & {
+    border-color: var(--color-accent);
+    box-shadow: inset 0 0 0 2.5px var(--color-surface);
+    background: var(--color-accent);
+  }
+
+  &.is-dashed {
+    background: transparent;
+    border-style: dashed;
+  }
+}
+
+.profile-row__main {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.profile-row__name {
+  overflow: hidden;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.profile-row__tag {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-tertiary);
+  background: var(--color-surface-soft);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xs);
+}
+
+.profile-row__edit {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.profile-row__actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+
+  &.is-dimmed {
+    opacity: 0.45;
+  }
+}
+
+.profile-row__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: var(--space-2);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-accent-active);
+  white-space: nowrap;
+}
+
+.profile-spinner {
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--color-accent-soft);
+  border-top-color: var(--color-accent);
+  border-radius: 50%;
+  animation: profile-spin 700ms linear infinite;
+}
+
+.profile-icon-btn {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
+  padding: 0;
+  color: var(--color-text-tertiary);
+  background: transparent;
   border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--mp-on-surface-variant);
+  border-radius: var(--radius-sm);
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
 
   &:hover:not(:disabled) {
-    background: var(--mp-surface-hover);
-    color: var(--mp-primary);
+    color: var(--color-text);
+    background: var(--color-surface-hover);
   }
 
-  &:disabled {
-    opacity: 0.38;
-    cursor: default;
-  }
-}
-
-.mp-item__actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-
-.mp-item__switch {
-  min-width: 64px;
-  height: 32px;
-  padding: 0 14px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--mp-primary);
-  font-size: 13px;
-  font-weight: 500;
-  font-family: inherit;
-  cursor: pointer;
-  transition: all 0.15s ease;
-
-  &:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--mp-primary) 7%, transparent);
+  &.is-confirm {
+    color: var(--color-accent-active);
   }
 
-  &:disabled {
-    opacity: 0.38;
-    cursor: default;
-  }
-}
-
-.mp-item__current {
-  display: inline-flex;
-  align-items: center;
-  height: 30px;
-  padding: 0 12px;
-  border: 1px solid color-mix(in srgb, var(--mp-primary) 16%, var(--mp-outline));
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--mp-primary) 7%, var(--mp-surface));
-  color: var(--mp-primary);
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.mp-item__delete {
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
-  border: none;
-  background: transparent;
-  color: var(--mp-on-surface-variant);
-  font-size: 12px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  opacity: 0;
-  transition: all 0.15s ease;
-
-  .mp-item:hover & {
-    opacity: 1;
-  }
-
-  &:hover:not(:disabled) {
-    background: rgba(217, 48, 37, 0.08);
-    color: var(--mp-error);
-  }
-
-  &:disabled {
-    cursor: default;
-  }
-}
-
-.mp-list__status {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 12px;
-  border-top: 1px solid var(--mp-outline);
-  color: var(--mp-on-surface-variant);
-  font-size: 13px;
-}
-
-.mp-list__empty {
-  display: grid;
-  min-height: 112px;
-  place-items: center;
-  color: var(--mp-on-surface-variant);
-  font-size: 13px;
-}
-
-.mp-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  padding-top: 16px;
-  border-top: 1px solid var(--mp-outline);
-}
-
-.mp-ops {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.mp-op {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 38px;
-  padding: 0 12px;
-  border: 1px solid var(--mp-outline);
-  border-radius: 6px;
-  background: var(--mp-surface);
-  cursor: pointer;
-  transition: all 0.15s ease;
-
-  &:hover:not(:disabled) {
-    background: var(--mp-surface-hover);
-    border-color: var(--mp-outline-strong);
+  &.is-danger:hover:not(:disabled) {
+    color: var(--color-danger-strong);
+    background: var(--color-danger-soft);
   }
 
   &:focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--mp-primary) 24%, transparent);
-    outline-offset: 2px;
+    outline: 2px solid var(--color-focus-outline);
+    outline-offset: 1px;
   }
 
   &:disabled {
-    opacity: 0.38;
-    cursor: default;
-  }
-
-  &.is-loading {
-    opacity: 0.5;
-    pointer-events: none;
+    color: var(--color-text-subtle);
+    cursor: not-allowed;
   }
 }
 
-.mp-op__icon {
-  width: 18px;
-  height: 18px;
-  border-radius: 0;
-  background: transparent;
-  color: var(--mp-primary);
-  font-size: 15px;
-  display: inline-flex;
+.profile-icon-spacer {
+  flex: 0 0 auto;
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
+}
+
+.profile-input {
+  display: flex;
+  flex: 1 1 auto;
   align-items: center;
-  justify-content: center;
-  box-shadow: none;
+  gap: var(--space-2);
+  min-width: 0;
+  height: var(--control-height-sm);
+  padding: 0 10px;
+  box-sizing: border-box;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  transition:
+    border-color var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard);
+
+  &:focus-within {
+    border-color: var(--color-accent);
+    box-shadow: var(--focus-ring);
+  }
+
+  input {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 0;
+    font: inherit;
+    font-size: var(--font-size-md);
+    color: var(--color-text);
+    background: transparent;
+    border: 0;
+    outline: 0;
+
+    &::placeholder {
+      color: var(--color-text-muted);
+    }
+  }
 }
 
-.mp-op__label {
-  font-size: 13px;
-  font-weight: 400;
-  color: var(--mp-on-surface-variant);
-  white-space: nowrap;
+.profile-input__count {
+  flex: 0 0 auto;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
-.mp-extras {
+// ─── 分享与导入 ───
+.profile-transfer {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.profile-transfer__row {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  padding-top: 2px;
-}
-
-.mp-extras__btn {
-  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 8px 16px;
-  border-radius: 6px;
-  border: 1px solid var(--mp-outline);
-  background: var(--mp-surface);
-  color: var(--mp-on-surface-variant);
-  font-size: 12px;
-  font-weight: 500;
-  font-family: inherit;
+  gap: var(--space-3) var(--space-4);
+  padding: 14px var(--space-4);
+
+  & + & {
+    border-top: 1px solid var(--color-surface-strong);
+  }
+}
+
+.profile-transfer__text {
+  display: flex;
+  flex: 1 1 200px;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.profile-transfer__title {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text);
+}
+
+.profile-transfer__desc {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+.profile-transfer__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.profile-link {
+  padding: 0 0 0 var(--space-1);
+  font: inherit;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-accent-active);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  background: transparent;
+  border: 0;
   cursor: pointer;
-  transition: all 0.15s ease;
 
-  &:hover:not(:disabled) {
-    background: var(--mp-surface-soft);
-    color: var(--mp-on-surface);
-  }
-
-  &:disabled {
-    opacity: 0.38;
-    cursor: default;
+  &:focus-visible {
+    outline: 2px solid var(--color-focus-outline);
+    outline-offset: 2px;
+    border-radius: var(--radius-xs);
   }
 }
 
-.mp-spinner {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  border: 2px solid var(--mp-outline);
-  border-top-color: var(--mp-primary);
-  animation: mp-spin 0.8s linear infinite;
-
-  &--sm {
-    width: 11px;
-    height: 11px;
-    border-width: 1.5px;
-  }
-}
-
-@keyframes mp-spin {
+@keyframes profile-spin {
   to {
     transform: rotate(360deg);
   }
 }
 
-.mp-slide-enter-active,
-.mp-slide-leave-active {
-  transition: all 0.2s ease;
-  overflow: hidden;
-}
-
-.mp-slide-enter-from,
-.mp-slide-leave-to {
-  opacity: 0;
-  max-height: 0;
-  padding-top: 0;
-  padding-bottom: 0;
-}
-
-.mp-slide-enter-to,
-.mp-slide-leave-from {
-  max-height: 60px;
-}
-
-@media (max-width: 760px) {
-  .mp {
-    width: calc(100vw - 32px);
-    height: calc(100vh - 32px);
-    padding: 20px;
-  }
-
-  .mp-current {
-    padding-inline: 16px;
-  }
-
-  .mp-footer {
-    align-items: stretch;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .mp-footer .mp-ops {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .mp-op {
-    justify-content: center;
-  }
-}
-
-@media (max-height: 620px) {
-  .mp {
-    gap: 12px;
-    height: calc(100vh - 32px);
-    padding-block: 18px 16px;
-  }
-
-  .mp-current {
-    min-height: 54px;
-  }
-
-  .mp-footer {
-    padding-top: 12px;
+@media (prefers-reduced-motion: reduce) {
+  .profile-spinner {
+    animation-duration: 2s;
   }
 }
 </style>

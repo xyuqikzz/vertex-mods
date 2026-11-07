@@ -221,10 +221,10 @@ onUnmounted(() => {
 </template>
 
 <style scoped lang="scss">
-$color-text-primary: #1a2233;
-$color-text-secondary: #526174;
-$color-text-tertiary: #8b99ab;
-$color-border-subtle: rgba(148, 163, 184, 0.2);
+$color-text-primary: var(--color-text);
+$color-text-secondary: var(--color-text-secondary);
+$color-text-tertiary: var(--color-text-subtle);
+$color-border-subtle: var(--color-border);
 
 .header-section {
   display: flex;
@@ -275,11 +275,11 @@ $color-border-subtle: rgba(148, 163, 184, 0.2);
 
   &:hover {
     background: rgba(255, 255, 255, 0.72);
-    border-color: rgba(226, 232, 240, 0.9);
+    border-color: var(--color-border);
   }
 
   &:focus-visible {
-    outline: 2px solid rgba(37, 99, 235, 0.28);
+    outline: 2px solid var(--color-focus-outline);
     outline-offset: 2px;
   }
 }
@@ -290,8 +290,8 @@ $color-border-subtle: rgba(148, 163, 184, 0.2);
   border-radius: 50%;
   overflow: hidden;
   flex-shrink: 0;
-  border: 1px solid rgba(148, 163, 184, 0.22);
-  background: rgba(15, 23, 42, 0.04);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-hover);
 }
 
 .user-avatar {
@@ -389,13 +389,13 @@ $color-border-subtle: rgba(148, 163, 184, 0.2);
   line-height: 1.2;
 
   &:hover:not(:disabled) {
-    background: #ffffff;
+    background: var(--color-surface);
     color: $color-text-primary;
     box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
   }
 
   &:focus-visible {
-    outline: 2px solid rgba(37, 99, 235, 0.28);
+    outline: 2px solid var(--color-focus-outline);
     outline-offset: 2px;
   }
 }
@@ -451,7 +451,7 @@ $color-border-subtle: rgba(148, 163, 184, 0.2);
   border: 1px solid transparent;
   border-radius: 6px;
   background: transparent;
-  color: #64748b;
+  color: var(--color-text-muted);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -464,9 +464,9 @@ $color-border-subtle: rgba(148, 163, 184, 0.2);
     opacity 0.2s ease;
 
   &:hover {
-    background: #ffffff;
-    border-color: rgba(226, 232, 240, 0.9);
-    color: #1f2a3d;
+    background: var(--color-surface);
+    border-color: var(--color-border);
+    color: var(--color-text);
   }
 
   &:active {
@@ -474,7 +474,7 @@ $color-border-subtle: rgba(148, 163, 184, 0.2);
   }
 
   &:focus-visible {
-    outline: 2px solid rgba(37, 99, 235, 0.28);
+    outline: 2px solid var(--color-focus-outline);
     outline-offset: 2px;
   }
 
@@ -509,10 +509,10 @@ $color-border-subtle: rgba(148, 163, 184, 0.2);
     padding: 0 4px;
     transform: translate(38%, -38%);
     border-radius: 8px;
-    background: #eff6ff;
-    border: 1px solid rgba(37, 99, 235, 0.2);
+    background: var(--color-accent-tint);
+    border: 1px solid color-mix(in srgb, var(--color-accent) 20%, transparent);
     font-size: 10px;
-    color: #1d4ed8;
+    color: var(--color-accent-active);
     font-weight: 700;
     display: inline-flex;
     align-items: center;

@@ -331,6 +331,21 @@ const taskSummary = computed(
 )
 const taskPostRollbackActions = computed(() => resolveTaskPostRollbackActionItems(props.task || {}))
 const taskBusy = computed(() => props.actionBusyTaskId === resolveTaskId(props.task || {}))
+// 回滚等次要操作也会占用任务忙碌状态：记录点击的是哪一个，把加载态显示在它上面。
+const pendingSecondaryAction = ref('')
+const isRollbackPending = computed(
+  () => taskBusy.value && pendingSecondaryAction.value === 'rollback'
+)
+
+watch(taskBusy, (busy) => {
+  if (!busy) pendingSecondaryAction.value = ''
+})
+
+function requestRollback() {
+  if (taskBusy.value) return
+  pendingSecondaryAction.value = 'rollback'
+  emit('rollback-task', props.task)
+}
 const hasSecondaryActions = computed(() => {
   if (props.kind === 'plan') return !props.plan?.submitted && !props.plan?.completed
   if (props.kind === 'confirmation') return confirmationStatus.value === 'pending'
@@ -704,6 +719,7 @@ watch(
         <button
           v-if="kind === 'task' && canAnalyzeTaskLogs(task)"
           type="button"
+          :disabled="taskBusy"
           @click="emit('analyze-logs', task)"
         >
           {{ $t('ui.analyzeLogs') }}
@@ -713,6 +729,7 @@ watch(
             v-for="action in taskPostRollbackActions"
             :key="action.id"
             type="button"
+            :disabled="taskBusy"
             @click="emit('repair-post-rollback', { task, action: action.action })"
           >
             {{ action.label }}
@@ -721,9 +738,17 @@ watch(
         <button
           v-if="kind === 'task' && canRollbackTask(task)"
           class="is-danger"
+          :class="{ 'is-loading': isRollbackPending }"
           type="button"
-          @click="emit('rollback-task', task)"
+          :disabled="taskBusy"
+          :aria-busy="isRollbackPending"
+          @click="requestRollback"
         >
+          <span
+            v-if="isRollbackPending"
+            class="agent-action-row__spinner"
+            aria-hidden="true"
+          ></span>
           {{ $t('ui.rollBack') }}
         </button>
         <button v-if="kind === 'task'" type="button" @click="emit('refresh-tasks')">
@@ -741,7 +766,7 @@ watch(
   max-width: 100%;
   overflow: hidden;
   box-sizing: border-box;
-  border: 1px solid #dfe6f0;
+  border: 1px solid var(--color-border);
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.9);
   box-shadow:
@@ -753,31 +778,31 @@ watch(
     transform 0.2s ease;
 
   &.is-pending {
-    border-color: #e2e8f0;
+    border-color: var(--color-border);
   }
 
   &.is-processing {
-    border-color: #bfdbfe;
-    background: #f8fbff;
+    border-color: var(--color-accent-border);
+    background: var(--color-surface-soft);
   }
 
   &.is-success {
-    border-color: #bbf7d0;
-    background: #f7fef9;
+    border-color: var(--color-success-border);
+    background: var(--color-success-soft);
   }
 
   &.is-danger {
-    border-color: #fecaca;
-    background: #fff7f7;
+    border-color: var(--color-danger-border);
+    background: var(--color-danger-soft);
   }
 
   &.is-muted {
-    border-color: #e2e8f0;
-    background: #f8fafc;
+    border-color: var(--color-border);
+    background: var(--color-surface-soft);
   }
 
   &:hover {
-    border-color: #cbd8e7;
+    border-color: var(--color-border-strong);
     box-shadow:
       0 8px 22px rgba(31, 41, 55, 0.07),
       inset 0 1px 0 rgba(255, 255, 255, 0.95);
@@ -798,9 +823,9 @@ watch(
   width: 20px;
   height: 20px;
   border-radius: 6px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  color: #64748b;
+  background: var(--color-surface-soft);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-muted);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -809,33 +834,33 @@ watch(
 }
 
 .is-pending .agent-action-row__icon {
-  background: #fff7ed;
-  border-color: #fed7aa;
-  color: #c2410c;
+  background: var(--color-warning-soft);
+  border-color: var(--color-warning-border);
+  color: var(--color-warning-strong);
 }
 
 .is-processing .agent-action-row__icon {
-  background: #eff6ff;
-  border-color: #bfdbfe;
-  color: #2563eb;
+  background: var(--color-accent-tint);
+  border-color: var(--color-accent-border);
+  color: var(--color-accent-active);
 }
 
 .is-success .agent-action-row__icon {
-  background: #dcfce7;
-  border-color: #bbf7d0;
-  color: #15803d;
+  background: var(--color-success-soft);
+  border-color: var(--color-success-border);
+  color: var(--color-success-strong);
 }
 
 .is-danger .agent-action-row__icon {
-  background: #fee2e2;
-  border-color: #fecaca;
-  color: #b91c1c;
+  background: var(--color-danger-soft);
+  border-color: var(--color-danger-border);
+  color: var(--color-danger-strong);
 }
 
 .is-muted .agent-action-row__icon {
-  background: #f1f5f9;
-  border-color: #e2e8f0;
-  color: #64748b;
+  background: var(--color-surface-hover);
+  border-color: var(--color-border);
+  color: var(--color-text-muted);
 }
 
 .agent-action-row__main {
@@ -851,14 +876,14 @@ watch(
   }
 
   strong {
-    color: #111827;
+    color: var(--color-text);
     font-size: 12px;
     font-weight: 600;
     line-height: 16px;
   }
 
   span {
-    color: #64748b;
+    color: var(--color-text-muted);
     font-size: 11px;
     line-height: 14px;
   }
@@ -870,13 +895,13 @@ watch(
   height: 4px;
   border-radius: 999px;
   overflow: hidden;
-  background: #e5eaf2;
+  background: var(--color-surface-strong);
 
   i {
     display: block;
     height: 100%;
     border-radius: inherit;
-    background: #2563eb;
+    background: var(--color-accent);
     transition: width 0.2s ease;
   }
 }
@@ -886,10 +911,10 @@ watch(
   max-width: 150px;
   height: 22px;
   padding: 0 7px;
-  border: 1px solid #e5eaf2;
+  border: 1px solid var(--color-border);
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.76);
-  color: #475569;
+  color: var(--color-text-secondary);
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -904,47 +929,47 @@ watch(
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: #d97706;
+    background: var(--color-warning);
   }
 }
 
 .is-processing .agent-action-row__status i {
-  background: #2563eb;
+  background: var(--color-accent);
 }
 
 .is-processing .agent-action-row__status {
-  border-color: #bfdbfe;
-  background: #eff6ff;
-  color: #1d4ed8;
+  border-color: var(--color-accent-border);
+  background: var(--color-accent-tint);
+  color: var(--color-accent-active);
 }
 
 .is-success .agent-action-row__status i {
-  background: #16a34a;
+  background: var(--color-success);
 }
 
 .is-success .agent-action-row__status {
-  border-color: #bbf7d0;
-  background: #f0fdf4;
-  color: #15803d;
+  border-color: var(--color-success-border);
+  background: var(--color-success-soft);
+  color: var(--color-success-strong);
 }
 
 .is-danger .agent-action-row__status i {
-  background: #dc2626;
+  background: var(--color-danger);
 }
 
 .is-danger .agent-action-row__status {
-  border-color: #fecaca;
-  background: #fef2f2;
-  color: #b91c1c;
+  border-color: var(--color-danger-border);
+  background: var(--color-danger-soft);
+  color: var(--color-danger-strong);
 }
 
 .is-muted .agent-action-row__status i {
-  background: #94a3b8;
+  background: var(--color-text-subtle);
 }
 
 .is-muted .agent-action-row__status {
-  background: #f8fafc;
-  color: #64748b;
+  background: var(--color-surface-soft);
+  color: var(--color-text-muted);
 }
 
 .agent-action-row__primary,
@@ -968,51 +993,51 @@ watch(
 
 .agent-action-row__primary {
   padding: 0 10px;
-  border: 1px solid #2563eb;
-  background: #2563eb;
-  color: #ffffff;
+  border: 1px solid var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-text-inverse);
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
 
   &:hover:not(:disabled) {
-    border-color: #1d4ed8;
-    background: #1d4ed8;
-    box-shadow: 0 4px 10px rgba(37, 99, 235, 0.18);
+    border-color: var(--color-accent-hover);
+    background: var(--color-accent-hover);
+    box-shadow: 0 4px 10px color-mix(in srgb, var(--color-accent) 18%, transparent);
   }
 
   &:disabled {
-    border-color: #cbd5e1;
-    background: #cbd5e1;
+    border-color: var(--color-border-strong);
+    background: var(--color-border-strong);
     cursor: not-allowed;
   }
 }
 
 .agent-action-row__more-toggle {
   width: 28px;
-  border: 1px solid #d7deea;
-  background: #ffffff;
-  color: #475569;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
   font-size: 16px;
   line-height: 1;
 
   &:hover {
-    border-color: #cbd5e1;
-    background: #f8fafc;
+    border-color: var(--color-border-strong);
+    background: var(--color-surface-soft);
   }
 
   &[aria-expanded='true'] {
-    border-color: #bfdbfe;
-    background: #eff6ff;
-    color: #2563eb;
+    border-color: var(--color-accent-border);
+    background: var(--color-accent-tint);
+    color: var(--color-accent-active);
   }
 }
 
 .agent-action-row__detail {
   margin: 0 8px 8px 35px;
   padding: 8px 0 0;
-  border-top: 1px solid rgba(237, 242, 247, 0.92);
-  color: #64748b;
+  border-top: 1px solid var(--color-border);
+  color: var(--color-text-muted);
   display: flex;
   flex-wrap: wrap;
   gap: 5px 10px;
@@ -1030,7 +1055,7 @@ watch(
   p {
     flex-basis: 100%;
     margin: 0;
-    color: #475569;
+    color: var(--color-text-secondary);
   }
 
   button {
@@ -1038,7 +1063,7 @@ watch(
     padding: 0;
     border: 0;
     background: transparent;
-    color: #2563eb;
+    color: var(--color-accent-active);
     font-size: 11px;
     cursor: pointer;
   }
@@ -1076,7 +1101,7 @@ watch(
   }
 
   label span {
-    color: #334155;
+    color: var(--color-text-secondary);
     font-weight: 600;
   }
 
@@ -1084,17 +1109,17 @@ watch(
     width: 100%;
     height: 28px;
     padding: 0 8px;
-    border: 1px solid #cbd5e1;
+    border: 1px solid var(--color-border-strong);
     border-radius: 6px;
-    background: #ffffff;
-    color: #0f172a;
+    background: var(--color-surface);
+    color: var(--color-text);
     font-size: 12px;
     box-sizing: border-box;
     outline: none;
 
     &:focus {
-      border-color: #2563eb;
-      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12);
+      border-color: var(--color-accent);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 12%, transparent);
     }
   }
 
@@ -1102,13 +1127,13 @@ watch(
     min-height: 28px;
     display: inline-flex;
     align-items: center;
-    color: #2563eb;
+    color: var(--color-accent-active);
     font-size: 11px;
     text-decoration: none;
     white-space: nowrap;
 
     &:hover {
-      color: #1d4ed8;
+      color: var(--color-accent-strong);
       text-decoration: underline;
     }
   }
@@ -1128,20 +1153,49 @@ watch(
     height: 24px;
     padding: 0 8px;
     border-radius: 6px;
-    color: #334155;
+    color: var(--color-text-secondary);
 
-    &:hover {
-      color: #1d4ed8;
-      background: #eff6ff;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+
+    &:hover:not(:disabled) {
+      color: var(--color-accent-strong);
+      background: var(--color-accent-tint);
+    }
+
+    &:disabled {
+      cursor: not-allowed;
+      opacity: 0.55;
+    }
+
+    &.is-loading:disabled {
+      cursor: progress;
+      opacity: 1;
     }
 
     &.is-danger {
-      color: #b91c1c;
+      color: var(--color-danger-strong);
 
-      &:hover {
-        background: #fef2f2;
+      &:hover:not(:disabled) {
+        background: var(--color-danger-soft);
       }
     }
+  }
+}
+
+.agent-action-row__spinner {
+  width: 12px;
+  height: 12px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: agent-action-row-spin 700ms linear infinite;
+}
+
+@keyframes agent-action-row-spin {
+  to {
+    transform: rotate(360deg);
   }
 }
 
@@ -1153,8 +1207,8 @@ watch(
   pre {
     max-height: 280px;
     overflow: auto;
-    padding: var(--space-3, 12px);
-    border-radius: var(--radius-md, 8px);
+    padding: var(--space-3);
+    border-radius: var(--radius-md);
     background: var(--color-bg-card);
     color: var(--color-text-primary);
     white-space: pre-wrap;
@@ -1189,6 +1243,10 @@ watch(
   .agent-action-row__primary,
   .agent-action-row__more-toggle {
     transition: none;
+  }
+
+  .agent-action-row__spinner {
+    animation-duration: 1.6s;
   }
 }
 </style>

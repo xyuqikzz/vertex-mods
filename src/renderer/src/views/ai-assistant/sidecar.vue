@@ -275,6 +275,7 @@ defineOptions({
             :tasks="aiAssistantStore.agentTasks"
             :task-loading="aiAssistantStore.agentTaskLoading"
             :action-busy-task-id="aiAssistantStore.agentTaskActionBusyTaskId"
+            :planning-candidate-key="aiAssistantStore.planningCandidateKey"
             :live-steps="aiAssistantStore.liveToolSteps"
             @retry-message="aiAssistantStore.retryMessage"
             @open-settings="aiAssistantStore.openAiSettings"

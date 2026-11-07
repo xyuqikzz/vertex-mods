@@ -12,6 +12,7 @@ import GameCover from '@views/game/component/index/game-cover.vue'
 import SourceModpackEditorModal from '@views/game/sourceModpack/component/SourceModpackEditorModal.vue'
 import SourceModpackPreviewModal from '@views/game/sourceModpack/component/SourceModpackPreviewModal.vue'
 import ipcRenderer from '@renderer/common/ipcRenderer.js'
+import { useAsyncAction } from '@renderer/composables/useAsyncAction.js'
 import { $message } from '@renderer/common/message.js'
 import { requestSystemConfigSettings } from '@renderer/utils/config-request.js'
 import { useI18n } from 'vue-i18n'
@@ -92,6 +93,8 @@ const activeTab = ref(
   isSourceModpackView(props.view) ? props.view : userStore.isLogin ? 'public' : 'local'
 )
 const loading = ref(false)
+// 检查更新、点赞/收藏/订阅等按钮触发的耗时操作，统一防重入并显示加载态。
+const asyncAction = useAsyncAction()
 const records = ref([])
 const total = ref(0)
 const subscriptionUpdates = ref([])
@@ -1372,9 +1375,11 @@ async function refreshLocalInstances() {
   }
 }
 
-async function checkLocalUpdates() {
-  await loadSubscriptionUpdates()
-  await loadList({ silent: true })
+function checkLocalUpdates() {
+  return asyncAction.run('check-local-updates', async () => {
+    await loadSubscriptionUpdates()
+    await loadList({ silent: true })
+  })
 }
 
 async function applyPreviewDetail(detail, options = {}) {
@@ -1558,7 +1563,17 @@ function applyInteractionResult(result = {}) {
   patchPackById(id, nextPatch)
 }
 
-async function toggleInteraction(type) {
+const interactionPending = computed(() => ({
+  like: asyncAction.isPending('interaction:like'),
+  favorite: asyncAction.isPending('interaction:favorite'),
+  subscribe: asyncAction.isPending('interaction:subscribe')
+}))
+
+function toggleInteraction(type) {
+  return asyncAction.run(`interaction:${type}`, () => runToggleInteraction(type))
+}
+
+async function runToggleInteraction(type) {
   if (!requireCloudAccount()) return
   const pack = previewPack.value
   const id = getPackId(pack)
@@ -2123,6 +2138,7 @@ onUnmounted(() => {
               v-if="navView === 'local' && userStore.isLogin"
               variant="ghost"
               :disabled="loading"
+              :loading="asyncAction.isPending('check-local-updates')"
               @click="checkLocalUpdates"
             >
               <SmpIcon name="refresh" :size="15" />
@@ -2591,6 +2607,7 @@ onUnmounted(() => {
       :pending-manual-count="previewPendingManualItems.length"
       :failed-item-count="previewFailedItems.length"
       :can-submit="canSubmitPreviewImport"
+      :interaction-pending="interactionPending"
       @close="closePreview"
       @toggle-interaction="toggleInteraction"
       @install-new-copy="inspectPreviewAsNewCopy"
@@ -3578,10 +3595,10 @@ onUnmounted(() => {
   }
 
   &.is-active {
-    color: var(--color-text);
+    color: var(--color-text-inverse);
     font-weight: var(--font-weight-semibold);
-    background: var(--color-surface);
-    border-color: var(--color-border);
+    background: var(--color-accent);
+    border-color: var(--color-accent);
   }
 
   &.is-gap {
@@ -3691,7 +3708,7 @@ onUnmounted(() => {
 .target-picker__root {
   overflow: hidden;
   color: var(--color-text-tertiary);
-  font-family: var(--font-family-mono, 'JetBrains Mono', Consolas, monospace);
+  font-family: var(--font-family-mono);
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;

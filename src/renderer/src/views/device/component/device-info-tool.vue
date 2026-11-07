@@ -47,6 +47,13 @@ function scanDisk() {
   ipcRenderer.send('scanDisk', 'deviceInfoTool')
 }
 
+// 磁盘区「重试」：先回到加载骨架，避免错误空态停留在原处看不出已经重新扫描。
+function retryDiskScan() {
+  diskError.value = ''
+  diskLoaded.value = false
+  scanDisk()
+}
+
 function scanDeviceInfo(force = 0) {
   ipcRenderer.send('scanDeviceInfo', force)
 }
@@ -513,7 +520,7 @@ defineOptions({
         :title="tt('暂时读不到磁盘信息')"
         :description="diskError ? tt(diskError) : ''"
       >
-        <VxButton variant="secondary" @click="scanDisk">{{ tt('重试') }}</VxButton>
+        <VxButton variant="secondary" @click="retryDiskScan">{{ tt('重试') }}</VxButton>
       </ToolEmpty>
     </section>
 

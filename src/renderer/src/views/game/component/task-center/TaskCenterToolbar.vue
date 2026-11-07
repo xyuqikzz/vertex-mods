@@ -4,9 +4,8 @@ import { useI18n } from 'vue-i18n'
 import { VxButton, VxSelect } from '@renderer/component/vertex-ui'
 import { ToolIcon, ToolNotice, ToolSearchField } from '@renderer/component/tool-page'
 
+// 列表标题和数量在左侧导航和底栏已经有了，工具栏只放搜索、筛选和刷新。
 const props = defineProps({
-  title: { type: String, default: '' },
-  count: { type: Number, default: 0 },
   search: { type: String, default: '' },
   source: { type: String, default: '' },
   sourceOptions: { type: Array, default: () => [] },
@@ -45,10 +44,6 @@ const visibleBulkActions = computed(() => props.bulkActions.filter((item) => ite
 <template>
   <header class="task-center-toolbar">
     <div class="task-center-toolbar__row">
-      <div class="task-center-toolbar__heading">
-        <h2>{{ title }}</h2>
-        <span role="status" aria-live="polite">{{ t('taskCenter.toolbar.count', { count }) }}</span>
-      </div>
       <div class="task-center-toolbar__filters">
         <ToolSearchField
           class="task-center-toolbar__search"
@@ -79,19 +74,19 @@ const visibleBulkActions = computed(() => props.bulkActions.filter((item) => ite
           @click="emit('clear-history')"
           >{{ t('taskCenter.toolbar.clearHistory') }}</VxButton
         >
-        <VxButton
-          class="task-center-toolbar__refresh"
-          variant="secondary"
-          size="sm"
-          :loading="loading"
-          :aria-label="t('taskCenter.toolbar.refresh')"
-          :title="t('taskCenter.toolbar.refresh')"
-          @click="emit('refresh')"
-        >
-          <ToolIcon name="refresh" :size="15" />
-          <span>{{ t('taskCenter.toolbar.refreshText') }}</span>
-        </VxButton>
       </div>
+      <VxButton
+        class="task-center-toolbar__refresh"
+        variant="secondary"
+        size="sm"
+        :loading="loading"
+        :aria-label="t('taskCenter.toolbar.refresh')"
+        :title="t('taskCenter.toolbar.refresh')"
+        @click="emit('refresh')"
+      >
+        <ToolIcon name="refresh" :size="15" />
+        <span>{{ t('taskCenter.toolbar.refreshText') }}</span>
+      </VxButton>
     </div>
 
     <div
@@ -145,39 +140,17 @@ const visibleBulkActions = computed(() => props.bulkActions.filter((item) => ite
   gap: var(--space-3);
 }
 
-.task-center-toolbar__heading {
+.task-center-toolbar__filters {
   display: flex;
-  align-items: baseline;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2);
   min-width: 0;
 }
 
-.task-center-toolbar__heading h2 {
-  margin: 0;
-  overflow: hidden;
-  color: var(--color-text);
-  font-size: var(--font-size-xl);
-  font-weight: var(--font-weight-semibold);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.task-center-toolbar__heading > span {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-sm);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.task-center-toolbar__filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-
 .task-center-toolbar__search {
-  width: 220px;
+  width: 260px;
 }
 
 .task-center-toolbar__select {
@@ -226,7 +199,7 @@ const visibleBulkActions = computed(() => props.bulkActions.filter((item) => ite
   }
 
   .task-center-toolbar__filters {
-    width: 100%;
+    flex-basis: 100%;
   }
 
   .task-center-toolbar__search {

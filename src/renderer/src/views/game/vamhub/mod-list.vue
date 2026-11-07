@@ -12,6 +12,7 @@ import { useI18n } from 'vue-i18n'
 import { Modal } from 'ant-design-vue'
 import PageBody from '@renderer/component/page-body.vue'
 import ipcRenderer from '@renderer/common/ipcRenderer.js'
+import { useAsyncAction } from '@renderer/composables/useAsyncAction.js'
 import { $message } from '@renderer/common/message.js'
 import { requestSystemConfigSettings } from '@renderer/utils/config-request.js'
 import { useMenuName } from '@renderer/hooks/useMenuName.js'
@@ -236,6 +237,8 @@ const profileConfigModal = ref({ open: false })
 const profileSwitching = ref(false)
 const sharingProfileLoading = ref(false)
 const importingProfile = ref(false)
+// 导出离线包 / 从文件导入：防重复触发并在配置面板按钮上显示加载态
+const profileFileAction = useAsyncAction()
 const createProfileModal = ref({ open: false, confirmLoading: false, name: '' })
 const profileSwitchProgress = ref({
   open: false,
@@ -3426,6 +3429,8 @@ defineOptions({
         :profile-operation-locked="false"
         :sharing-profile="sharingProfileLoading"
         :importing-profile="importingProfile"
+        :exporting-file="profileFileAction.isPending('export')"
+        :importing-file="profileFileAction.isPending('import')"
         :show-namespace-hint="false"
         :create-profile-loading="createProfileModal.confirmLoading"
         :profile-name-max-length="vamhubProfileState.PROFILE_NAME_MAX_LENGTH"
@@ -3438,8 +3443,8 @@ defineOptions({
         @share-profile="shareVamHubSourceModpack"
         @update-profile="updateVamHubSourceModpack"
         @import-profile="openSourceModpackImportModal"
-        @export-file="handleExportToFile"
-        @import-file="handleImportFromFile"
+        @export-file="profileFileAction.run('export', handleExportToFile)"
+        @import-file="profileFileAction.run('import', handleImportFromFile)"
       />
 
       <ModSourceCreateProfileModal
@@ -3584,8 +3589,8 @@ defineOptions({
   :deep(.ant-select-selector) {
     height: 38px !important;
     border-radius: 10px !important;
-    border-color: #d9e3f0 !important;
-    background: #f8fbff !important;
+    border-color: var(--color-border) !important;
+    background: var(--color-surface-soft) !important;
     padding-inline: 10px !important;
   }
 
@@ -3599,9 +3604,9 @@ defineOptions({
   height: 38px;
   border-radius: 10px;
   padding: 0 18px;
-  border-color: #d9e3f0;
-  background: #f8fbff;
-  color: #4b5563;
+  border-color: var(--color-border);
+  background: var(--color-surface-soft);
+  color: var(--color-text-secondary);
   font-weight: 600;
 }
 
@@ -3617,7 +3622,7 @@ defineOptions({
   height: 68px;
   overflow: hidden;
   border-radius: 8px;
-  background: var(--color-surface-strong, #e8edf3);
+  background: var(--color-surface-strong);
 
   img {
     display: block;
@@ -3654,25 +3659,25 @@ defineOptions({
 }
 
 .vamhub-detail__meta {
-  color: var(--color-text-tertiary, #5d6779);
+  color: var(--color-text-tertiary);
 }
 
 .vamhub-detail__stats {
   gap: 6px 14px;
-  color: var(--color-text-secondary, #344054);
+  color: var(--color-text-secondary);
   font-variant-numeric: tabular-nums;
 }
 
 .vamhub-detail__chip {
   padding: 0 6px;
-  border: 1px solid var(--color-border, #d9e0e8);
+  border: 1px solid var(--color-border);
   border-radius: 4px;
-  background: var(--color-surface-hover, #f1f4f8);
-  color: var(--color-text-secondary, #344054);
+  background: var(--color-surface-hover);
+  color: var(--color-text-secondary);
   font-weight: 500;
 
   &.is-mono {
-    font-family: var(--font-family-mono, 'JetBrains Mono', Consolas, monospace);
+    font-family: var(--font-family-mono);
     font-weight: 400;
   }
 }
@@ -3695,16 +3700,16 @@ defineOptions({
   gap: 8px;
   margin: 0;
   padding: 10px 12px;
-  border: 1px solid #f2d6a5;
+  border: 1px solid var(--color-warning-border);
   border-radius: 10px;
-  background: #fffaf0;
-  color: #7a3d06;
+  background: var(--color-warning-soft);
+  color: var(--color-warning-strong);
   font-size: 12.5px;
 
   :deep(svg) {
     flex: 0 0 auto;
     margin-top: 2px;
-    color: var(--color-warning-strong, #b45309);
+    color: var(--color-warning-strong);
   }
 }
 
@@ -3716,7 +3721,7 @@ defineOptions({
 
 .vamhub-detail__desc-text {
   margin: 0;
-  color: var(--color-text-secondary, #344054);
+  color: var(--color-text-secondary);
   font-size: 13.5px;
   line-height: 1.7;
   white-space: pre-wrap;
@@ -3736,20 +3741,20 @@ defineOptions({
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--color-accent-active, #0677c7);
+  color: var(--color-accent-active);
   font: inherit;
   font-size: 13px;
   cursor: pointer;
 
   &:hover {
-    color: var(--color-accent-strong, #0b4f85);
+    color: var(--color-accent-strong);
     text-decoration: underline;
   }
 
   &:focus-visible {
     outline: none;
     border-radius: 4px;
-    box-shadow: var(--focus-ring, 0 0 0 3px #d8efff);
+    box-shadow: var(--focus-ring);
   }
 }
 
@@ -3777,7 +3782,7 @@ defineOptions({
   font-weight: 600;
 
   small {
-    color: var(--color-text-muted, #667085);
+    color: var(--color-text-muted);
     font-size: 14px;
     font-weight: 500;
   }
@@ -3787,7 +3792,7 @@ defineOptions({
   margin: 0;
   padding: 0;
   list-style: none;
-  border: 1px solid var(--color-border, #d9e0e8);
+  border: 1px solid var(--color-border);
   border-radius: 8px;
   overflow: hidden;
 }
@@ -3799,7 +3804,7 @@ defineOptions({
   padding: 10px 14px;
 
   & + & {
-    border-top: 1px solid var(--color-bg, #eef1f5);
+    border-top: 1px solid var(--color-bg);
   }
 }
 
@@ -3810,40 +3815,40 @@ defineOptions({
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: var(--font-family-mono, 'JetBrains Mono', Consolas, monospace);
+  font-family: var(--font-family-mono);
   font-size: 12.5px;
 }
 
 .vamhub-detail__file-size,
 .vamhub-detail__dep-meta {
   flex: 0 0 auto;
-  color: var(--color-text-tertiary, #5d6779);
+  color: var(--color-text-tertiary);
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
 }
 
 .vamhub-detail__empty {
   margin: 0;
-  color: var(--color-text-muted, #667085);
+  color: var(--color-text-muted);
   font-size: 13px;
 }
 
 .vamhub-detail__deps {
-  border: 1px solid var(--color-border, #d9e0e8);
+  border: 1px solid var(--color-border);
   border-radius: 8px;
   overflow: hidden;
 }
 
 .vamhub-detail__dep-group {
   padding: 7px 14px;
-  border-bottom: 1px solid var(--color-border, #d9e0e8);
-  background: var(--color-surface-soft, #f7f8fa);
-  color: var(--color-text-tertiary, #5d6779);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface-soft);
+  color: var(--color-text-tertiary);
   font-size: 12px;
   font-weight: 600;
 
   &:not(:first-child) {
-    border-top: 1px solid var(--color-border, #d9e0e8);
+    border-top: 1px solid var(--color-border);
   }
 }
 
@@ -3854,14 +3859,14 @@ defineOptions({
   padding: 9px 14px;
 
   & + & {
-    border-top: 1px solid var(--color-bg, #eef1f5);
+    border-top: 1px solid var(--color-bg);
   }
 }
 
 .vamhub-detail__dep-empty {
   margin: 0;
   padding: 10px 14px;
-  color: var(--color-text-muted, #667085);
+  color: var(--color-text-muted);
   font-size: 12.5px;
 }
 
@@ -3870,7 +3875,7 @@ defineOptions({
   gap: 8px;
   place-items: center;
   min-height: 180px;
-  color: #526176;
+  color: var(--color-text-secondary);
 }
 
 .dependency-modal__summary {
@@ -3879,10 +3884,10 @@ defineOptions({
   gap: 12px;
   margin-bottom: 12px;
   padding: 10px 12px;
-  border: 1px solid #e3e9f2;
+  border: 1px solid var(--color-border);
   border-radius: 10px;
-  background: #f8fafc;
-  color: #526176;
+  background: var(--color-surface-soft);
+  color: var(--color-text-secondary);
   font-size: 13px;
   font-weight: 600;
 }
@@ -3890,9 +3895,9 @@ defineOptions({
 .dependency-table {
   max-height: 420px;
   overflow: auto;
-  border: 1px solid #e3e9f2;
+  border: 1px solid var(--color-border);
   border-radius: 12px;
-  background: #ffffff;
+  background: var(--color-surface);
 }
 
 .dependency-table__row {
@@ -3902,8 +3907,8 @@ defineOptions({
   align-items: center;
   min-height: 42px;
   padding: 8px 10px;
-  border-bottom: 1px solid #edf2f7;
-  color: #526176;
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
   font-size: 13px;
 
   &:last-child {
@@ -3925,19 +3930,19 @@ defineOptions({
 
 .is-need strong,
 .is-upgrade strong {
-  color: #1677ff;
+  color: var(--color-accent-active);
 }
 
 .is-queued strong {
-  color: #475569;
+  color: var(--color-text-secondary);
 }
 
 .is-installed strong {
-  color: #64748b;
+  color: var(--color-text-muted);
 }
 
 .is-blocked strong {
-  color: #b91c1c;
+  color: var(--color-danger-strong);
 }
 
 .vamhub-source-modpack-preview {

@@ -1,7 +1,9 @@
 <script setup>
 import { uiMessage } from './i18n/message.js'
 
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref } from 'vue'
+import { ConfigProvider } from 'ant-design-vue'
+import { buildAntDesignTheme } from './plugins/ant-design-theme.js'
 import I18nProvider from './i18n/I18nProvider.vue'
 import router from './router'
 import storage from '@renderer/common/storage.js'
@@ -29,7 +31,12 @@ import {
 import { useAiPageContext } from '@renderer/composables/useAiPageContext.js'
 import { sanitizeIpcPayload } from '@renderer/utils/ipc-payload.js'
 
+// 外部智能体审批窗按需加载，不计入首屏入口。
+const McpApprovalHost = defineAsyncComponent(
+  () => import('@renderer/component/mcp/McpApprovalHost.vue')
+)
 const { VITE_APP_NAME } = import.meta.env
+const antDesignTheme = buildAntDesignTheme()
 const aiAssistantStore = useAiAssistantStore()
 const nexusAuthorizationPanel = useNexusAuthorizationPanel()
 const nexusAuthorizationCancelConfirmOpen = ref(false)
@@ -315,53 +322,56 @@ useIpc('offline-pack:open', (payload = {}) => {
 
 <template>
   <I18nProvider>
-    <div class="app-view">
-      <router-view></router-view>
-      <AiAgentMascot v-if="shouldShowAiAgentMascot" />
-      <GlobalConfirmDialogHost />
-      <GlobalMessageTipHost />
-      <LifecycleAuthorizationDialogHost
-        v-if="!isAssistantSidecarWindow"
-      />
-      <OfflinePackImportDialog
-        v-if="!isAssistantSidecarWindow"
-        v-model="offlinePackImportOpen"
-        :package-path="offlinePackPackagePath"
-      />
-      <VxpackExportDialog
-        v-if="!isAssistantSidecarWindow"
-        v-model="offlinePackExportOpen"
-        :payload="offlinePackExportPayload"
-        :items="offlinePackExportPayload.exportItems || offlinePackExportPayload.items || []"
-        :context="offlinePackExportPayload"
-      />
-      <NexusManualDownloadDialog
-        v-if="!isAssistantSidecarWindow"
-        :open="nexusAuthorizationPanel.state.open"
-        :job-id="nexusAuthorizationPanel.state.jobId"
-        :item-id="nexusAuthorizationPanel.state.itemId"
-        @update:open="nexusAuthorizationPanel.setOpen"
-        @cancel-task="nexusAuthorizationCancelConfirmOpen = true"
-      />
-      <VxConfirmModal
-        v-model="nexusAuthorizationCancelConfirmOpen"
-        :title="$t('ui.cancelThisTask')"
-        :description="$t('ui.thisWillEndActiveAuthorizationSessionsAndCancelUnfinishedDownloads')"
-        :confirm-text="$t('taskCenter.confirm.confirmCancel')"
-        :cancel-text="$t('ui.continueProcessing')"
-        danger
-        @confirm="confirmCancelNexusAuthorizationTask"
-      />
-      <div
-        v-if="offlinePackDragActive && !isAssistantSidecarWindow"
-        class="offline-pack-drop-mask"
-        :class="{ 'is-invalid': offlinePackDragInvalid }"
-      >
-        <div class="offline-pack-drop-mask__panel">
-          {{ offlinePackDragInvalid ? $t('ui.thisFileIsNotAVertexOfflinePackage') : $t('ui.dropToImportTheOfflinePackage') }}
+    <ConfigProvider :theme="antDesignTheme">
+      <div class="app-view">
+        <router-view></router-view>
+        <AiAgentMascot v-if="shouldShowAiAgentMascot" />
+        <GlobalConfirmDialogHost />
+        <GlobalMessageTipHost />
+        <LifecycleAuthorizationDialogHost
+          v-if="!isAssistantSidecarWindow"
+        />
+        <McpApprovalHost v-if="!isAssistantSidecarWindow" />
+        <OfflinePackImportDialog
+          v-if="!isAssistantSidecarWindow"
+          v-model="offlinePackImportOpen"
+          :package-path="offlinePackPackagePath"
+        />
+        <VxpackExportDialog
+          v-if="!isAssistantSidecarWindow"
+          v-model="offlinePackExportOpen"
+          :payload="offlinePackExportPayload"
+          :items="offlinePackExportPayload.exportItems || offlinePackExportPayload.items || []"
+          :context="offlinePackExportPayload"
+        />
+        <NexusManualDownloadDialog
+          v-if="!isAssistantSidecarWindow"
+          :open="nexusAuthorizationPanel.state.open"
+          :job-id="nexusAuthorizationPanel.state.jobId"
+          :item-id="nexusAuthorizationPanel.state.itemId"
+          @update:open="nexusAuthorizationPanel.setOpen"
+          @cancel-task="nexusAuthorizationCancelConfirmOpen = true"
+        />
+        <VxConfirmModal
+          v-model="nexusAuthorizationCancelConfirmOpen"
+          :title="$t('ui.cancelThisTask')"
+          :description="$t('ui.thisWillEndActiveAuthorizationSessionsAndCancelUnfinishedDownloads')"
+          :confirm-text="$t('taskCenter.confirm.confirmCancel')"
+          :cancel-text="$t('ui.continueProcessing')"
+          danger
+          @confirm="confirmCancelNexusAuthorizationTask"
+        />
+        <div
+          v-if="offlinePackDragActive && !isAssistantSidecarWindow"
+          class="offline-pack-drop-mask"
+          :class="{ 'is-invalid': offlinePackDragInvalid }"
+        >
+          <div class="offline-pack-drop-mask__panel">
+            {{ offlinePackDragInvalid ? $t('ui.thisFileIsNotAVertexOfflinePackage') : $t('ui.dropToImportTheOfflinePackage') }}
+          </div>
         </div>
       </div>
-    </div>
+    </ConfigProvider>
   </I18nProvider>
 </template>
 
@@ -376,7 +386,7 @@ useIpc('offline-pack:open', (payload = {}) => {
 .app-view {
   width: 100vw;
   height: 100vh;
-  color: var(--default-text-color);
+  color: var(--color-text);
   font-family: 'FangYuan', sans-serif;
   font-weight: 500;
   font-size: var(--default-font-size);
@@ -391,7 +401,7 @@ useIpc('offline-pack:open', (payload = {}) => {
   z-index: 3000;
   display: grid;
   place-items: center;
-  background: rgba(15, 23, 42, 0.42);
+  background: var(--color-overlay);
   backdrop-filter: blur(3px);
   pointer-events: none;
 }
@@ -402,7 +412,7 @@ useIpc('offline-pack:open', (payload = {}) => {
   border: 1px solid rgba(255, 255, 255, 0.26);
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.94);
-  color: #152033;
+  color: var(--color-text);
   font-size: 18px;
   font-weight: 600;
   text-align: center;
@@ -410,7 +420,7 @@ useIpc('offline-pack:open', (payload = {}) => {
 }
 
 .offline-pack-drop-mask.is-invalid .offline-pack-drop-mask__panel {
-  color: #b42318;
+  color: var(--color-danger-strong);
 }
 
 body,

@@ -1,6 +1,6 @@
 {
   "name": "vertex",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "vertex",
   "license": "GPL-3.0-only",
   "engines": {
@@ -25,6 +25,8 @@
   },
   "dependencies": {
     "@electron-toolkit/utils": "^4.0.0",
+    "@modelcontextprotocol/node": "2.1.2",
+    "@modelcontextprotocol/server": "2.4.0",
     "adm-zip": "^0.6.1",
     "archiver": "5.3.2",
     "axios": "^1.21.0",
@@ -39,7 +41,8 @@
     "systeminformation": "^5.33.18",
     "uuid": "^11.1.0",
     "winreg": "^1.2.5",
-    "yauzl": "2.10.0"
+    "yauzl": "2.10.0",
+    "zod": "4.2.1"
   },
   "devDependencies": {
     "@ant-design/icons-vue": "^7.0.1",

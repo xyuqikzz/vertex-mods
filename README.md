@@ -299,6 +299,29 @@ Integration and dependency metadata is maintained in [third-party-projects.json]
 
 <a id="maintainer-reference"></a>
 
+### 本机 MCP 接入 / Local MCP access
+
+在 **设置 → AI → 智能体接入** 点击「连接智能体」：选择客户端（Claude Code、Codex、Cursor、VS Code 或其他）→ 设置能力和可访问的游戏 → 复制向导生成的一段话，发给你的智能体。智能体执行其中的命令，用一次性配对码（10 分钟有效、只能用一次）向本机 Vertex 领取令牌：Claude Code 直接把令牌交给 `claude mcp add`；Codex、Cursor、VS Code 由 Vertex 把配置写入各自的配置文件（写入前备份）。令牌不会出现在对话里。重启客户端后即可使用。服务只监听本机 `127.0.0.1`，Vertex 必须保持运行；创建连接时会自动开启服务。需要手动配置时，可在向导的「手动配置」里生成令牌。
+
+Click "Connect an agent" under **Settings → AI → Agent access**: pick a client (Claude Code, Codex, Cursor, VS Code or other), choose capabilities and allowed games, then copy the generated message and send it to your agent. The agent runs the command in it, which uses a one-time pairing code (valid for 10 minutes, single use) to get a token from Vertex on this computer: Claude Code passes the token straight to `claude mcp add`; for Codex, Cursor and VS Code, Vertex writes their configuration file (after a backup). The token never appears in the chat. Restart the client to start using it. The service only listens on `127.0.0.1`, requires Vertex to keep running, and is turned on automatically when you create a connection. For manual setup, generate a token under "Manual setup" in the wizard.
+
+Claude Code 收到的命令形如 / The command for Claude Code looks like:
+
+```bash
+T=$(curl.exe -fsS -X POST http://127.0.0.1:38477/pair/XXXX-XXXX) && {
+  claude mcp remove vertex --scope user >/dev/null 2>&1
+  claude mcp add --transport http vertex http://127.0.0.1:38477/mcp --scope user --header "Authorization: Bearer $T"
+}
+```
+
+能力分三类：查询（游戏、已装模组、来源搜索与详情、更新检查、依赖、冲突、任务状态，始终开启）、安装模组、编写安装规则。所有写入都在 Vertex 的全局审批窗里由用户批准；有新请求时会发系统通知，标题栏显示待批准数量。在线模组只需批准一次“下载并安装”：Vertex 下载后自动预检，实际变更在批准范围内（单项、只新增文件、无脚本、无风险项）时直接部署，否则生成第二张审批单。本地安装包由智能体调用 `vertex_archive_request`，用户在 Vertex 中选择文件，智能体只拿到文件名和大小。编写规则时，智能体读取当前规则、检查样本包、反复预演匹配，再提交草案；用户在审批窗里查看规则差异和预演映射后保存为本机规则（仅 Nexus / Mod.io）。智能体用 `vertex_operation_wait` 等待审批和后台进度。
+
+Capabilities: query (games, installed mods, source search and details, update checks, dependencies, conflicts and task status; always on), install mods, and write install rules. Every write is approved by the user in Vertex's global approval dialog; new requests trigger a system notification and a pending count next to the tabs. Online mods need a single "download and install" approval: after the download Vertex runs preflight and deploys directly when the actual changes stay within the approved scope (single item, only new files, no scripts, no risks); otherwise it opens a second approval. For a local archive the agent calls `vertex_archive_request` and the user picks the file in Vertex; the agent only gets its name and size. For rules, the agent reads the current rule, inspects a sample archive, iterates on previews and submits a draft; the user reviews the diff and preview mapping before it is saved as a local rule (Nexus / Mod.io only). Agents wait for approvals and background progress with `vertex_operation_wait`.
+
+仍未开放：多安装项依赖计划、生命周期脚本、任意脚本、修改器运行、凭据修改、游戏目录绑定、已装模组的启用 / 禁用 / 卸载、自动修复与回滚。入队不代表部署完成，部署完成也不代表已通过游戏内加载验证。普通工具调用不需要 Vertex 模型配置；外部连接不继承内置智能体的自动授权。未批准的请求和后台跟进在应用重启后中断；已入队的任务可由同一连接在当前账号下重新查询。
+
+Not exposed yet: multi-item dependency plans, lifecycle scripts, arbitrary scripts, trainers, credential changes, game folder binding, enabling / disabling / uninstalling installed mods, automatic repair and rollback. Queued is not deployed, and deployed does not mean verified in game. Ordinary tool calls do not need a Vertex model configuration, and external connections never inherit built-in agent grants. Unapproved requests and background follow-up are interrupted by an app restart; queued tasks remain discoverable by the same connection under the current account.
+
 <details>
 <summary>维护者附录：AI 工具与来源范围 / Maintainer appendix: AI tools and sources</summary>
 

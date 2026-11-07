@@ -54,8 +54,8 @@ function formatFileSize(bytes) {
   margin-top: 14px;
   padding: 12px;
   border-radius: 10px;
-  border: 1px solid #c7d2fe;
-  background: #f8faff;
+  border: 1px solid var(--color-accent-border);
+  background: var(--color-accent-tint);
 }
 
 .progress-head {
@@ -63,7 +63,7 @@ function formatFileSize(bytes) {
   align-items: center;
   justify-content: space-between;
   margin-bottom: 8px;
-  color: #1e293b;
+  color: var(--color-text);
   font-size: 13px;
   gap: 10px;
 }
@@ -74,7 +74,7 @@ function formatFileSize(bytes) {
   align-items: center;
   flex-wrap: wrap;
   gap: 14px;
-  color: #475569;
+  color: var(--color-text-secondary);
   font-size: 12px;
 }
 </style>

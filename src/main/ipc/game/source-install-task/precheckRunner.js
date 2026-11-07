@@ -67,116 +67,6 @@ function collectPathSafetyChecks(item = {}) {
   return checks
 }
 
-function resolveItemInstallPlan(item = {}) {
-  if (item.installPlan && typeof item.installPlan === 'object') {
-    return item.installPlan
-  }
-  const storedPlan = parseJsonObject(item.install_plan_json, {})
-  if (Object.keys(storedPlan).length > 0) {
-    return storedPlan
-  }
-  const metadata = resolveMetadata(item)
-  const installPayload =
-    metadata.installPayload && typeof metadata.installPayload === 'object'
-      ? metadata.installPayload
-      : {}
-  if (installPayload.installPlan && typeof installPayload.installPlan === 'object') {
-    return installPayload.installPlan
-  }
-  const lastInstallResult =
-    metadata.lastInstallResult && typeof metadata.lastInstallResult === 'object'
-      ? metadata.lastInstallResult
-      : {}
-  const previewResult =
-    lastInstallResult.previewResult && typeof lastInstallResult.previewResult === 'object'
-      ? lastInstallResult.previewResult
-      : {}
-  return previewResult.installPlan && typeof previewResult.installPlan === 'object'
-    ? previewResult.installPlan
-    : {}
-}
-
-function collectInstallPlanChecks(item = {}) {
-  const plan = resolveItemInstallPlan(item)
-  const checks = []
-  if (!Object.keys(plan).length) {
-    return checks
-  }
-
-  const conflictResult =
-    plan.conflictResult && typeof plan.conflictResult === 'object' ? plan.conflictResult : {}
-  if (conflictResult.blockInstall === true || conflictResult.level === 'blocker') {
-    checks.push(
-      createCheck(
-        `plan_conflict:${item.item_id}`,
-        PRECHECK_STATUS.BLOCKED,
-        '安装冲突',
-        '安装规划检测到阻断冲突',
-        conflictResult
-      )
-    )
-  } else if (conflictResult.requiresUserConfirm === true || conflictResult.level === 'warning') {
-    checks.push(
-      createCheck(
-        `plan_conflict:${item.item_id}`,
-        PRECHECK_STATUS.WARNING,
-        '安装冲突',
-        '安装规划存在需要确认的冲突',
-        conflictResult
-      )
-    )
-  }
-
-  const dependencyResult =
-    plan.dependencyResult && typeof plan.dependencyResult === 'object' ? plan.dependencyResult : {}
-  if (dependencyResult.status === 'blocked') {
-    checks.push(
-      createCheck(
-        `plan_dependency:${item.item_id}`,
-        PRECHECK_STATUS.BLOCKED,
-        '安装依赖',
-        '安装规划检测到缺失或互斥依赖',
-        dependencyResult
-      )
-    )
-  } else if (dependencyResult.status === 'warning') {
-    checks.push(
-      createCheck(
-        `plan_dependency:${item.item_id}`,
-        PRECHECK_STATUS.WARNING,
-        '安装依赖',
-        '安装规划存在可选依赖提示',
-        dependencyResult
-      )
-    )
-  }
-
-  const transaction = plan.transactionPlan || plan.transaction || {}
-  if (transaction.rollbackPolicy === 'manual') {
-    checks.push(
-      createCheck(
-        `plan_transaction:${item.item_id}`,
-        PRECHECK_STATUS.WARNING,
-        '回滚策略',
-        '当前安装计划需要人工恢复确认',
-        transaction
-      )
-    )
-  } else if (transaction.rollbackPolicy === 'blocked') {
-    checks.push(
-      createCheck(
-        `plan_transaction:${item.item_id}`,
-        PRECHECK_STATUS.BLOCKED,
-        '回滚策略',
-        '当前安装计划因冲突阻断，不能执行',
-        transaction
-      )
-    )
-  }
-
-  return checks
-}
-
 export function runInstallPrecheck(options = {}) {
   const job = options.job || {}
   const items = Array.isArray(options.items) ? options.items : []
@@ -195,12 +85,13 @@ export function runInstallPrecheck(options = {}) {
   const gameRoot = toSafeText(job.game_root || job.gameRoot)
   const hasInstallItems = items.some((item) => resolveMetadata(item).purpose !== 'download_only')
   if (hasInstallItems && !gameRoot) {
+    // 部分来源不需要游戏目录，由安装规则自行解析；用户无事可做，不算警告。
     checks.push(
       createCheck(
         'game_root',
-        PRECHECK_STATUS.WARNING,
+        PRECHECK_STATUS.PASSED,
         '游戏目录',
-        '任务未提供游戏目录，后续安装规则可能需要自行解析'
+        '任务未提供游戏目录，由安装规则解析'
       )
     )
   } else if (hasInstallItems && fs.existsSync(gameRoot)) {
@@ -238,14 +129,15 @@ export function runInstallPrecheck(options = {}) {
         )
       )
     } else if (toSafeText(artifact.file_path)) {
+      // 文件不在了会自动重新下载，不算警告。
       const fileExists = fs.existsSync(artifact.file_path)
       checks.push(
         createCheck(
           `artifact_file:${item.item_id}`,
-          fileExists ? PRECHECK_STATUS.PASSED : PRECHECK_STATUS.WARNING,
+          PRECHECK_STATUS.PASSED,
           '下载文件',
-          fileExists ? `下载文件可复用：${title}` : `下载文件缺失，将尝试重新下载：${title}`,
-          { path: artifact.file_path, artifactKey }
+          fileExists ? `下载文件可复用：${title}` : `下载文件已不在，将重新下载：${title}`,
+          { path: artifact.file_path, artifactKey, exists: fileExists }
         )
       )
     } else if (toSafeText(artifact?.download_url || artifact?.file_path)) {
@@ -309,8 +201,9 @@ export function runInstallPrecheck(options = {}) {
       )
     }
 
+    // 冲突、依赖、回滚策略要等下载后生成预案才知道，由安装引擎在预案阶段判断；
+    // 这里不再读上一次留下的预案，避免用旧结果拦下重试。
     checks.push(...collectPathSafetyChecks(item))
-    checks.push(...collectInstallPlanChecks(item))
   }
 
   const warnings = checks.filter((item) => item.status === PRECHECK_STATUS.WARNING)

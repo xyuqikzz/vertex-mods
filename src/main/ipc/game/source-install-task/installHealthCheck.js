@@ -151,10 +151,11 @@ function collectDeployStrategyChecks(item = {}, installPlan = {}) {
     .map((item) => toSafeText(item.reason))
     .filter(Boolean)
     .join('；')
+  // 降级（如硬链接改为复制）不影响使用，用户也无需处理：记录原因，但不算警告。
   return [
     createCheck(
       `deploy_strategy:${item.item_id}`,
-      fallbackReasons.length ? HEALTH_STATUS.WARNING : HEALTH_STATUS.PASSED,
+      HEALTH_STATUS.PASSED,
       '部署方式',
       fallbackReasons.length
         ? `部署方式已降级为 ${deployStrategy.actual}${reasonText ? `：${reasonText}` : ''}`

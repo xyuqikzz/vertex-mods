@@ -1,9 +1,10 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { VxButton, VxProgress } from '@renderer/component/vertex-ui'
-import { ToolIcon, coverMonogram, coverPlaceholderTone } from '@renderer/component/tool-page'
+import { VxButton } from '@renderer/component/vertex-ui'
+import { ToolIcon } from '@renderer/component/tool-page'
 import TaskCenterDiagnostics from './TaskCenterDiagnostics.vue'
+import TaskCenterGameTile from './TaskCenterGameTile.vue'
 import TaskCenterItems from './TaskCenterItems.vue'
 import TaskCenterLogs from './TaskCenterLogs.vue'
 import TaskCenterOverview from './TaskCenterOverview.vue'
@@ -12,11 +13,13 @@ import TaskCenterStatePill from './TaskCenterStatePill.vue'
 import {
   deriveTaskStages,
   getPendingComponentItems,
+  resolveActionLabelKey,
   resolveTaskStateKey,
   resolveTaskTone
 } from './task-center-stages.js'
 import { canDiagnoseSourceInstallTask } from '../../../../../../shared/installation/install-failure-recovery.js'
 
+// 详情抽屉内容，规格见 Vertex 项目文档《任务中心列表精细化》第 4 节。
 const props = defineProps({
   task: { type: Object, required: true },
   detail: { type: Object, default: () => ({}) },
@@ -28,8 +31,10 @@ const props = defineProps({
 const emit = defineEmits(['action', 'close'])
 const { t } = useI18n()
 const pendingComponents = computed(() => getPendingComponentItems(props.detail))
+const componentsValid = ref(false)
 const activeTab = ref('overview')
-const tabIdPrefix = `task-center-detail-${Math.random().toString(36).slice(2, 8)}`
+const idPrefix = `task-center-detail-${Math.random().toString(36).slice(2, 8)}`
+const componentsFormId = `${idPrefix}-components`
 
 const itemCount = computed(() =>
   props.task?.kind === 'legacy'
@@ -47,24 +52,23 @@ const tabs = computed(() => [
 const stateKey = computed(() => resolveTaskStateKey(props.task, props.detail))
 const tone = computed(() => resolveTaskTone(props.task))
 const stages = computed(() => deriveTaskStages(props.task, props.detail))
-const showProgress = computed(() => props.task?.stateGroup === 'active')
 const gameLabel = computed(() => props.task?.gameName || t('taskCenter.unknownGame'))
+const sourceLabel = computed(() => props.task?.source?.label || props.task?.source?.key || '')
 
-const progressTone = computed(() => {
-  if (props.task?.stateGroup === 'failed') return 'danger'
-  if (props.task?.stateGroup === 'attention') return 'warning'
-  if (props.task?.stateGroup === 'completed') return 'success'
-  return 'primary'
+// 底栏：主按钮只给推进任务的操作（继续授权、重试、继续、暂停、确认组件），其余为次按钮。
+const controlAction = computed(() => {
+  const actions = Array.isArray(props.task?.actions) ? props.task.actions : []
+  const action = ['authorize', 'legacy_open', 'retry', 'resume', 'pause'].find((item) =>
+    actions.includes(item)
+  )
+  // 等待选组件时「重试」由表单提交代替。
+  return pendingComponents.value.length && action === 'retry' ? '' : action || ''
 })
 
-const primaryActions = computed(() => {
+const secondaryActions = computed(() => {
   const actions = Array.isArray(props.task?.actions) ? props.task.actions : []
-  const controlAction = ['authorize', 'legacy_open', 'retry', 'resume', 'pause'].find((action) =>
-    actions.includes(action)
-  )
   return [
     canDiagnoseSourceInstallTask(props.task) ? 'diagnose' : '',
-    pendingComponents.value.length && controlAction === 'retry' ? '' : controlAction,
     actions.includes('view_download') ? 'view_download' : ''
   ].filter(Boolean)
 })
@@ -81,10 +85,8 @@ const destructiveActions = computed(() => {
   return result
 })
 
-const stepText = computed(() =>
-  props.task?.stepKey
-    ? t(props.task.stepKey)
-    : props.task?.stepText || t(`taskCenter.states.${stateKey.value}`)
+const showComponents = computed(
+  () => activeTab.value === 'overview' && pendingComponents.value.length > 0
 )
 
 function stageStatusText(status = '') {
@@ -123,19 +125,27 @@ watch(
   <section class="task-center-detail" :aria-busy="loading">
     <header class="task-center-detail__header">
       <div class="task-center-detail__identity">
-        <span
-          class="task-center-detail__tile"
-          :style="{ background: coverPlaceholderTone(task.gameKey || task.gameName || task.title) }"
-          aria-hidden="true"
-          >{{ coverMonogram(task.gameName || task.title) }}</span
-        >
+        <TaskCenterGameTile
+          :game-key="task.gameKey"
+          :game-name="task.gameName"
+          :game-root="task.gameRoot"
+          :size="40"
+        />
         <div class="task-center-detail__titles">
           <h2>{{ task.title }}</h2>
-          <span>{{ gameLabel }} · {{ task.source?.label || task.source?.key }}</span>
+          <div class="task-center-detail__meta">
+            <TaskCenterStatePill :tone="tone">{{
+              t(`taskCenter.states.${stateKey}`)
+            }}</TaskCenterStatePill>
+            <span>{{ gameLabel }}</span>
+            <span v-if="sourceLabel" class="task-center-detail__sep" aria-hidden="true"></span>
+            <span v-if="sourceLabel">{{ sourceLabel }}</span>
+            <template v-if="itemCount > 0">
+              <span class="task-center-detail__sep" aria-hidden="true"></span>
+              <span>{{ t('taskCenter.detail.itemsCount', { count: itemCount }) }}</span>
+            </template>
+          </div>
         </div>
-        <TaskCenterStatePill :tone="tone">{{
-          t(`taskCenter.states.${stateKey}`)
-        }}</TaskCenterStatePill>
         <VxButton
           class="task-center-detail__close"
           variant="ghost"
@@ -154,29 +164,20 @@ watch(
           :key="stage.key"
           :class="`is-${stage.status}`"
           :aria-current="
-            ['current', 'waiting', 'error'].includes(stage.status) ? 'step' : undefined
+            ['current', 'waiting', 'error', 'stopped'].includes(stage.status) ? 'step' : undefined
           "
         >
-          <i aria-hidden="true"></i>
-          <span>{{ t(`taskCenter.stages.${stage.key}`) }}</span>
+          <span class="task-center-detail__dot" aria-hidden="true">
+            <ToolIcon v-if="stage.status === 'done'" name="check" :size="11" />
+            <ToolIcon v-else-if="stage.status === 'error'" name="close" :size="11" />
+            <template v-else-if="stage.status === 'waiting'">!</template>
+          </span>
+          <span class="task-center-detail__stage-name">{{
+            t(`taskCenter.stages.${stage.key}`)
+          }}</span>
           <span class="task-center-detail__sr">{{ stageStatusText(stage.status) }}</span>
         </li>
       </ol>
-
-      <div v-if="showProgress" class="task-center-detail__progress">
-        <div class="task-center-detail__progress-heading">
-          <span>{{ stepText }}</span>
-          <strong>{{ task.progress }}%</strong>
-        </div>
-        <VxProgress
-          :value="task.progress"
-          :tone="progressTone"
-          role="progressbar"
-          :aria-label="
-            t('taskCenter.detail.overallProgress', { title: task.title, progress: task.progress })
-          "
-        />
-      </div>
 
       <nav
         class="task-center-detail__tabs"
@@ -185,12 +186,12 @@ watch(
       >
         <button
           v-for="(tab, index) in tabs"
-          :id="`${tabIdPrefix}-tab-${tab.value}`"
+          :id="`${idPrefix}-tab-${tab.value}`"
           :key="tab.value"
           type="button"
           role="tab"
           :aria-selected="activeTab === tab.value"
-          :aria-controls="`${tabIdPrefix}-panel`"
+          :aria-controls="`${idPrefix}-panel`"
           :tabindex="activeTab === tab.value ? 0 : -1"
           :class="{ 'is-active': activeTab === tab.value }"
           @click="selectTab(tab.value)"
@@ -203,10 +204,10 @@ watch(
     </header>
 
     <div
-      :id="`${tabIdPrefix}-panel`"
+      :id="`${idPrefix}-panel`"
       class="task-center-detail__body vx-ui-scrollbar"
       role="tabpanel"
-      :aria-labelledby="`${tabIdPrefix}-tab-${activeTab}`"
+      :aria-labelledby="`${idPrefix}-tab-${activeTab}`"
     >
       <div v-if="loading" class="task-center-detail__loading" role="status">
         {{ t('taskCenter.detail.loading') }}
@@ -214,11 +215,13 @@ watch(
       <template v-else-if="activeTab === 'overview'">
         <TaskCenterComponents
           v-if="pendingComponents.length"
+          :form-id="componentsFormId"
           :items="pendingComponents"
           :operating="operating"
+          @validity="componentsValid = $event"
           @submit="emit('action', 'retry', task, { componentSelections: $event })"
         />
-        <TaskCenterOverview v-else :task="task" :detail="detail" />
+        <TaskCenterOverview v-else :task="task" :detail="detail" :stages="stages" />
       </template>
       <TaskCenterItems v-else-if="activeTab === 'items'" :task="task" :detail="detail" />
       <TaskCenterLogs v-else-if="activeTab === 'logs'" :logs="detail.logs || []" />
@@ -232,27 +235,7 @@ watch(
     </div>
 
     <footer class="task-center-detail__footer" :aria-label="t('taskCenter.detail.actionsLabel')">
-      <div v-if="primaryActions.length" class="task-center-detail__primary-actions">
-        <VxButton
-          v-for="(action, index) in primaryActions"
-          :key="action"
-          :variant="index === 0 ? 'primary' : 'secondary'"
-          :loading="operating"
-          @click="emit('action', action, task)"
-        >
-          {{ t(`taskCenter.actions.${action}`) }}
-        </VxButton>
-      </div>
-      <VxButton
-        v-if="task.kind === 'source'"
-        variant="ghost"
-        :loading="copying"
-        @click="emit('action', 'copy_diagnostics', task)"
-      >
-        {{ t('taskCenter.actions.copy_diagnostics') }}
-      </VxButton>
-      <span class="task-center-detail__spacer"></span>
-      <div v-if="destructiveActions.length" class="task-center-detail__destructive-actions">
+      <div v-if="destructiveActions.length" class="task-center-detail__footer-group">
         <VxButton
           v-for="action in destructiveActions"
           :key="action"
@@ -262,6 +245,43 @@ watch(
           @click="emit('action', action, task)"
         >
           {{ t(`taskCenter.actions.${action}`) }}
+        </VxButton>
+      </div>
+      <div class="task-center-detail__footer-group is-end">
+        <VxButton
+          v-if="task.kind === 'source'"
+          variant="ghost"
+          :loading="copying"
+          @click="emit('action', 'copy_diagnostics', task)"
+        >
+          {{ t('taskCenter.actions.copy_diagnostics') }}
+        </VxButton>
+        <VxButton
+          v-for="action in secondaryActions"
+          :key="action"
+          variant="secondary"
+          :loading="operating"
+          @click="emit('action', action, task)"
+        >
+          {{ t(`taskCenter.actions.${action}`) }}
+        </VxButton>
+        <VxButton
+          v-if="showComponents"
+          type="submit"
+          variant="primary"
+          :form="componentsFormId"
+          :disabled="!componentsValid"
+          :loading="operating"
+        >
+          {{ t('taskCenter.components.submit') }}
+        </VxButton>
+        <VxButton
+          v-else-if="controlAction"
+          variant="primary"
+          :loading="operating"
+          @click="emit('action', controlAction, task)"
+        >
+          {{ t(`taskCenter.actions.${resolveActionLabelKey(controlAction, task)}`) }}
         </VxButton>
       </div>
     </footer>
@@ -283,7 +303,7 @@ watch(
 .task-center-detail__header {
   display: grid;
   flex: 0 0 auto;
-  gap: var(--space-4);
+  gap: 18px;
   padding: var(--space-5) var(--space-4) 0 var(--space-6);
   border-bottom: 1px solid var(--color-surface-strong);
 }
@@ -295,42 +315,42 @@ watch(
   min-width: 0;
 }
 
-.task-center-detail__tile {
-  display: grid;
-  flex: 0 0 auto;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  color: var(--color-white);
-  font-size: var(--font-size-md);
-  font-weight: var(--font-weight-semibold);
-  border-radius: var(--radius-md);
-}
-
 .task-center-detail__titles {
   display: grid;
   flex: 1;
-  gap: 2px;
+  gap: 6px;
   min-width: 0;
 }
 
 .task-center-detail__titles h2 {
+  display: -webkit-box;
   margin: 0;
+  overflow: hidden;
   color: var(--color-text);
   font-size: var(--font-size-lg);
   font-weight: var(--font-weight-semibold);
-  line-height: 1.35;
+  line-height: 1.4;
   overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
-.task-center-detail__titles span {
+.task-center-detail__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
-  overflow-wrap: anywhere;
 }
 
-.task-center-detail__identity :deep(.task-state-pill) {
-  margin-top: 2px;
+.task-center-detail__sep {
+  width: 3px;
+  height: 3px;
+  background: var(--color-text-muted);
+  border-radius: 50%;
+  opacity: 0.6;
 }
 
 .task-center-detail__close {
@@ -339,54 +359,84 @@ watch(
   padding: 0;
 }
 
+// 阶段条：带连接线的步骤点。
 .task-center-detail__stages {
   display: flex;
-  gap: 6px;
   padding: 0;
   margin: 0 var(--space-2) 0 0;
   list-style: none;
 }
 
 .task-center-detail__stages li {
+  position: relative;
   display: grid;
   flex: 1;
   gap: 6px;
   justify-items: center;
   min-width: 0;
   color: var(--color-text-muted);
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   text-align: center;
 }
 
-.task-center-detail__stages li > span {
+.task-center-detail__stages li + li::before {
+  position: absolute;
+  top: 9px;
+  right: 50%;
+  width: 100%;
+  height: 2px;
+  background: var(--color-surface-strong);
+  content: '';
+}
+
+.task-center-detail__stages li:not(.is-todo)::before {
+  background: var(--color-success);
+}
+
+.task-center-detail__stage-name {
   max-width: 100%;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-.task-center-detail__stages i {
-  display: block;
-  width: 100%;
-  height: 4px;
-  background: var(--color-surface-strong);
-  border-radius: 2px;
+.task-center-detail__dot {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  color: var(--color-white);
+  font-size: 12px;
+  font-weight: var(--font-weight-bold);
+  line-height: 1;
+  background: var(--color-surface);
+  border: 2px solid var(--color-surface-strong);
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px var(--color-surface);
+  box-sizing: border-box;
 }
 
-.task-center-detail__stages .is-done {
-  color: var(--color-text-secondary);
-
-  i {
-    background: var(--color-success);
-  }
+.task-center-detail__stages .is-done .task-center-detail__dot {
+  background: var(--color-success);
+  border-color: var(--color-success);
 }
 
 .task-center-detail__stages .is-current {
   color: var(--color-accent-strong);
   font-weight: var(--font-weight-semibold);
 
-  i {
-    background: var(--color-accent);
+  .task-center-detail__dot {
+    border-color: var(--color-accent);
+
+    &::after {
+      width: 8px;
+      height: 8px;
+      background: var(--color-accent);
+      border-radius: 50%;
+      content: '';
+    }
   }
 }
 
@@ -394,8 +444,9 @@ watch(
   color: var(--color-warning-strong);
   font-weight: var(--font-weight-semibold);
 
-  i {
+  .task-center-detail__dot {
     background: var(--color-warning);
+    border-color: var(--color-warning);
   }
 }
 
@@ -403,8 +454,27 @@ watch(
   color: var(--color-danger-strong);
   font-weight: var(--font-weight-semibold);
 
-  i {
+  .task-center-detail__dot {
     background: var(--color-danger);
+    border-color: var(--color-danger);
+  }
+}
+
+.task-center-detail__stages .is-stopped {
+  color: var(--color-text-secondary);
+  font-weight: var(--font-weight-semibold);
+
+  .task-center-detail__dot {
+    background: var(--color-text-muted);
+    border-color: var(--color-text-muted);
+
+    &::after {
+      width: 8px;
+      height: 2px;
+      background: var(--color-white);
+      border-radius: 1px;
+      content: '';
+    }
   }
 }
 
@@ -415,32 +485,6 @@ watch(
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-}
-
-.task-center-detail__progress {
-  display: grid;
-  gap: var(--space-2);
-  margin-right: var(--space-2);
-}
-
-.task-center-detail__progress-heading {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-3);
-  color: var(--color-text-muted);
-  font-size: var(--font-size-xs);
-}
-
-.task-center-detail__progress-heading strong {
-  color: var(--color-text);
-  font-size: var(--font-size-md);
-  font-variant-numeric: tabular-nums;
-}
-
-.task-center-detail__header :deep(.vx-progress) {
-  width: 100%;
-  height: 6px;
 }
 
 .task-center-detail__tabs {
@@ -509,27 +553,29 @@ watch(
   overflow-y: auto;
 }
 
+// 底栏：危险操作在最左，复制诊断、次按钮、主按钮靠右。
 .task-center-detail__footer {
   display: flex;
   flex: 0 0 auto;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
   gap: var(--space-2);
-  padding: var(--space-3) var(--space-4) var(--space-3) var(--space-6);
+  padding: var(--space-3) var(--space-4);
   background: var(--color-surface);
   border-top: 1px solid var(--color-surface-strong);
 }
 
-.task-center-detail__primary-actions,
-.task-center-detail__destructive-actions {
+// 两组各自不换行；放不下时右侧一组整体换到下一行并靠右，主按钮始终在最右。
+.task-center-detail__footer-group {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-1);
 }
 
-.task-center-detail__spacer {
-  flex: 1;
+.task-center-detail__footer-group.is-end {
+  gap: var(--space-2);
+  margin-left: auto;
 }
 
 .task-center-detail__danger-action {

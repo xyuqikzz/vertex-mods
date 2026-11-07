@@ -26,6 +26,14 @@ const actionError = ref('')
 const actionBusy = ref(false)
 const notice = ref('')
 const formState = reactive({ profile: {}, security: {} })
+// 加载骨架沿用正式页面的分组和行名，避免加载完成后布局跳动。
+const skeletonGroups = [
+  {
+    title: 'ui.accountProfileSection',
+    rows: ['ui.avatar', 'auth.register.nickname', 'auth.register.email']
+  },
+  { title: 'ui.accountSecuritySection', rows: ['ui.loginPassword'] }
+]
 const dirty = computed(() => Boolean(formState.profile.dirty || formState.security.dirty))
 const unsavedCount = computed(
   () => (formState.profile.count || 0) + (formState.security.count || 0)
@@ -89,9 +97,6 @@ async function refresh() {
 }
 async function login() {
   if (await allowLeave()) userLoginRef.value?.open()
-}
-async function refreshProfile() {
-  if (await allowLeave()) await refresh()
 }
 async function logout(localOnly = false) {
   if (!(await allowLeave())) return
@@ -170,85 +175,14 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="user-index">
-    <PageBody>
-      <main class="account-page" :class="{ 'is-guest': !userStore.isLogin }">
-        <h1 class="visually-hidden">{{ $t('nav.account') }}</h1>
-
-        <div v-if="!userStore.isLogin" class="account-guest">
-          <p v-if="notice" class="account-banner" role="status">{{ notice }}</p>
-          <p v-if="userStore.sessionNotice" class="account-banner is-warning" role="alert">
-            {{ userStore.sessionNotice }}
-          </p>
-          <section class="account-card account-login" aria-labelledby="login-heading">
-            <span class="account-login-icon" aria-hidden="true">
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <circle cx="12" cy="8" r="4"></circle>
-                <path d="M4 21a8 8 0 0 1 16 0"></path>
-              </svg>
-            </span>
-            <h2 id="login-heading">{{ $t('ui.signInToVertex') }}</h2>
-            <p>{{ $t('ui.signInToManageYourAvatarNicknameAndPasswordLocal') }}</p>
-            <VxButton @click="login">{{ $t('ui.signIn') }}</VxButton>
-          </section>
-        </div>
-
-        <template v-else>
-          <AccountOverview
-            :loading="loading"
-            :failed="Boolean(loadError) && !userStore.userInfo.id"
-            :busy="busy"
-            @refresh="refreshProfile"
-            @logout="logout()"
-          />
-          <div class="account-main">
-            <p v-if="notice" class="account-banner" role="status">{{ notice }}</p>
-            <div v-if="actionError" class="account-banner is-danger" role="alert">
-              <span>{{ actionError }}</span>
-              <span class="account-banner-actions">
-                <VxButton size="sm" :loading="actionBusy" @click="logout()">{{ $t('ui.retrySignOut') }}</VxButton>
-                <VxButton size="sm" variant="secondary" :disabled="actionBusy" @click="logout(true)"
-                  >{{ $t('ui.signOutOnThisDeviceOnly') }}</VxButton
-                >
-              </span>
-            </div>
-
-            <section
-              v-if="loading && !userStore.userInfo.id"
-              class="account-card"
-              aria-labelledby="account-heading"
-              aria-busy="true"
-            >
-              <header class="account-card-header">
-                <div>
-                  <h2 id="account-heading">{{ $t('ui.accountDetails') }}</h2>
-                  <p>{{ $t('ui.changesTakeEffectImmediatelyLocalGamesAndModsAreUnaffected') }}</p>
-                </div>
-              </header>
-              <span class="visually-hidden" role="status">{{ $t('ui.loadingAccountDetails') }}</span>
-              <div
-                v-for="label in ['头像', '昵称', '邮箱', '登录密码']"
-                :key="label"
-                class="account-row"
-              >
-                <span class="account-row-label">{{ label }}</span>
-                <span class="account-skeleton is-value"></span>
-                <span></span>
-              </div>
-            </section>
-
-            <section
-              v-else-if="loadError"
-              class="account-card account-load-error"
-              aria-labelledby="load-error-heading"
-            >
-              <span class="account-load-error-icon" aria-hidden="true">
+    <PageBody :is-scroll-enabled="false" :padding-num="0">
+      <div class="account-index">
+        <div class="account-shell" :class="{ 'is-guest': !userStore.isLogin }">
+          <main v-if="!userStore.isLogin" class="account-guest">
+            <div class="account-guest-inner">
+              <h1 class="visually-hidden">{{ $t('nav.account') }}</h1>
+              <p v-if="notice" class="account-banner" role="status">{{ notice }}</p>
+              <p v-if="userStore.sessionNotice" class="account-banner is-warning" role="alert">
                 <svg
                   viewBox="0 0 24 24"
                   fill="none"
@@ -256,59 +190,170 @@ onBeforeUnmount(() => {
                   stroke-width="2"
                   stroke-linecap="round"
                   stroke-linejoin="round"
+                  aria-hidden="true"
                 >
-                  <path d="M2 8.8a15 15 0 0 1 20 0"></path>
-                  <path d="M5 12.5a10 10 0 0 1 14 0"></path>
-                  <path d="M8.5 16.2a5 5 0 0 1 7 0"></path>
-                  <path d="M3 3l18 18"></path>
+                  <circle cx="12" cy="12" r="9"></circle>
+                  <path d="M12 7v5l3 2"></path>
                 </svg>
-              </span>
-              <div>
-                <h2 id="load-error-heading">{{ $t('ui.couldNotLoadAccountDetails') }}</h2>
-                <p class="account-error" role="alert">{{ loadError }}</p>
-                <p class="account-row-hint">
-                  {{ $t('ui.localGamesModsAndDownloadTasksAreUnaffectedIfThe') }}
-                </p>
-                <div class="account-actions">
-                  <VxButton size="sm" @click="refresh">{{ $t('common.reload') }}</VxButton>
-                  <VxButton size="sm" variant="secondary" @click="login">{{ $t('ui.signInAgain') }}</VxButton>
-                  <VxButton
-                    class="account-logout-button"
-                    size="sm"
-                    variant="ghost"
-                    @click="logout(true)"
-                    >{{ $t('ui.signOutOnThisDeviceOnly') }}</VxButton
+                <span>{{ userStore.sessionNotice }}</span>
+              </p>
+              <section class="account-login" aria-labelledby="login-heading">
+                <span class="account-login-icon" aria-hidden="true">
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
                   >
+                    <circle cx="12" cy="8" r="4"></circle>
+                    <path d="M4 21a8 8 0 0 1 16 0"></path>
+                  </svg>
+                </span>
+                <h2 id="login-heading">{{ $t('ui.signInToVertex') }}</h2>
+                <p>{{ $t('ui.signInToManageYourAvatarNicknameAndPasswordLocal') }}</p>
+                <VxButton @click="login">{{ $t('ui.signIn') }}</VxButton>
+              </section>
+            </div>
+          </main>
+
+          <template v-else>
+            <AccountOverview
+              :loading="loading"
+              :failed="Boolean(loadError) && !userStore.userInfo.id"
+              :busy="busy"
+              @logout="logout()"
+            />
+            <main class="account-content">
+              <div class="account-page">
+                <p v-if="notice" class="account-banner" role="status">{{ notice }}</p>
+                <div v-if="actionError" class="account-banner is-danger" role="alert">
+                  <span>{{ actionError }}</span>
+                  <span class="account-banner-actions">
+                    <VxButton size="sm" :loading="actionBusy" @click="logout()">{{
+                      $t('ui.retrySignOut')
+                    }}</VxButton>
+                    <VxButton
+                      size="sm"
+                      variant="secondary"
+                      :disabled="actionBusy"
+                      @click="logout(true)"
+                      >{{ $t('ui.signOutOnThisDeviceOnly') }}</VxButton
+                    >
+                  </span>
+                </div>
+
+                <header class="account-page-head">
+                  <div class="account-page-heading">
+                    <div class="account-page-crumb">{{ $t('nav.account') }}</div>
+                    <h1>{{ $t('ui.accountDetails') }}</h1>
+                    <p>{{ $t('ui.changesTakeEffectImmediatelyLocalGamesAndModsAreUnaffected') }}</p>
+                  </div>
+                  <span v-if="unsavedCount" class="account-unsaved" role="status">
+                    <span aria-hidden="true"></span>{{ $t('ui.unsavedChanges', unsavedCount) }}
+                  </span>
+                </header>
+
+                <div
+                  v-if="loading && !userStore.userInfo.id"
+                  class="account-page-body"
+                  aria-busy="true"
+                >
+                  <span class="visually-hidden" role="status">{{
+                    $t('ui.loadingAccountDetails')
+                  }}</span>
+                  <section
+                    v-for="group in skeletonGroups"
+                    :key="group.title"
+                    class="account-group"
+                    aria-hidden="true"
+                  >
+                    <h2 class="account-group-title">{{ $t(group.title) }}</h2>
+                    <div class="account-panel">
+                      <div v-for="label in group.rows" :key="label" class="account-row">
+                        <div class="account-row-text">
+                          <div class="account-row-label">{{ $t(label) }}</div>
+                        </div>
+                        <span class="account-skeleton is-value"></span>
+                      </div>
+                    </div>
+                  </section>
+                </div>
+
+                <div v-else-if="loadError" class="account-page-body">
+                  <section
+                    class="account-panel account-load-error"
+                    aria-labelledby="load-error-heading"
+                  >
+                    <span class="account-load-error-icon" aria-hidden="true">
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path d="M2 8.8a15 15 0 0 1 20 0"></path>
+                        <path d="M5 12.5a10 10 0 0 1 14 0"></path>
+                        <path d="M8.5 16.2a5 5 0 0 1 7 0"></path>
+                        <path d="M3 3l18 18"></path>
+                      </svg>
+                    </span>
+                    <h2 id="load-error-heading">{{ $t('ui.couldNotLoadAccountDetails') }}</h2>
+                    <p class="account-error" role="alert">{{ loadError }}</p>
+                    <p class="account-row-desc">
+                      {{ $t('ui.localGamesModsAndDownloadTasksAreUnaffectedIfThe') }}
+                    </p>
+                    <div class="account-actions">
+                      <VxButton size="sm" @click="refresh">{{ $t('common.reload') }}</VxButton>
+                      <VxButton size="sm" variant="secondary" @click="login">{{
+                        $t('ui.signInAgain')
+                      }}</VxButton>
+                      <VxButton
+                        class="account-logout-button"
+                        size="sm"
+                        variant="ghost"
+                        @click="logout(true)"
+                        >{{ $t('ui.signOutOnThisDeviceOnly') }}</VxButton
+                      >
+                    </div>
+                  </section>
+                </div>
+
+                <div
+                  v-else-if="userStore.userInfo.id"
+                  :key="userStore.token"
+                  class="account-page-body"
+                >
+                  <section class="account-group" aria-labelledby="account-profile-heading">
+                    <h2 id="account-profile-heading" class="account-group-title">
+                      {{ $t('ui.accountProfileSection') }}
+                    </h2>
+                    <div class="account-panel">
+                      <ProfileTab ref="profileRef" @state="formState.profile = $event" />
+                    </div>
+                  </section>
+                  <section class="account-group" aria-labelledby="account-security-heading">
+                    <h2 id="account-security-heading" class="account-group-title">
+                      {{ $t('ui.accountSecuritySection') }}
+                    </h2>
+                    <div class="account-panel">
+                      <SecurityTab
+                        ref="securityRef"
+                        :action-busy="actionBusy"
+                        @state="formState.security = $event"
+                        @password-changed="passwordChanged"
+                      />
+                    </div>
+                  </section>
                 </div>
               </div>
-            </section>
-
-            <section
-              v-else-if="userStore.userInfo.id"
-              :key="userStore.token"
-              class="account-card"
-              aria-labelledby="account-heading"
-            >
-              <header class="account-card-header">
-                <div>
-                  <h2 id="account-heading">{{ $t('ui.accountDetails') }}</h2>
-                  <p>{{ $t('ui.changesTakeEffectImmediatelyLocalGamesAndModsAreUnaffected') }}</p>
-                </div>
-                <span v-if="unsavedCount" class="account-unsaved" role="status">
-                  <span aria-hidden="true"></span>{{ unsavedCount }} {{ $t('ui.unsavedChanges') }}
-                </span>
-              </header>
-              <ProfileTab ref="profileRef" @state="formState.profile = $event" />
-              <SecurityTab
-                ref="securityRef"
-                :action-busy="actionBusy"
-                @state="formState.security = $event"
-                @password-changed="passwordChanged"
-              />
-            </section>
-          </div>
-        </template>
-      </main>
+            </main>
+          </template>
+        </div>
+      </div>
     </PageBody>
     <UserLogin ref="userLoginRef" />
     <VxConfirmModal

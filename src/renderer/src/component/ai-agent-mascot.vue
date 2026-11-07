@@ -541,7 +541,7 @@ watch(activeRow, () => {
   transform: translate3d(var(--mascot-x), var(--mascot-y), 0);
 
   &:focus-visible {
-    outline: 3px solid rgba(37, 99, 235, 0.25);
+    outline: 3px solid var(--color-focus-outline);
     outline-offset: 2px;
   }
 }
@@ -568,16 +568,16 @@ watch(activeRow, () => {
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: #f59e0b;
-  border: 2px solid #ffffff;
+  background: var(--color-warning);
+  border: 2px solid var(--color-surface);
   box-shadow: 0 2px 6px rgba(15, 23, 42, 0.2);
 
   &.is-ready {
-    background: #22c55e;
+    background: var(--color-success);
   }
 
   &.is-processing {
-    background: #2563eb;
+    background: var(--color-accent);
     animation: mascot-status-pulse 1s ease-in-out infinite;
   }
 }
@@ -590,8 +590,8 @@ watch(activeRow, () => {
   height: 18px;
   padding: 0 4px;
   border-radius: 9px;
-  background: #2563eb;
-  color: #ffffff;
+  background: var(--color-accent);
+  color: var(--color-text-inverse);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -599,7 +599,7 @@ watch(activeRow, () => {
   font-size: 12px;
   font-weight: 900;
   line-height: 1;
-  box-shadow: 0 4px 10px rgba(37, 99, 235, 0.28);
+  box-shadow: 0 4px 10px color-mix(in srgb, var(--color-accent) 28%, transparent);
 }
 
 @keyframes mascot-status-pulse {

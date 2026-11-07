@@ -35,6 +35,11 @@ const props = defineProps({
   layoutMode: {
     type: String,
     default: 'horizontal'
+  },
+  // 游戏 key → 正在准备的操作（manage / preview / open-dir）
+  pendingActions: {
+    type: Object,
+    default: () => ({})
   }
 })
 
@@ -214,6 +219,7 @@ defineOptions({
         :selected="props.selectedKey === getGameKey(item)"
         :menu-open="menu.open && menu.item === item"
         :layout-mode="props.layoutMode"
+        :pending-action="props.pendingActions[getGameKey(item)] || ''"
         @select="emit('select', item)"
         @start-game="emit('start-game', item)"
         @manage-mod="emit('manage-mod', item)"
@@ -340,16 +346,16 @@ defineOptions({
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  border: 1px solid rgba(226, 232, 240, 0.86);
+  border: 1px solid var(--color-border);
   border-radius: 14px;
-  background: #ffffff;
+  background: var(--color-surface);
   overflow: hidden;
   animation: ql-skeleton-pulse 1.4s ease-in-out infinite;
 }
 
 .ql-skeleton__cover {
   flex: 0 0 128px;
-  background: #e2e8f0;
+  background: var(--color-surface-strong);
 }
 
 // 横列：名称两行 + 右侧圆形启动按钮
@@ -402,12 +408,12 @@ defineOptions({
   width: 40%;
   height: 10px;
   border-radius: 999px;
-  background: #eef2f6;
+  background: var(--color-surface-hover);
 
   &.is-title {
     width: 60%;
     height: 14px;
-    background: #e2e8f0;
+    background: var(--color-surface-strong);
   }
 }
 
@@ -420,11 +426,11 @@ defineOptions({
   width: 84px;
   height: 34px;
   border-radius: 9px;
-  background: #eef2f6;
+  background: var(--color-surface-hover);
 
   &.is-primary {
     width: 112px;
-    background: #e2e8f0;
+    background: var(--color-surface-strong);
   }
 }
 
@@ -437,7 +443,7 @@ defineOptions({
   align-items: center;
   justify-content: center;
   gap: 10px;
-  border: 1px dashed rgba(148, 163, 184, 0.45);
+  border: 1px dashed var(--color-border);
   border-radius: 14px;
   background: rgba(255, 255, 255, 0.6);
   text-align: center;
@@ -450,8 +456,8 @@ defineOptions({
   align-items: center;
   justify-content: center;
   border-radius: 14px;
-  background: rgba(10, 150, 255, 0.08);
-  color: #0a96ff;
+  background: color-mix(in srgb, var(--color-accent) 8%, transparent);
+  color: var(--color-accent);
 
   svg {
     width: 26px;
@@ -466,14 +472,14 @@ defineOptions({
 
 .ql-empty__title {
   margin: 0;
-  color: #1e293b;
+  color: var(--color-text);
   font-size: 16px;
   font-weight: 700;
 }
 
 .ql-empty__hint {
   margin: 0;
-  color: #607086;
+  color: var(--color-text-muted);
   font-size: 13px;
 }
 
@@ -483,18 +489,18 @@ defineOptions({
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: #0a7fd9;
+  color: var(--color-accent-active);
   font: inherit;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
 
   &:hover {
-    background: rgba(10, 150, 255, 0.08);
+    background: color-mix(in srgb, var(--color-accent) 8%, transparent);
   }
 
   &:focus-visible {
-    outline: 2px solid rgba(37, 99, 235, 0.28);
+    outline: 2px solid var(--color-focus-outline);
     outline-offset: 2px;
   }
 }
@@ -506,9 +512,9 @@ defineOptions({
   padding: 4px;
   display: flex;
   flex-direction: column;
-  border: 1px solid rgba(226, 232, 240, 0.9);
+  border: 1px solid var(--color-border);
   border-radius: 10px;
-  background: #ffffff;
+  background: var(--color-surface);
   box-shadow: 0 10px 24px rgba(15, 23, 42, 0.12);
 }
 
@@ -521,7 +527,7 @@ defineOptions({
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: #1e293b;
+  color: var(--color-text);
   font: inherit;
   font-size: 13px;
   font-weight: 500;
@@ -533,7 +539,7 @@ defineOptions({
     height: 15px;
     flex: none;
     fill: none;
-    stroke: #64748b;
+    stroke: var(--color-text-muted);
     stroke-width: 1.8;
     stroke-linecap: round;
     stroke-linejoin: round;
@@ -541,7 +547,7 @@ defineOptions({
 
   &:hover,
   &:focus-visible {
-    background: rgba(10, 150, 255, 0.08);
+    background: color-mix(in srgb, var(--color-accent) 8%, transparent);
     outline: none;
   }
 }

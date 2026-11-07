@@ -386,6 +386,27 @@ async function nexusRestRequest(endpoint, config = {}) {
 
 export const exchangeNexusDownloadLink = createNexusDownloadService(nexusAccount)
 
+// MCP / 智能体搜索排序：只接受白名单值，未知值回到按下载量排序。
+const NEXUS_SORT_FIELDS = Object.freeze({
+  downloads: 'downloads',
+  updated: 'updatedAt',
+  endorsements: 'endorsements',
+  newest: 'createdAt'
+})
+const MODIO_SORT_FIELDS = Object.freeze({
+  downloads: '-downloads',
+  updated: '-date_updated',
+  endorsements: '-rating',
+  newest: '-date_live'
+})
+function resolveNexusSort(sort = '') {
+  const field = NEXUS_SORT_FIELDS[toSafeText(sort).toLowerCase()] || 'downloads'
+  return { [field]: { direction: 'DESC' } }
+}
+function resolveModioSort(sort = '') {
+  return MODIO_SORT_FIELDS[toSafeText(sort).toLowerCase()] || '-downloads'
+}
+
 async function searchNexusMods(payload = {}) {
   const keyword = resolveKeyword(payload)
   const domainName = normalizeGameDomainName(
@@ -487,7 +508,7 @@ async function searchNexusMods(payload = {}) {
         : []
     },
     postFilter: {},
-    sort: [{ downloads: { direction: 'DESC' } }]
+    sort: [resolveNexusSort(payload?.sort)]
   }
   const data = await nexusGraphQLRequest(query, variables, config)
   const nodes = Array.isArray(data?.mods?.nodes) ? data.mods.nodes : []
@@ -771,7 +792,7 @@ async function searchModioMods(payload = {}) {
     params: {
       _limit: limit,
       _offset: (page - 1) * limit,
-      _sort: '-downloads',
+      _sort: resolveModioSort(payload?.sort),
       ...(keyword ? { _q: keyword } : {})
     }
   })

@@ -959,15 +959,15 @@ function handleFooterAction(action = {}) {
 
 .offline-pack-import__reuse.is-selected {
   border-color: var(--color-primary);
-  background: rgba(24, 144, 255, 0.08);
+  background: color-mix(in srgb, var(--color-accent) 8%, transparent);
   color: var(--color-text);
 }
 
 .offline-pack-import__blockers {
   padding: var(--space-3);
-  border: 1px solid rgba(220, 53, 69, 0.28);
+  border: 1px solid color-mix(in srgb, var(--color-danger) 28%, transparent);
   border-radius: var(--radius-md);
-  background: rgba(220, 53, 69, 0.06);
+  background: color-mix(in srgb, var(--color-danger) 6%, transparent);
 }
 
 .offline-pack-import__blockers span {
@@ -983,9 +983,9 @@ function handleFooterAction(action = {}) {
 
 .offline-pack-import__manual {
   padding: var(--space-3);
-  border: 1px solid rgba(245, 158, 11, 0.3);
+  border: 1px solid color-mix(in srgb, var(--color-warning) 30%, transparent);
   border-radius: var(--radius-md);
-  background: rgba(245, 158, 11, 0.08);
+  background: color-mix(in srgb, var(--color-warning) 8%, transparent);
 }
 
 .offline-pack-import__manual-row {
@@ -1040,7 +1040,7 @@ function handleFooterAction(action = {}) {
 .offline-pack-import__candidate:hover,
 .offline-pack-import__candidate.is-selected {
   border-color: var(--color-primary);
-  background: rgba(24, 144, 255, 0.08);
+  background: color-mix(in srgb, var(--color-accent) 8%, transparent);
 }
 
 .offline-pack-import__candidate span,

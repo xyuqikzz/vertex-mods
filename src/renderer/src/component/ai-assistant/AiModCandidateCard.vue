@@ -9,7 +9,11 @@ import { communityImageSource } from '../../../../shared/sources/source-network.
 
 const props = defineProps({
   candidate: { type: Object, required: true },
-  recommended: { type: Boolean, default: false }
+  recommended: { type: Boolean, default: false },
+  // 当前候选正在生成安装计划
+  planning: { type: Boolean, default: false },
+  // 助手正在处理其他请求，暂不允许发起新的安装
+  disabled: { type: Boolean, default: false }
 })
 
 const emit = defineEmits(['detail', 'plan'])
@@ -123,6 +127,8 @@ function toggleDetail() {
         size="sm"
         :variant="recommended ? 'primary' : 'secondary'"
         :aria-label="$t('ui.installValue', { value1: (title) })"
+        :loading="planning"
+        :disabled="disabled && !planning"
         @click="emit('plan', candidate)"
       >
         {{ $t('modBrowser.install') }}

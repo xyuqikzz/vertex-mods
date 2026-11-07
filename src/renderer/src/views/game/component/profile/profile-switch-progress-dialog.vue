@@ -201,7 +201,7 @@ function handleClose() {
   align-items: center;
   gap: 10px;
   font-size: 13.5px;
-  color: var(--color-text, #151922);
+  color: var(--color-text);
 }
 
 .profile-switch__dot {
@@ -211,24 +211,24 @@ function handleClose() {
   box-sizing: border-box;
   display: grid;
   place-items: center;
-  border: 1.5px solid var(--color-border-strong, #c4ceda);
+  border: 1.5px solid var(--color-border-strong);
   border-radius: 50%;
 }
 
 .profile-switch__step.is-active .profile-switch__dot {
-  border: 2px solid var(--color-accent, #0a96ff);
+  border: 2px solid var(--color-accent);
   border-right-color: transparent;
   animation: profile-switch-spin 0.8s linear infinite;
 }
 
 .profile-switch__step.is-done .profile-switch__dot {
   border: 0;
-  background: var(--color-success-soft, #dcfce7);
-  color: var(--color-success-strong, #15803d);
+  background: var(--color-success-soft);
+  color: var(--color-success-strong);
 }
 
 .profile-switch__step.is-wait .profile-switch__label {
-  color: var(--color-text-muted, #667085);
+  color: var(--color-text-muted);
 }
 
 .profile-switch__step.is-active .profile-switch__label {
@@ -246,7 +246,7 @@ function handleClose() {
 .profile-switch__count,
 .profile-switch__percent {
   flex: 0 0 auto;
-  color: var(--color-text-tertiary, #5d6779);
+  color: var(--color-text-tertiary);
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
 }
@@ -267,7 +267,7 @@ function handleClose() {
   justify-content: space-between;
   gap: 12px;
   margin: 0;
-  color: var(--color-text-tertiary, #5d6779);
+  color: var(--color-text-tertiary);
   font-size: 12.5px;
 }
 
@@ -279,12 +279,12 @@ function handleClose() {
 }
 
 .profile-switch__status .is-mono {
-  font-family: var(--font-family-mono, 'JetBrains Mono', Consolas, monospace);
+  font-family: var(--font-family-mono);
 }
 
 .profile-switch__hint {
   margin: 0;
-  color: var(--color-text-muted, #667085);
+  color: var(--color-text-muted);
   font-size: 12px;
 }
 

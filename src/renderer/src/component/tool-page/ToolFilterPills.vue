@@ -81,10 +81,14 @@ function select(value, current) {
 
   &.is-active {
     color: var(--color-text-inverse);
-    background: var(--color-text);
+    background: var(--color-accent);
+
+    &:hover {
+      background: var(--color-accent-hover);
+    }
 
     .tool-pills__count {
-      color: color-mix(in srgb, var(--color-text-inverse) 78%, var(--color-text));
+      color: color-mix(in srgb, var(--color-text-inverse) 82%, var(--color-accent));
     }
   }
 }

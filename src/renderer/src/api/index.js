@@ -133,6 +133,26 @@ const requestQueue = {
 
   getConfigByRequestId(requestId) {
     return this.requests.find((request) => request.id === requestId)
+  },
+
+  /**
+   * 某个页面自己的请求状态，供页面顶部的加载条 / 连接提示使用。
+   * - loading：还有未结束的请求（不含 hideLoading 和排除列表）
+   * - mutating：其中有写操作（非 GET），这段时间内页面不接受点击，防止重复提交
+   * - unreachableIds：连不上服务器而失败、还没被后续成功请求清掉的请求
+   */
+  getPageState(pagePath, requests = this.requests) {
+    const visible = requests.filter(
+      (req) => req.pagePath === pagePath && !req.hideLoading && !this.isExcluded(req.url)
+    )
+    const pending = visible.filter((req) => !req.isError)
+    return {
+      loading: pending.length > 0,
+      mutating: pending.some((req) => String(req.method || 'GET').toUpperCase() !== 'GET'),
+      unreachableIds: visible
+        .filter((req) => req.isError && req.isServerUnreachable)
+        .map((req) => req.id)
+    }
   }
 }
 
@@ -383,5 +403,6 @@ export const requestManager = {
   removeLoadingListener: (callback) => requestQueue.removeListener(callback),
   onRequestStateChange: (callback) => requestQueue.addRequestStateListener(callback),
   removeRequestStateListener: (callback) => requestQueue.removeRequestStateListener(callback),
+  getPageState: (pagePath, requests) => requestQueue.getPageState(pagePath, requests),
   requestQueue
 }

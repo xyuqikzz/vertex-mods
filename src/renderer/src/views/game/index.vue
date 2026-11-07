@@ -2069,7 +2069,7 @@ svg {
   }
 
   &.is-active {
-    color: var(--color-text);
+    color: var(--color-accent-active);
     font-weight: var(--font-weight-semibold);
     background: var(--color-surface);
     box-shadow: inset 0 0 0 1px var(--color-border);
@@ -2361,7 +2361,7 @@ svg {
   }
 
   &.is-active {
-    color: var(--color-text);
+    color: var(--color-accent-active);
     font-weight: var(--font-weight-semibold);
   }
 

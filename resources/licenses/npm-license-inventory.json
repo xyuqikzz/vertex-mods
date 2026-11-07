@@ -513,6 +513,15 @@
     ]
   },
   {
+    "name": "@hono/node-server",
+    "version": "2.1.5",
+    "license": "MIT",
+    "repository": "git+https://github.com/honojs/node-server.git",
+    "licenseFiles": [
+      "LICENSE"
+    ]
+  },
+  {
     "name": "@humanfs/core",
     "version": "0.19.2",
     "license": "Apache-2.0",
@@ -704,6 +713,33 @@
     "version": "1.0.2",
     "license": "MIT",
     "repository": "git+https://github.com/marijnh/find-cluster-break.git",
+    "licenseFiles": [
+      "LICENSE"
+    ]
+  },
+  {
+    "name": "@modelcontextprotocol/core",
+    "version": "2.4.0",
+    "license": "Apache-2.0",
+    "repository": "git+https://github.com/modelcontextprotocol/typescript-sdk.git",
+    "licenseFiles": [
+      "LICENSE"
+    ]
+  },
+  {
+    "name": "@modelcontextprotocol/node",
+    "version": "2.1.2",
+    "license": "Apache-2.0",
+    "repository": "git+https://github.com/modelcontextprotocol/typescript-sdk.git",
+    "licenseFiles": [
+      "LICENSE"
+    ]
+  },
+  {
+    "name": "@modelcontextprotocol/server",
+    "version": "2.4.0",
+    "license": "Apache-2.0",
+    "repository": "git+https://github.com/modelcontextprotocol/typescript-sdk.git",
     "licenseFiles": [
       "LICENSE"
     ]
@@ -2956,6 +2992,15 @@
     "version": "11.11.1",
     "license": "BSD-3-Clause",
     "repository": "git://github.com/highlightjs/highlight.js.git",
+    "licenseFiles": [
+      "LICENSE"
+    ]
+  },
+  {
+    "name": "hono",
+    "version": "4.13.15",
+    "license": "MIT",
+    "repository": "git+https://github.com/honojs/hono.git",
     "licenseFiles": [
       "LICENSE"
     ]
@@ -5426,6 +5471,15 @@
     "version": "4.1.1",
     "license": "MIT",
     "repository": "https://github.com/archiverjs/node-zip-stream.git",
+    "licenseFiles": [
+      "LICENSE"
+    ]
+  },
+  {
+    "name": "zod",
+    "version": "4.2.1",
+    "license": "MIT",
+    "repository": "git+https://github.com/colinhacks/zod.git",
     "licenseFiles": [
       "LICENSE"
     ]

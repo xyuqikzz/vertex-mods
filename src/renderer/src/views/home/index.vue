@@ -3,7 +3,7 @@ const { t: uiText } = useI18n()
 
 import { uiMessage } from '../../i18n/message.js'
 
-import { groupGameLibrary, sourceLibraryMeta, sourceLibraryRoute } from '../../../../shared/games/game-library.js'
+import { gameLibraryKey, groupGameLibrary, sourceLibraryMeta, sourceLibraryRoute } from '../../../../shared/games/game-library.js'
 import { normalizeSourcePlatform, getSourcePlatformDefinition, SOURCE_PLATFORM_DEFINITIONS, resolveSourcePlatformLabel } from '../../../../shared/sources/source-platform-registry.js'
 import { getRetiredSourceFailure } from '../../../../shared/sources/retired-source-policy.js'
 import { computed, onMounted, onUnmounted, onActivated, ref } from 'vue'
@@ -14,6 +14,7 @@ import PageBody from '@renderer/component/page-body.vue'
 import { useGameStore } from '@renderer/store/gameStore.js'
 import { useIpc } from '@renderer/hooks/useIpc.js'
 import ipcRenderer from '@renderer/common/ipcRenderer.js'
+import { useAsyncAction } from '@renderer/composables/useAsyncAction.js'
 import appletSvg from '@renderer/assets/icons/applet.svg'
 import moduleSvg from '@renderer/assets/icons/module.svg'
 import downloadSvg from '@renderer/assets/icons/download.svg'
@@ -85,6 +86,39 @@ const quickLaunchGames = ref([])
 const quickLaunchLoading = ref(true)
 // 轮播最后一页显示的游戏：默认最常启动，用户在快捷启动里点选后切换
 const featuredGame = ref(null)
+
+// 管理模组 / 浏览模组 / 打开目录在跳转前可能要先补全来源信息（首次打开时会请求网络），
+// 按游戏和操作显示加载态；同一时间只处理一个，避免连续点击后页面来回跳。
+const QUICK_GAME_ACTIONS = ['manage', 'preview', 'open-dir']
+const quickGameAction = useAsyncAction()
+
+function quickGameActionKey(action, game) {
+  return `${action}:${gameLibraryKey(game || {})}`
+}
+
+function resolveQuickGamePendingAction(game) {
+  if (!game) return ''
+  return (
+    QUICK_GAME_ACTIONS.find((action) =>
+      quickGameAction.isPending(quickGameActionKey(action, game))
+    ) || ''
+  )
+}
+
+function runQuickGameAction(action, game, task) {
+  if (quickGameAction.anyRunning.value) return Promise.resolve()
+  return quickGameAction.run(quickGameActionKey(action, game), task)
+}
+
+const quickGamePendingActions = computed(() => {
+  const result = {}
+  for (const game of quickLaunchGames.value) {
+    const action = resolveQuickGamePendingAction(game)
+    if (action) result[gameLibraryKey(game)] = action
+  }
+  return result
+})
+const featuredPendingAction = computed(() => resolveQuickGamePendingAction(featuredGame.value))
 const featuredIsTop = ref(true)
 const heroFocusToken = ref(0)
 const thunderstoreMetaByAppId = ref({})
@@ -95,7 +129,7 @@ const HOME_ADS_CACHE_KEY = 'home_ads_cache'
 const HOME_ADS_CACHE_TTL = 1000 * 60 * 60 * 24
 const HOME_QUICK_LAUNCH_CACHE_KEY = 'home_quick_launch_cache'
 const HOME_QUICK_LAUNCH_CACHE_TTL = 1000 * 60 * 60 * 24
-const HOME_QUICK_LAUNCH_CACHE_VERSION = 10
+const HOME_QUICK_LAUNCH_CACHE_VERSION = 11
 
 const SOURCE_TYPE = Object.freeze({
   VERTEX: 'vertex',
@@ -944,11 +978,12 @@ function createQuickLaunchSignature(list = []) {
       const source = String(item?.source || '')
       const sourceId = String(item?.source_id || '')
       const sourceSlug = String(item?.source_slug || '')
+      const rootPath = String(item?.client_root_path || '')
       const executablePath = item?.client_exe_path || ''
       const clientModCount = Number(item?.clientModCount || 0)
       const serverModCount = Number(item?.serverModCount || 0)
       const coverImage = resolveGameDisplayCover(item)
-      return `${source}:${sourceId}:${sourceSlug}:${appId}:${executablePath}:${clientModCount}:${serverModCount}:${coverImage}`
+      return `${source}:${sourceId}:${sourceSlug}:${appId}:${rootPath}:${executablePath}:${clientModCount}:${serverModCount}:${coverImage}`
     })
     .sort()
     .join('|')
@@ -1199,7 +1234,8 @@ function resolveQuickGameDirectory(game = {}) {
 }
 
 function openQuickGameDirectory(game) {
-  openQuickGameDirectoryInternal(game).catch((error) => {
+  const task = () => openQuickGameDirectoryInternal(game)
+  runQuickGameAction('open-dir', game, task).catch((error) => {
     console.error('首页快捷启动打开游戏目录失败', error)
     $message.error(uiMessage('ui.couldNotOpenFolderValue', { value1: (error?.message || uiText('ui.tryAgainLater')) }))
   })
@@ -1228,7 +1264,11 @@ function focusHeroGame() {
   heroFocusToken.value += 1
 }
 
-async function openQuickGameModManagement(game) {
+function openQuickGameModManagement(game) {
+  return runQuickGameAction('manage', game, () => openQuickGameModManagementInternal(game))
+}
+
+async function openQuickGameModManagementInternal(game) {
   const resolvedGame = await ensureQuickLaunchGameSource(game)
   const sourceType =
     normalizeSourceType(resolvedGame?.manageSource) || resolveQuickLaunchManageSource(resolvedGame)
@@ -1283,7 +1323,11 @@ async function openQuickGameModManagement(game) {
   })
 }
 
-async function previewMod(game) {
+function previewMod(game) {
+  return runQuickGameAction('preview', game, () => previewModInternal(game))
+}
+
+async function previewModInternal(game) {
   const resolvedGame = await ensureQuickLaunchGameSource(game)
   const sourceType = resolveQuickLaunchSource(resolvedGame)
   const retired = getRetiredSourceFailure(sourceType)
@@ -1438,6 +1482,7 @@ defineOptions({
             :featured-is-top="featuredIsTop"
             :games-loading="quickLaunchLoading"
             :focus-token="heroFocusToken"
+            :featured-pending-action="featuredPendingAction"
             @start-game="startQuickGame"
             @manage-mod="openQuickGameModManagement"
             @preview-mod="previewMod"
@@ -1451,6 +1496,7 @@ defineOptions({
         <home-quick-launch
           :quick-launch-games="quickLaunchGames"
           :loading="quickLaunchLoading"
+          :pending-actions="quickGamePendingActions"
           @start-game="startQuickGame"
           @manage-mod="openQuickGameModManagement"
           @preview-mod="previewMod"
@@ -1468,20 +1514,20 @@ defineOptions({
   width: 100%;
   height: 100%;
   --home-bg: transparent;
-  --home-surface: #ffffff;
-  --home-primary: #0a96ff;
-  --home-primary-hover: #087cd6;
-  --home-text-main: #1a2233;
-  --home-text-sub: #5c6b7f;
-  --home-text-muted: #8b99ab;
-  --home-border: rgba(0, 0, 0, 0.05);
-  --home-border-hover: rgba(10, 150, 255, 0.3);
+  --home-surface: var(--color-surface);
+  --home-primary: var(--color-accent);
+  --home-primary-hover: var(--color-accent-hover);
+  --home-text-main: var(--color-text);
+  --home-text-sub: var(--color-text-secondary);
+  --home-text-muted: var(--color-text-subtle);
+  --home-border: var(--color-border);
+  --home-border-hover: color-mix(in srgb, var(--color-accent) 30%, transparent);
   --home-radius-lg: 16px;
   --home-radius-md: 12px;
   --home-radius-sm: 8px;
   --home-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.03);
   --home-shadow-md: 0 4px 16px rgba(0, 0, 0, 0.06);
-  --home-shadow-hover: 0 8px 24px rgba(10, 150, 255, 0.12);
+  --home-shadow-hover: 0 8px 24px color-mix(in srgb, var(--color-accent) 12%, transparent);
   --home-ad-ratio: 1635 / 408;
   --space-xs: 8px;
   --space-sm: 16px;

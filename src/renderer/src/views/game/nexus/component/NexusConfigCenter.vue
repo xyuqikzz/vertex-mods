@@ -5,6 +5,7 @@ import { uiMessage } from '../../../../i18n/message.js'
 
 import { computed, ref } from 'vue'
 import { $message } from '@renderer/common/message.js'
+import { useAsyncAction } from '@renderer/composables/useAsyncAction.js'
 import { VxButton, VxConfirmModal } from '@renderer/component/vertex-ui'
 // 从 index 引入，确保 tool-page.scss（区块标题、状态胶囊、骨架等共用类）已加载。
 import {
@@ -107,6 +108,12 @@ const {
 const workspace = ref(createWorkspaceState())
 // 正在提交「使用」的配置，防止重复点击。
 const usingProfileKey = ref('')
+// 复制为我的配置需要先请求服务端，按配置 id 防重复提交并显示加载态。
+const cloneAction = useAsyncAction()
+
+function isCloningProfile(profile = {}) {
+  return cloneAction.isPending(Number(profile?.id || 0) || '')
+}
 
 const playerTotal = computed(() => Number(playerPageData.value?.total || 0))
 const playerPageSize = computed(() => Number(playerPageData.value?.size || 10))
@@ -497,7 +504,9 @@ async function handleCloneProfile(profile = {}) {
   }
 
   try {
-    const savedProfile = await clonePlayerProfile(profileId)
+    const savedProfile = await cloneAction.run(profileId, () => clonePlayerProfile(profileId))
+    // 同一配置的复制请求仍在进行中，忽略重复点击。
+    if (!savedProfile) return
     $message.success(uiMessage('ui.copiedAsMyConfiguration'))
     openEditWorkspace(savedProfile.id).then()
   } catch (error) {
@@ -688,6 +697,7 @@ defineExpose({
               icon="copy"
               :label="$t('dialogs.configDetail.clone')"
               size="sm"
+              :busy="isCloningProfile(profile)"
               @click="handleCloneProfile(profile)"
             />
           </div>
@@ -882,6 +892,7 @@ defineExpose({
       :active="!workspace.loading && isProfileActive(workspace.profile)"
       :using="!!usingProfileKey && usingProfileKey === resolveProfileKey(workspace.profile)"
       :use-disabled="!!usingProfileKey && usingProfileKey !== resolveProfileKey(workspace.profile)"
+      :cloning="isCloningProfile(workspace.profile)"
       @update:open="handleWorkspaceOpenChange"
       @use="handleUseProfile"
       @clone="handleCloneProfile"
@@ -1236,9 +1247,9 @@ defineExpose({
   }
 
   &.is-current {
-    color: var(--color-white);
+    color: var(--color-text-inverse);
     font-weight: var(--font-weight-semibold);
-    background: var(--color-text);
+    background: var(--color-accent);
   }
 }
 

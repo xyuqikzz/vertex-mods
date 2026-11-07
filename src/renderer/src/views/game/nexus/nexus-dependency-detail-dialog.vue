@@ -424,8 +424,8 @@ onBeforeUnmount(() => {
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(circle at top left, rgba(59, 130, 246, 0.1), transparent 26%),
-    radial-gradient(circle at right center, rgba(14, 165, 233, 0.05), transparent 24%),
+    radial-gradient(circle at top left, color-mix(in srgb, var(--color-accent) 10%, transparent), transparent 26%),
+    radial-gradient(circle at right center, color-mix(in srgb, var(--color-accent) 5%, transparent), transparent 24%),
     rgba(15, 23, 42, 0.42);
   backdrop-filter: blur(12px);
 }
@@ -534,9 +534,9 @@ onBeforeUnmount(() => {
   min-height: 34px;
   padding: 0 14px;
   border-radius: 999px;
-  border: 1px solid rgba(96, 165, 250, 0.22);
-  background: rgba(37, 99, 235, 0.18);
-  color: #dbeafe;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 22%, transparent);
+  background: color-mix(in srgb, var(--color-accent) 18%, transparent);
+  color: var(--color-accent-on-dark);
   font-size: 12px;
   font-weight: 700;
   white-space: nowrap;
@@ -544,9 +544,9 @@ onBeforeUnmount(() => {
 
 .dependency-translate-button:hover:not(:disabled) {
   transform: translateY(-1px);
-  border-color: rgba(125, 211, 252, 0.34);
-  background: rgba(59, 130, 246, 0.24);
-  box-shadow: 0 12px 22px rgba(2, 132, 199, 0.14);
+  border-color: color-mix(in srgb, var(--color-accent) 34%, transparent);
+  background: color-mix(in srgb, var(--color-accent) 24%, transparent);
+  box-shadow: 0 12px 22px color-mix(in srgb, var(--color-accent) 14%, transparent);
 }
 
 .dependency-dialog-close-button span {
@@ -556,7 +556,7 @@ onBeforeUnmount(() => {
   width: 15px;
   height: 1.6px;
   border-radius: 999px;
-  background: #cbd5e1;
+  background: var(--color-border-strong);
 }
 
 .dependency-dialog-close-button span:first-child {
@@ -569,9 +569,9 @@ onBeforeUnmount(() => {
 
 .dependency-dialog-close-button:hover {
   transform: translateY(-1px);
-  border-color: rgba(125, 211, 252, 0.32);
-  background: rgba(14, 165, 233, 0.12);
-  box-shadow: 0 10px 20px rgba(2, 132, 199, 0.14);
+  border-color: color-mix(in srgb, var(--color-accent) 32%, transparent);
+  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+  box-shadow: 0 10px 20px color-mix(in srgb, var(--color-accent) 14%, transparent);
 }
 
 .dependency-dialog-header__summary {
@@ -599,18 +599,18 @@ onBeforeUnmount(() => {
 }
 
 .dependency-dialog-stat-card.is-pending {
-  background: linear-gradient(180deg, rgba(37, 99, 235, 0.24), rgba(14, 165, 233, 0.12));
-  border-color: rgba(96, 165, 250, 0.3);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--color-accent) 24%, transparent), color-mix(in srgb, var(--color-accent) 12%, transparent));
+  border-color: color-mix(in srgb, var(--color-accent) 30%, transparent);
 }
 
 .dependency-dialog-stat-card.is-manual {
-  background: linear-gradient(180deg, rgba(249, 115, 22, 0.2), rgba(194, 65, 12, 0.08));
-  border-color: rgba(251, 146, 60, 0.26);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--color-warning) 20%, transparent), color-mix(in srgb, var(--color-warning) 8%, transparent));
+  border-color: color-mix(in srgb, var(--color-warning) 26%, transparent);
 }
 
 .dependency-dialog-stat-card.is-installed {
-  background: linear-gradient(180deg, rgba(22, 163, 74, 0.22), rgba(21, 128, 61, 0.08));
-  border-color: rgba(74, 222, 128, 0.22);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--color-success) 22%, transparent), color-mix(in srgb, var(--color-success) 8%, transparent));
+  border-color: color-mix(in srgb, var(--color-success) 22%, transparent);
 }
 
 .dependency-dialog-stat-card__label {
@@ -634,7 +634,7 @@ onBeforeUnmount(() => {
   min-height: 0;
   overflow: hidden;
   background:
-    radial-gradient(circle at top right, rgba(59, 130, 246, 0.06), transparent 20%),
+    radial-gradient(circle at top right, color-mix(in srgb, var(--color-accent) 6%, transparent), transparent 20%),
     linear-gradient(180deg, rgba(245, 247, 250, 0.94) 0%, rgba(235, 240, 244, 0.96) 100%);
 }
 
@@ -667,8 +667,8 @@ onBeforeUnmount(() => {
   gap: 14px;
   padding: 14px 16px;
   border-radius: 12px;
-  border: 1px solid rgba(191, 219, 254, 0.88);
-  background: linear-gradient(180deg, rgba(239, 246, 255, 0.98), rgba(248, 250, 252, 0.94));
+  border: 1px solid var(--color-accent-border);
+  background: linear-gradient(180deg, var(--color-accent-tint), rgba(248, 250, 252, 0.94));
 }
 
 .dependency-strategy-panel__main {
@@ -676,7 +676,7 @@ onBeforeUnmount(() => {
 }
 
 .dependency-strategy-panel__title {
-  color: #0f172a;
+  color: var(--color-text);
   font-size: 15px;
   font-weight: 700;
   line-height: 1.4;
@@ -684,7 +684,7 @@ onBeforeUnmount(() => {
 
 .dependency-strategy-panel__desc {
   margin-top: 6px;
-  color: #475569;
+  color: var(--color-text-secondary);
   font-size: 12px;
   line-height: 1.6;
 }
@@ -704,15 +704,15 @@ onBeforeUnmount(() => {
   border-radius: 999px;
   border: 1px solid rgba(203, 213, 225, 0.92);
   background: rgba(255, 255, 255, 0.92);
-  color: #475569;
+  color: var(--color-text-secondary);
   font-size: 11px;
   font-weight: 700;
 }
 
 .dependency-strategy-chip.is-primary {
-  border-color: rgba(96, 165, 250, 0.32);
-  background: rgba(219, 234, 254, 0.96);
-  color: #1d4ed8;
+  border-color: color-mix(in srgb, var(--color-accent) 32%, transparent);
+  background: var(--color-accent-tint);
+  color: var(--color-accent-active);
 }
 
 .dependency-default-notice {
@@ -720,7 +720,7 @@ onBeforeUnmount(() => {
   border-radius: 12px;
   border: 1px solid rgba(226, 232, 240, 0.92);
   background: rgba(255, 255, 255, 0.84);
-  color: #475569;
+  color: var(--color-text-secondary);
   font-size: 12px;
   line-height: 1.6;
 }
@@ -739,14 +739,14 @@ onBeforeUnmount(() => {
 }
 
 .dependency-entry-section__title {
-  color: #0f172a;
+  color: var(--color-text);
   font-size: 15px;
   font-weight: 700;
   line-height: 1.4;
 }
 
 .dependency-entry-section__count {
-  color: #64748b;
+  color: var(--color-text-muted);
   font-size: 12px;
   font-weight: 600;
 }
@@ -770,18 +770,18 @@ onBeforeUnmount(() => {
 }
 
 .dependency-entry-card.is-pending {
-  border-color: rgba(96, 165, 250, 0.34);
-  background: linear-gradient(180deg, rgba(248, 251, 255, 0.98), rgba(255, 255, 255, 0.94));
+  border-color: color-mix(in srgb, var(--color-accent) 34%, transparent);
+  background: linear-gradient(180deg, var(--color-accent-tint), rgba(255, 255, 255, 0.94));
 }
 
 .dependency-entry-card.is-manual {
-  border-color: rgba(251, 146, 60, 0.26);
-  background: linear-gradient(180deg, rgba(255, 251, 235, 0.98), rgba(255, 255, 255, 0.94));
+  border-color: color-mix(in srgb, var(--color-warning) 26%, transparent);
+  background: linear-gradient(180deg, var(--color-warning-soft), rgba(255, 255, 255, 0.94));
 }
 
 .dependency-entry-card.is-installed {
-  border-color: rgba(74, 222, 128, 0.24);
-  background: linear-gradient(180deg, rgba(240, 253, 244, 0.98), rgba(255, 255, 255, 0.94));
+  border-color: color-mix(in srgb, var(--color-success) 24%, transparent);
+  background: linear-gradient(180deg, var(--color-success-soft), rgba(255, 255, 255, 0.94));
 }
 
 .dependency-entry-card__cover {
@@ -806,7 +806,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #64748b;
+  color: var(--color-text-muted);
   font-size: 24px;
   font-weight: 700;
 }
@@ -828,7 +828,7 @@ onBeforeUnmount(() => {
 }
 
 .dependency-entry-card__title {
-  color: #0f172a;
+  color: var(--color-text);
   font-size: 15px;
   font-weight: 700;
   line-height: 1.45;
@@ -837,7 +837,7 @@ onBeforeUnmount(() => {
 
 .dependency-entry-card__title-original {
   margin-top: 4px;
-  color: #7b8da8;
+  color: var(--color-text-muted);
   font-size: 12px;
   line-height: 1.4;
   overflow: hidden;
@@ -856,18 +856,18 @@ onBeforeUnmount(() => {
 }
 
 .dependency-entry-card__badge.is-pending {
-  background: rgba(219, 234, 254, 0.96);
-  color: #1d4ed8;
+  background: var(--color-accent-tint);
+  color: var(--color-accent-active);
 }
 
 .dependency-entry-card__badge.is-manual {
-  background: rgba(255, 237, 213, 0.96);
-  color: #c2410c;
+  background: var(--color-warning-soft);
+  color: var(--color-warning-strong);
 }
 
 .dependency-entry-card__badge.is-installed {
-  background: rgba(220, 252, 231, 0.96);
-  color: #15803d;
+  background: var(--color-success-soft);
+  color: var(--color-success-strong);
 }
 
 .dependency-entry-card__meta {
@@ -875,14 +875,14 @@ onBeforeUnmount(() => {
   display: flex;
   flex-wrap: wrap;
   gap: 8px 14px;
-  color: #64748b;
+  color: var(--color-text-muted);
   font-size: 12px;
   line-height: 1.5;
 }
 
 .dependency-entry-card__note {
   margin-top: 8px;
-  color: #334155;
+  color: var(--color-text-secondary);
   font-size: 12px;
   line-height: 1.6;
   white-space: pre-wrap;
@@ -901,16 +901,16 @@ onBeforeUnmount(() => {
   border-radius: 10px;
   border: 1px solid rgba(203, 213, 225, 0.92);
   background: rgba(255, 255, 255, 0.96);
-  color: #334155;
+  color: var(--color-text-secondary);
   font-size: 12px;
   font-weight: 700;
 }
 
 .dependency-link-button:hover {
   transform: translateY(-1px);
-  border-color: rgba(96, 165, 250, 0.34);
-  background: rgba(239, 246, 255, 0.98);
-  color: #1d4ed8;
+  border-color: color-mix(in srgb, var(--color-accent) 34%, transparent);
+  background: var(--color-accent-tint);
+  color: var(--color-accent-strong);
 }
 
 .dependency-entry-empty {
@@ -918,7 +918,7 @@ onBeforeUnmount(() => {
   border-radius: 12px;
   border: 1px dashed rgba(203, 213, 225, 0.92);
   background: rgba(255, 255, 255, 0.8);
-  color: #64748b;
+  color: var(--color-text-muted);
   text-align: center;
   font-size: 13px;
   line-height: 1.7;
@@ -932,7 +932,7 @@ onBeforeUnmount(() => {
 }
 
 .dependency-dlc-panel__title {
-  color: #0f172a;
+  color: var(--color-text);
   font-size: 14px;
   font-weight: 700;
   line-height: 1.4;
@@ -950,7 +950,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  color: #475569;
+  color: var(--color-text-secondary);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -978,7 +978,7 @@ onBeforeUnmount(() => {
 .dependency-action-button.is-ghost {
   border: 1px solid rgba(203, 213, 225, 0.92);
   background: rgba(255, 255, 255, 0.96);
-  color: #334155;
+  color: var(--color-text-secondary);
 }
 
 .dependency-action-button.is-secondary:hover,
@@ -989,10 +989,10 @@ onBeforeUnmount(() => {
 }
 
 .dependency-action-button.is-primary {
-  border: 1px solid #2563eb;
-  background: linear-gradient(135deg, #2563eb 0%, #0ea5e9 100%);
-  color: #ffffff;
-  box-shadow: 0 10px 20px rgba(37, 99, 235, 0.18);
+  border: 1px solid var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-text-inverse);
+  box-shadow: 0 10px 20px color-mix(in srgb, var(--color-accent) 18%, transparent);
 }
 
 .dependency-action-button.is-primary:hover {

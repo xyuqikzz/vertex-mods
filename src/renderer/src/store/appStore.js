@@ -1,6 +1,6 @@
 // 引入依赖
 import { defineStore } from 'pinia'
-import { ref, watch } from 'vue'
+import { nextTick, ref, watch } from 'vue'
 import router from '../router/index.js'
 import {
   getMenuRouteKey,
@@ -60,6 +60,29 @@ export const useAppStore = defineStore('appStore', () => {
     if (index !== -1) {
       cachedViews.value.splice(index, 1)
     }
+  }
+
+  // 「重新加载」：让当前页面重新挂载一次，页面会重新请求数据。
+  // 先把它从缓存名单移除，等 keep-alive 处理完再换 key 并放回名单，旧实例会被销毁而不是留在缓存里。
+  const pageReloadVersions = ref({})
+
+  function getPageViewKey(routeLike) {
+    if (!routeLike) return ''
+    return routeLike.meta?.usePathKey ? routeLike.path : routeLike.fullPath
+  }
+
+  async function reloadCurrentPage() {
+    const current = router.currentRoute.value
+    const name = current?.name
+    const viewKey = getPageViewKey(current)
+    if (!viewKey) return
+    if (name) removeCachedView(name)
+    await nextTick()
+    pageReloadVersions.value = {
+      ...pageReloadVersions.value,
+      [viewKey]: (pageReloadVersions.value[viewKey] || 0) + 1
+    }
+    if (name) addCachedView(name)
   }
 
   // 菜单状态
@@ -182,6 +205,9 @@ export const useAppStore = defineStore('appStore', () => {
     addCachedView,
     clearCachedViews,
     removeCachedView,
-    removeCachedPage
+    removeCachedPage,
+    pageReloadVersions,
+    getPageViewKey,
+    reloadCurrentPage
   }
 })

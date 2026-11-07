@@ -1,10 +1,15 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { VxButton, VxCheckbox } from '@renderer/component/vertex-ui'
+import { VxCheckbox } from '@renderer/component/vertex-ui'
 
-const props = defineProps({ items: { type: Array, default: () => [] }, operating: Boolean })
-const emit = defineEmits(['submit'])
+// 提交按钮在详情抽屉底栏（form 属性指向 formId），这里通过 validity 告诉底栏能否提交。
+const props = defineProps({
+  items: { type: Array, default: () => [] },
+  operating: Boolean,
+  formId: { type: String, default: '' }
+})
+const emit = defineEmits(['submit', 'validity'])
 const { t } = useI18n()
 const choices = ref({})
 watch(
@@ -49,6 +54,18 @@ const valid = computed(() =>
     item.metadata.selectionRequest.groups.every((group) => !groupError(item, group))
   )
 )
+watch(valid, (value) => emit('validity', value), { immediate: true })
+
+// 组标题旁的规则：单选 / 多选，是否必选。
+function groupHint(group = {}) {
+  const min = Number(group.min || 0)
+  const max = Number(group.max || 0)
+  if (max === 1)
+    return t(min >= 1 ? 'taskCenter.components.singleRequired' : 'taskCenter.components.single')
+  return min >= 1
+    ? t('taskCenter.components.multipleAtLeast', { count: min })
+    : t('taskCenter.components.multiple')
+}
 function submit() {
   if (!valid.value || props.operating) return
   emit(
@@ -68,6 +85,7 @@ function submit() {
 
 <template>
   <form
+    :id="formId || undefined"
     class="install-components"
     :aria-label="t('taskCenter.components.label')"
     @submit.prevent="submit"
@@ -83,7 +101,10 @@ function submit() {
         :key="group.id"
         :disabled="operating"
       >
-        <legend>{{ group.label || group.id }}</legend>
+        <legend>
+          {{ group.label || group.id
+          }}<span class="install-components__rule">{{ groupHint(group) }}</span>
+        </legend>
         <div v-for="option in group.options" :key="option.id" class="install-components__option">
           <VxCheckbox
             :label="optionLabel(option)"
@@ -98,21 +119,25 @@ function submit() {
         </p>
       </fieldset>
     </section>
-    <VxButton type="submit" variant="primary" :disabled="!valid" :loading="operating">{{
-      t('taskCenter.components.submit')
-    }}</VxButton>
   </form>
 </template>
 
 <style scoped>
 .install-components {
   display: grid;
-  gap: var(--space-3);
+  gap: var(--space-4);
   color: var(--color-text);
 }
 .install-components__head {
   display: grid;
   gap: var(--space-1);
+  padding: 14px var(--space-4);
+  background: color-mix(in srgb, var(--color-warning-soft) 60%, var(--color-surface));
+  border: 1px solid color-mix(in srgb, var(--color-warning) 30%, transparent);
+  border-radius: var(--radius-md);
+}
+.install-components__head p {
+  color: var(--color-text-secondary);
 }
 .install-components__item {
   display: grid;
@@ -157,7 +182,9 @@ p {
 .install-components__error {
   color: var(--color-danger-strong);
 }
-.install-components > :deep(.vx-button) {
-  justify-self: start;
+.install-components__rule {
+  margin-left: var(--space-2);
+  color: var(--color-text-muted);
+  font-weight: var(--font-weight-regular);
 }
 </style>

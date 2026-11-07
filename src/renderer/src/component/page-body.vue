@@ -107,14 +107,11 @@ defineExpose({ scrollToElement, getScrollPosition: () => scrollPosition.value })
 </script>
 
 <template>
-  <div class="page-container">
+  <div class="page-container" :style="{ '--page-body-padding': `${props.paddingNum}px` }">
     <!-- 顶部页签栏由 views/index.vue 全局渲染一份，这里只负责页面内容区域。 -->
-    <div
-      ref="pageBodyRef"
-      class="page-body"
-      :class="{ 'page-body-overflow-y': isScrollEnabled }"
-      :style="{ '--page-body-padding': `${props.paddingNum}px` }"
-    >
+    <!-- 请求状态：连接提示条排在内容上方，进度条 / 慢请求提示 / 防重复点击层浮在页面上。 -->
+    <PageLoadingOverlay />
+    <div ref="pageBodyRef" class="page-body" :class="{ 'page-body-overflow-y': isScrollEnabled }">
       <div class="page-body-content">
         <slot></slot>
       </div>
@@ -138,26 +135,30 @@ defineExpose({ scrollToElement, getScrollPosition: () => scrollPosition.value })
         </svg>
       </div>
     </transition>
-
-    <PageLoadingOverlay />
   </div>
 </template>
 
 <style scoped lang="scss">
 // 基础布局保持不变
 .page-container {
+  --page-body-padding: 24px;
+
   position: relative;
+  display: flex;
+  flex-direction: column;
   width: 100%;
   height: 100%;
+  overflow: hidden;
+  border-radius: var(--secondary-border-radius);
+  background-color: var(--color-bg);
 }
 
 .page-body {
-  --page-body-padding: 24px;
-
+  flex: 1 1 0;
   width: 100%;
-  height: 100%;
+  min-height: 0;
   border-radius: var(--secondary-border-radius);
-  background-color: var(--app-view-bc);
+  background-color: var(--color-bg);
   box-sizing: border-box;
   overflow: hidden;
 }
@@ -182,15 +183,15 @@ defineExpose({ scrollToElement, getScrollPosition: () => scrollPosition.value })
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  background-color: var(--app-view-bc, #ffffff);
-  border: 1px solid rgba(128, 128, 128, 0.15);
+  background-color: var(--color-bg);
+  border: 1px solid var(--color-border);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
   display: flex;
   justify-content: center;
   align-items: center;
   cursor: pointer;
   z-index: 900;
-  color: var(--text-color, #606266);
+  color: var(--color-text-muted);
   transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
 
   svg {
@@ -199,9 +200,9 @@ defineExpose({ scrollToElement, getScrollPosition: () => scrollPosition.value })
     transition: transform 0.3s ease;
   }
   &:hover {
-    color: #0a96ff;
-    border-color: rgba(10, 150, 255, 0.3);
-    box-shadow: 0 6px 16px rgba(10, 150, 255, 0.15);
+    color: var(--color-accent);
+    border-color: color-mix(in srgb, var(--color-accent) 30%, transparent);
+    box-shadow: 0 6px 16px color-mix(in srgb, var(--color-accent) 15%, transparent);
   }
 }
 

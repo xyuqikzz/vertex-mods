@@ -41,13 +41,15 @@ function normalizeGameRow(row = {}) {
   }
 }
 
-export async function getInstalledGamesTool(args = {}, deps = {}) {
+export async function getInstalledGamesTool(args = {}, deps = {}, ctx = {}) {
   const keyword = toSafeText(args.keyword).toLowerCase()
   const limit = Math.max(1, Math.min(50, toSafeNumber(args.limit, 20)))
   const readGameList =
     typeof deps.getGameList === 'function' ? deps.getGameList : await getDefaultGameList()
 
-  const rows = (await readGameList()) || []
+  const rows = ((await readGameList()) || []).filter((row) =>
+    !Array.isArray(ctx.allowedGameIds) || ctx.allowedGameIds.includes(Number(row.id)))
+  const offset = Math.max(0, Math.trunc(Number(ctx.gameListOffset) || 0))
   const games = rows
     .map((row) => normalizeGameRow(row))
     .filter((game) => {
@@ -58,7 +60,7 @@ export async function getInstalledGamesTool(args = {}, deps = {}) {
         game.sourceSlug.toLowerCase().includes(keyword)
       )
     })
-    .slice(0, limit)
+    .slice(offset, offset + limit)
 
   return {
     success: true,

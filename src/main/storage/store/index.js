@@ -11,7 +11,7 @@ import {
 import { DEFAULT_AI_AGENT_CONFIG, normalizeAiAgentConfig } from '../../../shared/ai/config/ai-agent-config.js'
 import { normalizeDownloadConcurrentCount } from '../../../shared/downloads/download-config.js'
 import { normalizeModioApiConfig } from '../../../shared/sources/modio-api-config.js'
-import { migrateUserMainStore } from '../../../shared/account/user-config-policy.js'
+import { migrateUserMainStore, sanitizeUserApiConfig } from '../../../shared/account/user-config-policy.js'
 
 // 自定义存储路径
 const cwd = `${userPath}/store`
@@ -67,7 +67,7 @@ const defaultModioApiConfig = {
 }
 
 function normalizeNexusApiConfig(config = {}) {
-  const apiKey = String(config?.apiKey || '').trim()
+  const apiKey = sanitizeUserApiConfig(config).apiKey || ''
   return { apiKey, apiKeySource: apiKey ? 'local' : '' }
 }
 

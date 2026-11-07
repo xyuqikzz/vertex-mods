@@ -1,5 +1,5 @@
 <script setup>
-import { CloseSquareOutlined, GlobalOutlined } from '@ant-design/icons-vue'
+import { ExportOutlined } from '@ant-design/icons-vue'
 import { useI18n } from 'vue-i18n'
 import { translateMenuTitle } from '@renderer/i18n/navigation.js'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
@@ -191,6 +191,76 @@ const closeAllMenus = async () => {
   }
 }
 
+// 按条件关闭一组页签：不可关闭的页签（首页）始终保留。
+// 当前页面会被关闭时，先跳到 fallbackIndex 对应的页签，让未保存修改守卫有机会拦截。
+const closeMenusWhere = async (shouldClose, fallbackIndex = -1) => {
+  const list = menuList.value
+  const closing = new Set()
+  list.forEach((item, index) => {
+    if (isMenuClosable(item) && shouldClose(item, index)) closing.add(index)
+  })
+  if (!closing.size) return
+
+  const kept = list.filter((_item, index) => !closing.has(index))
+  if (!kept.some((item) => isSameMenuRoute(item, route.fullPath))) {
+    const fallback = closing.has(fallbackIndex) ? null : list[fallbackIndex]
+    const target = fallback || kept.at(-1)
+    if (await router.push(getMenuNavPath(target || {}) || '/app/home')) return
+  }
+
+  // 缓存按路由名登记，保留下来的同类页签（例如另一个游戏的模组列表）不能被一起清掉。
+  const keptRouteNames = new Set(
+    kept.map((item) => {
+      try {
+        return router.resolve(normalizeMenuPath(item?.path)).matched.at(-1)?.name
+      } catch {
+        return null
+      }
+    }).filter(Boolean)
+  )
+  closing.forEach((index) => {
+    const path = list[index]?.path
+    let routeName = null
+    try {
+      routeName = router.resolve(normalizeMenuPath(path)).matched.at(-1)?.name
+    } catch {
+      routeName = null
+    }
+    if (!routeName || !keptRouteNames.has(routeName)) appStore.removeCachedPage(path)
+  })
+
+  appStore.menuList = kept
+}
+
+const contextTargetIndex = computed(() => contextMenu.value.targetIndex)
+
+const canCloseOthers = computed(() => {
+  const target = contextTargetIndex.value
+  return menuList.value.some((item, index) => index !== target && isMenuClosable(item))
+})
+
+const canCloseRight = computed(() => {
+  const target = contextTargetIndex.value
+  return menuList.value.some((item, index) => index > target && isMenuClosable(item))
+})
+
+// 右键菜单键盘操作：上下方向键、Home、End 在可用项之间移动。
+const handleContextMenuKeydown = (event) => {
+  const keys = ['ArrowDown', 'ArrowUp', 'Home', 'End']
+  if (!keys.includes(event.key)) return
+  const items = Array.from(
+    contextMenuPanel.value?.querySelectorAll('.context-menu-item:not(:disabled)') || []
+  )
+  if (!items.length) return
+  event.preventDefault()
+  const current = items.indexOf(document.activeElement)
+  let next = 0
+  if (event.key === 'End') next = items.length - 1
+  else if (event.key === 'ArrowDown') next = current < 0 ? 0 : (current + 1) % items.length
+  else if (event.key === 'ArrowUp') next = current <= 0 ? items.length - 1 : current - 1
+  items[next].focus({ preventScroll: true })
+}
+
 // 右键菜单处理
 const updateContextMenuPosition = () => {
   const panel = contextMenuPanel.value
@@ -213,7 +283,9 @@ const updateContextMenuPosition = () => {
   }
 
   nextTick(() => {
-    contextMenuPanel.value?.querySelector('.context-menu-item')?.focus({ preventScroll: true })
+    contextMenuPanel.value
+      ?.querySelector('.context-menu-item:not(:disabled)')
+      ?.focus({ preventScroll: true })
   })
 }
 
@@ -264,6 +336,22 @@ const contextCloseCurrent = () => {
   if (idx >= 0 && idx < menuList.value.length) {
     closeMenu(idx)
   }
+}
+
+// 右键菜单操作：关闭其他页签（保留右键的页签和首页）
+const contextCloseOthers = () => {
+  const idx = contextMenu.value.targetIndex
+  closeContextMenu()
+  if (idx < 0 || idx >= menuList.value.length) return
+  closeMenusWhere((_item, index) => index !== idx, idx)
+}
+
+// 右键菜单操作：关闭右侧页签
+const contextCloseRight = () => {
+  const idx = contextMenu.value.targetIndex
+  closeContextMenu()
+  if (idx < 0 || idx >= menuList.value.length) return
+  closeMenusWhere((_item, index) => index > idx, idx)
 }
 
 // 右键菜单操作：关闭全部页面
@@ -549,34 +637,52 @@ onUnmounted(() => {
             @pointerdown.stop
             @contextmenu.prevent.stop
             @keydown.esc.stop.prevent="closeContextMenu"
+            @keydown="handleContextMenuKeydown"
           >
-            <button
-              v-if="contextMenuExternalUrl"
-              type="button"
-              class="context-menu-item"
-              role="menuitem"
-              @click="contextOpenInBrowser"
-            >
-              <GlobalOutlined class="context-menu-icon" aria-hidden="true" />
-              <span>{{ t('tabs.openBrowser') }}</span>
-            </button>
+            <template v-if="contextMenuExternalUrl">
+              <button
+                type="button"
+                class="context-menu-item"
+                role="menuitem"
+                @click="contextOpenInBrowser"
+              >
+                <ExportOutlined class="context-menu-icon" aria-hidden="true" />
+                <span>{{ t('tabs.openBrowser') }}</span>
+              </button>
+              <div class="context-menu-divider" role="separator"></div>
+            </template>
             <button
               type="button"
               class="context-menu-item"
               role="menuitem"
               @click="contextCloseCurrent"
             >
-              <CloseSquareOutlined class="context-menu-icon" aria-hidden="true" />
               <span>{{ t('tabs.closeCurrent') }}</span>
             </button>
-            <div class="context-menu-divider" role="separator"></div>
+            <button
+              type="button"
+              class="context-menu-item"
+              role="menuitem"
+              :disabled="!canCloseOthers"
+              @click="contextCloseOthers"
+            >
+              <span>{{ t('tabs.closeOthers') }}</span>
+            </button>
+            <button
+              type="button"
+              class="context-menu-item"
+              role="menuitem"
+              :disabled="!canCloseRight"
+              @click="contextCloseRight"
+            >
+              <span>{{ t('tabs.closeRight') }}</span>
+            </button>
             <button
               type="button"
               class="context-menu-item"
               role="menuitem"
               @click="contextCloseAll"
             >
-              <CloseSquareOutlined class="context-menu-icon" aria-hidden="true" />
               <span>{{ t('tabs.closeAll') }}</span>
             </button>
           </div>
@@ -686,18 +792,18 @@ onUnmounted(() => {
     flex: 0 0 auto;
     display: inline-flex;
     align-items: center;
-    background: var(--right-view-bottom-bc);
+    background: var(--color-surface-soft);
     cursor: pointer;
     box-sizing: border-box;
-    color: #888080;
+    color: var(--color-text-muted);
     font-size: 14px;
     border-top-left-radius: 10px;
     border-top-right-radius: 10px;
     padding: 0 32px 0 8px;
     // 只过渡颜色：页签栏现在是常驻单实例，切换时不应带出尺寸、层级等属性的动画。
     transition:
-      background-color var(--duration-base, 180ms) var(--ease-standard, ease),
-      color var(--duration-base, 180ms) var(--ease-standard, ease);
+      background-color var(--duration-base) var(--ease-standard),
+      color var(--duration-base) var(--ease-standard);
     user-select: none;
 
     .elip {
@@ -709,15 +815,15 @@ onUnmounted(() => {
 
     &.menu-item-off {
       &:hover {
-        background: #e4e4e7;
-        color: #666;
+        background: var(--color-surface-strong);
+        color: var(--color-text-muted);
       }
     }
 
     &.menu-item-active {
       height: 42px;
-      background: var(--app-view-bc);
-      color: #000;
+      background: var(--color-bg);
+      color: var(--color-text);
       z-index: 1;
       font-weight: 500;
     }
@@ -738,7 +844,7 @@ onUnmounted(() => {
       z-index: 2;
 
       &:hover {
-        background: rgba(0, 0, 0, 0.1);
+        background: var(--color-surface-strong);
       }
     }
   }
@@ -780,17 +886,17 @@ onUnmounted(() => {
       display: flex;
       align-items: center;
       gap: 8px;
-      background: #fff;
-      color: #333;
+      background: var(--color-surface);
+      color: var(--color-text-secondary);
       padding: 8px 12px;
       border-radius: 6px;
       box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
       font-size: 12px;
       font-weight: 500;
-      border: 1px solid #eee;
+      border: 1px solid var(--color-border);
 
       svg {
-        color: #666;
+        color: var(--color-text-muted);
       }
     }
   }
@@ -810,19 +916,21 @@ onUnmounted(() => {
 .context-menu-layer {
   position: fixed;
   inset: 0;
-  z-index: var(--z-index-dropdown, 120);
+  z-index: var(--z-index-dropdown);
 }
 
 .context-menu-panel {
   position: fixed;
-  width: 146px;
-  padding: 3px;
+  width: max-content;
+  min-width: 184px;
+  max-width: 280px;
+  padding: var(--space-1);
   overflow: hidden;
-  color: var(--color-text, #151922);
-  background: var(--color-surface, #fff);
-  border: 1px solid var(--color-border, #d9e0e8);
-  border-radius: var(--radius-sm, 6px);
-  box-shadow: 0 4px 10px rgba(15, 23, 42, 0.11);
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
   transform-origin: top left;
 
   &.context-menu-panel--pending {
@@ -834,33 +942,36 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   width: 100%;
-  min-height: 29px;
-  gap: 8px;
-  padding: 0 8px;
-  color: var(--color-text-secondary, #344054);
+  min-height: 32px;
+  gap: var(--space-2);
+  padding: 0 10px;
+  color: var(--color-text);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 1.2;
   text-align: left;
   white-space: nowrap;
   background: transparent;
   border: 0;
-  border-radius: var(--radius-xs, 4px);
+  border-radius: var(--radius-sm);
   cursor: default;
   user-select: none;
   transition:
-    color var(--duration-fast, 120ms) ease,
-    background-color var(--duration-fast, 120ms) ease;
+    color var(--duration-fast) ease,
+    background-color var(--duration-fast) ease;
 
-  &:hover,
+  &:hover:not(:disabled),
   &:focus-visible {
-    color: var(--color-text, #151922);
-    background: var(--color-surface-hover, #f1f4f8);
+    background: var(--color-surface-hover);
     outline: none;
   }
 
-  &:active {
-    background: var(--color-surface-active, #e8edf3);
+  &:active:not(:disabled) {
+    background: var(--color-surface-active);
+  }
+
+  &:disabled {
+    color: var(--color-text-subtle);
   }
 }
 
@@ -868,20 +979,20 @@ onUnmounted(() => {
   flex: 0 0 14px;
   width: 14px;
   height: 14px;
-  color: var(--color-text-muted, #667085);
+  color: var(--color-text-tertiary);
   font-size: 14px;
 }
 
 .context-menu-divider {
   height: 1px;
-  margin: 3px 7px;
-  background: color-mix(in srgb, var(--color-border, #d9e0e8) 72%, transparent);
+  margin: var(--space-1) 0;
+  background: var(--color-surface-strong);
 }
 
 .context-menu-fade-enter-active .context-menu-panel {
   transition:
-    opacity var(--duration-fast, 120ms) cubic-bezier(0.16, 1, 0.3, 1),
-    transform var(--duration-fast, 120ms) cubic-bezier(0.16, 1, 0.3, 1);
+    opacity var(--duration-fast) cubic-bezier(0.16, 1, 0.3, 1),
+    transform var(--duration-fast) cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .context-menu-fade-leave-active .context-menu-panel {

@@ -57,13 +57,13 @@ const emit = defineEmits(['close', 'confirm', 'update:code'])
   .label {
     display: block;
     margin-bottom: 6px;
-    color: #334155;
+    color: var(--color-text-secondary);
     font-size: 13px;
   }
 
   .hint {
     margin-top: 8px;
-    color: #64748b;
+    color: var(--color-text-muted);
     font-size: 12px;
   }
 }

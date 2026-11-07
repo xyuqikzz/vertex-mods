@@ -170,7 +170,7 @@ onUnmounted(() => {
 
 .lifecycle-auth-dialog__hint {
   margin: 0;
-  color: var(--color-text-muted, #888);
+  color: var(--color-text-muted);
   font-size: 13px;
   line-height: 1.5;
 }
@@ -188,15 +188,15 @@ onUnmounted(() => {
   display: flex;
   gap: 10px;
   padding: 10px 12px;
-  background: var(--color-bg-elevated, rgba(255, 255, 255, 0.04));
-  border: 1px solid var(--color-border, rgba(255, 255, 255, 0.08));
+  background: var(--color-bg-elevated);
+  border: 1px solid var(--color-border);
   border-radius: 6px;
 }
 
 .lifecycle-auth-dialog__index {
   flex: 0 0 auto;
   font-weight: 600;
-  color: var(--color-text-muted, #888);
+  color: var(--color-text-muted);
   font-size: 12px;
   min-width: 28px;
 }
@@ -219,7 +219,7 @@ onUnmounted(() => {
 
 .lifecycle-auth-dialog__label {
   flex: 0 0 auto;
-  color: var(--color-text-muted, #888);
+  color: var(--color-text-muted);
   min-width: 32px;
 }
 
@@ -234,7 +234,7 @@ onUnmounted(() => {
 }
 
 .lifecycle-auth-dialog__empty {
-  color: var(--color-text-muted, #888);
+  color: var(--color-text-muted);
   font-size: 13px;
   padding: 12px;
   text-align: center;

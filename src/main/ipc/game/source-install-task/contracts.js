@@ -44,9 +44,10 @@ export const JOB_STATE = Object.freeze({
   RECOVERABLE: 'recoverable'
 })
 
+// 只列会被写入的状态。旧版本写过的过渡状态（prechecking / installing / recording /
+// health_checking）见 LEGACY_ACTIVE_ITEM_STATES，只在启动恢复和展示兼容时用到。
 export const ITEM_STATE = Object.freeze({
   CREATED: 'created',
-  PRECHECKING: 'prechecking',
   PRECHECK_BLOCKED: 'precheck_blocked',
   WAITING_DEPENDENCY: 'waiting_dependency',
   WAITING_AUTHORIZATION: 'waiting_authorization',
@@ -57,10 +58,7 @@ export const ITEM_STATE = Object.freeze({
   INSPECTING_ARCHIVE: 'inspecting_archive',
   PREVIEWING: 'previewing',
   WAITING_INSTALL: 'waiting_install',
-  INSTALLING: 'installing',
   DEPLOYING: 'deploying',
-  RECORDING: 'recording',
-  HEALTH_CHECKING: 'health_checking',
   INSTALLED: 'installed',
   FILE_READY: 'file_ready',
   SKIPPED_INSTALLED: 'skipped_installed',
@@ -68,6 +66,13 @@ export const ITEM_STATE = Object.freeze({
   FAILED: 'failed',
   CANCELLED: 'cancelled'
 })
+
+export const LEGACY_ACTIVE_ITEM_STATES = Object.freeze([
+  'prechecking',
+  'installing',
+  'recording',
+  'health_checking'
+])
 
 export const ARTIFACT_STATE = Object.freeze({
   CREATED: 'created',
@@ -123,6 +128,8 @@ export const FAILURE_STAGE = Object.freeze({
   DEPLOY_FAILED: 'deploy_failed',
   RECORD_FAILED: 'record_failed',
   HEALTH_CHECK_FAILED: 'health_check_failed',
+  // 不是失败：安装包需要用户选择组件。任务停在 precheck_blocked，用户选完后走重试继续。
+  SELECTION_REQUIRED: 'selection_required',
   TASK_RECOVERY_REQUIRED: 'task_recovery_required',
   UNKNOWN_FAILED: 'unknown_failed'
 })

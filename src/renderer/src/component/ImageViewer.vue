@@ -54,7 +54,7 @@
             <div class="error-icon">
               <svg width="48" height="48" viewBox="0 0 24 24">
                 <path
-                  fill="#ef4444"
+                  style="fill: var(--color-danger)"
                   d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"
                 />
               </svg>
@@ -343,7 +343,7 @@ defineExpose({
       transition: all 0.2s;
 
       &:hover:not(:disabled) {
-        background-color: var(--color-surface-active, #e8edf3);
+        background-color: var(--color-surface-active);
       }
 
       &:disabled {
@@ -408,7 +408,7 @@ defineExpose({
             width: 100%;
             height: 100%;
             border: 4px solid transparent;
-            border-top-color: #38bdf8;
+            border-top-color: var(--color-accent);
             border-radius: 50%;
             animation: spin 1.2s cubic-bezier(0.5, 0.1, 0.5, 0.9) infinite;
 
@@ -425,7 +425,7 @@ defineExpose({
               left: 5px;
               right: 5px;
               bottom: 5px;
-              border-top-color: #7dd3fc;
+              border-top-color: var(--color-accent-border);
               animation: spin 2s cubic-bezier(0.5, 0.1, 0.5, 0.9) infinite;
             }
 
@@ -434,7 +434,7 @@ defineExpose({
               left: 15px;
               right: 15px;
               bottom: 15px;
-              border-top-color: #bae6fd;
+              border-top-color: var(--color-accent-border);
               animation: spin 1.5s cubic-bezier(0.5, 0.1, 0.5, 0.9) infinite;
             }
           }
@@ -444,13 +444,13 @@ defineExpose({
           width: 80%;
           max-width: 400px;
           height: 6px;
-          background-color: #e6f0fa;
+          background-color: var(--color-accent-tint);
           border-radius: 3px;
           overflow: hidden;
 
           .progress-bar {
             height: 100%;
-            background: linear-gradient(90deg, #7dd3fc 0%, #38bdf8 100%);
+            background: linear-gradient(90deg, var(--color-accent-soft) 0%, var(--color-accent) 100%);
             border-radius: 3px;
             transition: width 0.3s ease-out;
           }
@@ -477,13 +477,13 @@ defineExpose({
 
         .error-text {
           font-size: 1.2rem;
-          color: #ef4444;
+          color: var(--color-danger);
           margin-bottom: 8px;
         }
 
         .error-countdown {
           font-size: 0.9rem;
-          color: #6b7280;
+          color: var(--color-text-muted);
         }
       }
 

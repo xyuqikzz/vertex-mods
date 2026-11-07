@@ -763,7 +763,7 @@ defineExpose({
   display: flex;
   flex-direction: column;
   gap: 14px;
-  color: var(--color-text, #151922);
+  color: var(--color-text);
   font-size: 14px;
 }
 
@@ -794,7 +794,7 @@ defineExpose({
 }
 
 .auth__label {
-  color: var(--color-text-secondary, #344054);
+  color: var(--color-text-secondary);
   font-size: 13px;
   font-weight: 600;
 }
@@ -805,41 +805,41 @@ defineExpose({
   height: 40px;
   box-sizing: border-box;
   padding: 0 12px;
-  border: 1px solid var(--color-border-strong, #c4ceda);
-  border-radius: var(--radius-md, 8px);
-  background: var(--control-bg, #ffffff);
-  color: var(--color-text, #151922);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--control-bg);
+  color: var(--color-text);
   font: inherit;
   font-size: 14px;
   transition:
-    border-color var(--duration-fast, 0.15s) ease,
-    box-shadow var(--duration-fast, 0.15s) ease;
+    border-color var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease;
 
   &::placeholder {
-    color: var(--color-placeholder, #667085);
+    color: var(--color-placeholder);
   }
 
   &:hover:not(:disabled) {
-    border-color: var(--color-text-subtle, #98a2b3);
+    border-color: var(--color-text-subtle);
   }
 
   &:focus {
     outline: none;
-    border-color: var(--color-accent, #0a96ff);
-    box-shadow: var(--focus-ring, 0 0 0 3px #d8efff);
+    border-color: var(--color-accent);
+    box-shadow: var(--focus-ring);
   }
 
   &[aria-invalid='true'] {
-    border-color: var(--color-danger, #dc2626);
+    border-color: var(--color-danger);
   }
 
   &[aria-invalid='true']:focus {
-    box-shadow: 0 0 0 3px var(--color-danger-soft, #fee2e2);
+    box-shadow: 0 0 0 3px var(--color-danger-soft);
   }
 
   &:disabled {
-    background: var(--control-bg-disabled, #f3f5f8);
-    color: var(--color-text-muted, #667085);
+    background: var(--control-bg-disabled);
+    color: var(--color-text-muted);
   }
 
   &.is-code {
@@ -854,15 +854,15 @@ defineExpose({
 }
 
 .auth__hint {
-  color: var(--color-text-muted, #667085);
+  color: var(--color-text-muted);
 
   &.is-success {
-    color: var(--color-success-strong, #15803d);
+    color: var(--color-success-strong);
   }
 }
 
 .auth__error {
-  color: var(--color-danger-strong, #b91c1c);
+  color: var(--color-danger-strong);
 }
 
 .auth__alert,
@@ -871,7 +871,7 @@ defineExpose({
   align-items: flex-start;
   gap: 8px;
   padding: 9px 12px;
-  border-radius: var(--radius-md, 8px);
+  border-radius: var(--radius-md);
   font-size: 13px;
   line-height: 1.5;
 
@@ -882,15 +882,15 @@ defineExpose({
 }
 
 .auth__alert {
-  border: 1px solid #f3b9b9;
-  background: var(--color-danger-soft, #fee2e2);
-  color: var(--color-danger-strong, #b91c1c);
+  border: 1px solid var(--color-danger-border);
+  background: var(--color-danger-soft);
+  color: var(--color-danger-strong);
 }
 
 .auth__notice.is-success {
-  border: 1px solid #b7e4c7;
-  background: var(--color-success-soft, #dcfce7);
-  color: var(--color-success-strong, #15803d);
+  border: 1px solid var(--color-success-border);
+  background: var(--color-success-soft);
+  color: var(--color-success-strong);
 }
 
 .auth__password {
@@ -911,17 +911,17 @@ defineExpose({
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--color-text-muted, #667085);
+  color: var(--color-text-muted);
   cursor: pointer;
 
   &:hover {
-    background: var(--color-surface-hover, #f1f4f8);
-    color: var(--color-text, #151922);
+    background: var(--color-surface-hover);
+    color: var(--color-text);
   }
 
   &:focus-visible {
     outline: none;
-    box-shadow: var(--focus-ring, 0 0 0 3px #d8efff);
+    box-shadow: var(--focus-ring);
   }
 }
 
@@ -947,24 +947,24 @@ defineExpose({
   display: flex;
   align-items: stretch;
   padding: 0;
-  border: 1px solid var(--color-border, #d9e0e8);
-  border-radius: var(--radius-md, 8px);
-  background: var(--color-surface-soft, #f7f8fa);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-soft);
   overflow: hidden;
   cursor: pointer;
 
   &:hover {
-    border-color: var(--color-border-strong, #c4ceda);
+    border-color: var(--color-border-strong);
   }
 
   &:hover .auth__captcha-refresh {
-    color: var(--color-text, #151922);
+    color: var(--color-text);
   }
 
   &:focus-visible {
     outline: none;
-    border-color: var(--color-accent, #0a96ff);
-    box-shadow: var(--focus-ring, 0 0 0 3px #d8efff);
+    border-color: var(--color-accent);
+    box-shadow: var(--focus-ring);
   }
 }
 
@@ -973,7 +973,7 @@ defineExpose({
   min-width: 0;
   display: grid;
   place-items: center;
-  background: var(--color-bg, #eef1f5);
+  background: var(--color-bg);
 
   img {
     display: block;
@@ -988,8 +988,8 @@ defineExpose({
   width: 32px;
   display: grid;
   place-items: center;
-  border-left: 1px solid var(--color-border, #d9e0e8);
-  color: var(--color-text-muted, #667085);
+  border-left: 1px solid var(--color-border);
+  color: var(--color-text-muted);
 }
 
 .auth__send {
@@ -997,10 +997,10 @@ defineExpose({
   min-width: 108px;
   height: 40px;
   padding: 0 14px;
-  border: 1px solid var(--color-border, #d9e0e8);
-  border-radius: var(--radius-md, 8px);
-  background: var(--color-surface, #ffffff);
-  color: var(--color-text-secondary, #344054);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
   font: inherit;
   font-size: 13.5px;
   font-weight: 600;
@@ -1009,17 +1009,17 @@ defineExpose({
   cursor: pointer;
 
   &:hover:not(:disabled) {
-    background: var(--color-surface-hover, #f1f4f8);
+    background: var(--color-surface-hover);
   }
 
   &:focus-visible {
     outline: none;
-    box-shadow: var(--focus-ring, 0 0 0 3px #d8efff);
+    box-shadow: var(--focus-ring);
   }
 
   &:disabled {
-    background: var(--control-bg-disabled, #f3f5f8);
-    color: var(--color-text-muted, #667085);
+    background: var(--control-bg-disabled);
+    color: var(--color-text-muted);
     cursor: not-allowed;
   }
 }
@@ -1031,7 +1031,7 @@ defineExpose({
   margin: 0;
   padding: 0;
   list-style: none;
-  color: var(--color-text-muted, #667085);
+  color: var(--color-text-muted);
   font-size: 12.5px;
 
   li {
@@ -1041,7 +1041,7 @@ defineExpose({
   }
 
   li.is-ok {
-    color: var(--color-success-strong, #15803d);
+    color: var(--color-success-strong);
   }
 }
 
@@ -1052,23 +1052,23 @@ defineExpose({
   align-items: center;
   justify-content: center;
   gap: 8px;
-  border: 1px solid var(--color-accent, #0a96ff);
-  border-radius: var(--radius-md, 8px);
-  background: var(--color-accent, #0a96ff);
-  color: var(--color-text-inverse, #ffffff);
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-md);
+  background: var(--color-accent);
+  color: var(--color-text-inverse);
   font: inherit;
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
-  transition: background var(--duration-fast, 0.15s) ease;
+  transition: background var(--duration-fast) ease;
 
   &:hover:not(:disabled) {
-    background: var(--color-accent-hover, #0888e6);
+    background: var(--color-accent-hover);
   }
 
   &:focus-visible {
     outline: none;
-    box-shadow: var(--focus-ring, 0 0 0 3px #d8efff);
+    box-shadow: var(--focus-ring);
   }
 
   &:disabled {
@@ -1077,12 +1077,12 @@ defineExpose({
   }
 
   &.is-secondary {
-    border-color: var(--color-border, #d9e0e8);
-    background: var(--color-surface, #ffffff);
-    color: var(--color-text-secondary, #344054);
+    border-color: var(--color-border);
+    background: var(--color-surface);
+    color: var(--color-text-secondary);
 
     &:hover:not(:disabled) {
-      background: var(--color-surface-hover, #f1f4f8);
+      background: var(--color-surface-hover);
     }
   }
 
@@ -1102,7 +1102,7 @@ defineExpose({
   animation: auth-spin 0.7s linear infinite;
 
   &.is-muted {
-    color: var(--color-text-subtle, #98a2b3);
+    color: var(--color-text-subtle);
   }
 }
 
@@ -1113,7 +1113,7 @@ defineExpose({
   align-items: center;
   gap: 6px;
   margin: 4px 0 0;
-  color: var(--color-text-muted, #667085);
+  color: var(--color-text-muted);
   font-size: 13px;
 }
 
@@ -1121,7 +1121,7 @@ defineExpose({
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--color-accent-active, #0677c7);
+  color: var(--color-accent-active);
   font: inherit;
   font-size: 12.5px;
   cursor: pointer;
@@ -1132,14 +1132,14 @@ defineExpose({
   }
 
   &:hover {
-    color: var(--color-accent-strong, #0b4f85);
+    color: var(--color-accent-strong);
     text-decoration: underline;
   }
 
   &:focus-visible {
     outline: none;
     border-radius: 4px;
-    box-shadow: var(--focus-ring, 0 0 0 3px #d8efff);
+    box-shadow: var(--focus-ring);
   }
 }
 
@@ -1152,19 +1152,19 @@ defineExpose({
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--color-accent-active, #0677c7);
+  color: var(--color-accent-active);
   font: inherit;
   font-size: 13px;
   cursor: pointer;
 
   &:hover {
-    color: var(--color-accent-strong, #0b4f85);
+    color: var(--color-accent-strong);
   }
 
   &:focus-visible {
     outline: none;
     border-radius: 4px;
-    box-shadow: var(--focus-ring, 0 0 0 3px #d8efff);
+    box-shadow: var(--focus-ring);
   }
 }
 
@@ -1184,8 +1184,8 @@ defineExpose({
   display: grid;
   place-items: center;
   border-radius: 50%;
-  background: var(--color-success-soft, #dcfce7);
-  color: var(--color-success-strong, #15803d);
+  background: var(--color-success-soft);
+  color: var(--color-success-strong);
 }
 
 .auth__done-title {
@@ -1197,7 +1197,7 @@ defineExpose({
 .auth__done-lead,
 .auth__done-note {
   margin: 0;
-  color: var(--color-text-muted, #667085);
+  color: var(--color-text-muted);
   font-size: 13px;
 }
 
@@ -1207,13 +1207,13 @@ defineExpose({
   gap: 6px;
   margin: 6px 0 2px;
   padding: 6px 6px 6px 14px;
-  border: 1px solid var(--color-border, #d9e0e8);
-  border-radius: var(--radius-md, 8px);
-  background: var(--color-surface-soft, #f7f8fa);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-soft);
 }
 
 .auth__account-name {
-  font-family: var(--font-family-mono, 'JetBrains Mono', Consolas, monospace);
+  font-family: var(--font-family-mono);
   font-size: 16px;
   font-weight: 600;
   user-select: all;

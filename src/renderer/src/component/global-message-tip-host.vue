@@ -145,7 +145,7 @@ function handleClose(id) {
   left: 0;
   right: var(--assistant-dock-inset, 0px);
   /* 消息提示位于最高层级，始终在通用弹窗与确认弹窗之上 */
-  z-index: var(--z-index-toast, 5000);
+  z-index: var(--z-index-toast);
   display: flex;
   justify-content: center;
   pointer-events: none;
@@ -169,8 +169,8 @@ function handleClose(id) {
   /* 卡片之间不再互相覆盖层级，依赖容器统一 z-index，仅做视觉错位 */
   opacity: var(--stack-opacity, 1);
   border-radius: 14px;
-  border: 1px solid rgba(255, 255, 255, 0.72);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(248, 250, 252, 0.98) 100%);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
   box-shadow:
     0 20px 50px rgba(15, 23, 42, 0.16),
     0 2px 8px rgba(15, 23, 42, 0.08),
@@ -185,15 +185,15 @@ function handleClose(id) {
 }
 
 .global-message-tip__panel.is-success {
-  border-color: rgba(52, 199, 89, 0.16);
+  border-color: var(--color-success-border);
 }
 
 .global-message-tip__panel.is-error {
-  border-color: rgba(255, 59, 48, 0.16);
+  border-color: var(--color-danger-border);
 }
 
 .global-message-tip__panel.is-warning {
-  border-color: rgba(255, 149, 0, 0.16);
+  border-color: var(--color-warning-border);
 }
 
 .global-message-tip__panel.is-top {
@@ -217,27 +217,27 @@ function handleClose(id) {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  background: rgba(0, 122, 255, 0.08);
-  border: 1px solid rgba(0, 122, 255, 0.08);
-  color: #007aff;
+  background: var(--color-info-soft);
+  border: 1px solid color-mix(in srgb, var(--color-info) 16%, transparent);
+  color: var(--color-info);
 }
 
 .global-message-tip__icon.is-success {
-  background: rgba(52, 199, 89, 0.08);
-  border-color: rgba(52, 199, 89, 0.1);
-  color: #34c759;
+  background: var(--color-success-soft);
+  border-color: var(--color-success-border);
+  color: var(--color-success);
 }
 
 .global-message-tip__icon.is-error {
-  background: rgba(255, 59, 48, 0.08);
-  border-color: rgba(255, 59, 48, 0.1);
-  color: #ff3b30;
+  background: var(--color-danger-soft);
+  border-color: var(--color-danger-border);
+  color: var(--color-danger);
 }
 
 .global-message-tip__icon.is-warning {
-  background: rgba(255, 149, 0, 0.08);
-  border-color: rgba(255, 149, 0, 0.1);
-  color: #ff9500;
+  background: var(--color-warning-soft);
+  border-color: var(--color-warning-border);
+  color: var(--color-warning);
 }
 
 .global-message-tip__content {
@@ -287,7 +287,7 @@ function handleClose(id) {
 }
 
 .global-message-tip__close:hover {
-  background: rgba(0, 0, 0, 0.05);
+  background: var(--color-surface-hover);
   color: var(--color-text-primary);
 }
 

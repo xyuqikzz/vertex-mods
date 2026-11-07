@@ -26,6 +26,8 @@ const props = defineProps({
   tasks: { type: Array, default: () => [] },
   taskLoading: { type: Boolean, default: false },
   actionBusyTaskId: { type: String, default: '' },
+  // 正在生成安装计划的候选标识（id / modId / name）
+  planningCandidateKey: { type: String, default: '' },
   // 当前这一轮正在执行的步骤（实时推送）
   liveSteps: { type: Array, default: () => [] }
 })
@@ -54,6 +56,13 @@ const listRef = ref(null)
 const following = ref(true)
 const hasNewContent = ref(false)
 const showAllCandidates = ref(false)
+
+// 与 store 中 resolveCandidateKey 保持一致：id → modId → name
+function isPlanningCandidate(candidate = {}) {
+  if (!props.planningCandidateKey) return false
+  const key = String(candidate?.id || candidate?.modId || candidate?.name || '').trim()
+  return key === props.planningCandidateKey
+}
 const markedRenderer = new marked.Renderer()
 
 markedRenderer.html = ({ text = '' } = {}) => escapeAiAgentMarkdownHtml(text)
@@ -411,6 +420,8 @@ onMounted(() => {
           :key="candidate.id || candidate.modId || candidate.name"
           :candidate="candidate"
           :recommended="index === 0"
+          :planning="isPlanningCandidate(candidate)"
+          :disabled="processing"
           @detail="emit('candidate-detail', $event)"
           @plan="emit('candidate-plan', $event)"
         />
@@ -495,7 +506,7 @@ onMounted(() => {
   overflow: hidden;
   // 结果状态与提示块的语气色，统一从 vertex-ui token 派生。
   --ai-tone-danger: var(--color-danger);
-  --ai-tone-danger-strong: #b91c1c;
+  --ai-tone-danger-strong: var(--color-danger-strong);
   --ai-tone-danger-soft: var(--color-danger-soft);
   --ai-tone-warning: var(--color-warning);
   --ai-tone-warning-strong: var(--color-warning-strong);

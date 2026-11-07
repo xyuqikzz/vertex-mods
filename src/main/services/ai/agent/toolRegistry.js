@@ -181,7 +181,7 @@ const TOOL_HANDLERS = Object.freeze({
   'vertex.dlss.check_runtime': (args, ctx) => checkDlssRuntimeTool(args, ctx),
   'vertex.script.prepare': (args, ctx) => prepareAgentScriptTool(args, ctx),
   'vertex.script.run': (args, ctx) => runAgentScriptTool(args, ctx),
-  'vertex.game.list': (args) => getInstalledGamesTool(args),
+  'vertex.game.list': (args, ctx) => getInstalledGamesTool(args, {}, ctx),
   'vertex.game.context': (args, ctx) => getGameContextTool(args, {}, ctx),
   'vertex.game.detect_root': (args, ctx) => detectGameRootTool(args, ctx),
   'vertex.game.bind_root': (args, ctx) => bindGameRootTool(args, ctx),
@@ -347,14 +347,14 @@ export async function invokeAgentTool(name = '', args = {}, ctx = {}) {
     boundedOperation: operationTarget.bounded === true,
     operationScope: operationTarget.scope || '',
     expandsAutomaticScope: Boolean(operationTarget.scope && ctx.automaticOperationScopes?.size && !ctx.automaticOperationScopes.has(operationTarget.scope)),
-    operationAuthorized: hasOperationAuthorization(ctx.sessionId, operationTarget.scope),
+    operationAuthorized: ctx.authorizationDomain !== 'mcp' && hasOperationAuthorization(ctx.sessionId, operationTarget.scope),
     grantContext: resolveAgentPermissionGrantContext({
       descriptor,
       args: executionArgs,
       grantContext: ctx?.grantContext
     })
   }
-  permissionContext.permissionGrant = findActiveAgentPermissionGrant({
+  permissionContext.permissionGrant = ctx.authorizationDomain === 'mcp' ? null : findActiveAgentPermissionGrant({
     grantContext: permissionContext.grantContext
   })
   const permission = evaluateAgentToolPermission(descriptor, permissionContext)
@@ -417,7 +417,7 @@ export async function invokeAgentTool(name = '', args = {}, ctx = {}) {
     if (descriptor.permissionLevel === 'destructive' && permission.reason === 'auto_allowed' && operationTarget.scope) {
       ctx.automaticOperationScopes?.add(operationTarget.scope)
     }
-    if (ctx.userConfirmed === true || ctx.confirmed === true) {
+    if (ctx.authorizationDomain !== 'mcp' && (ctx.userConfirmed === true || ctx.confirmed === true)) {
       rememberOperationAuthorization(ctx.sessionId, operationTarget.scope)
     }
     const rawResult = operationTarget.existingJobId

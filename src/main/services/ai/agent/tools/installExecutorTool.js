@@ -396,7 +396,9 @@ export async function executeInstallPlanAction(args = {}, ctx = {}, dependencyOv
     const sourceInstallTask = await import('../../../../ipc/game/source-install-task/orchestrator.js')
     createTask = sourceInstallTask.createSourceInstallTask
   }
-  const result = await createTask(ctx.event || null, prepared.payload)
+  const result = await createTask(ctx.event || null, prepared.payload, {
+    onCreated: ctx.authorizationDomain === 'mcp' ? ctx.onInstallTaskCreated : undefined
+  })
 
   if (result?.success === false) {
     return sanitizeInstallExecutionOutput({

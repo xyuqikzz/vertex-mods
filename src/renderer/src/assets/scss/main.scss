@@ -1,53 +1,47 @@
 :root {
-  /* ==================== 颜色相关配置 ==================== */
+  /* ==================== 颜色相关配置 ====================
+   * 已废弃：以下旧变量只作为别名保留，统一指向 vertex-ui/styles.scss 的 --color-* token。
+   * 新代码直接使用 --color-*，不要再引用这些旧变量。
+   */
 
   /* 主题色 - 用于按钮、高亮元素等主要交互元素 */
-  --themecolor: #0a96ff;
+  --themecolor: var(--color-accent);
 
   /* 应用窗口圆角 - 统一窗口边框圆角 */
   --app-window-border-radius: 6px;
 
   /* 左侧菜单背景色 - 应用左侧导航菜单的背景颜色 */
-  --left-view-bc: #eef1f4;
+  --left-view-bc: var(--color-bg);
 
   /* 右侧顶部背景色 - 应用右侧区域顶部背景（如标题栏） */
-  --right-view-top-bc: #f1f3f5;
+  --right-view-top-bc: var(--color-surface-hover);
 
   /* 右侧容器背景色 - 应用右侧主要内容区域的背景 */
-  --right-view-bottom-bc: #f5f7fa;
+  --right-view-bottom-bc: var(--color-surface-soft);
 
   /* 单页背景色 - 独立页面的默认背景颜色 */
-  --app-view-bc: #edf1f3;
+  --app-view-bc: var(--color-bg);
 
   /* 默认文本颜色 - 普通正文文本颜色 */
-  --default-text-color: #333333;
+  --default-text-color: var(--color-text);
 
   /* 重点文本颜色 - 标题、强调文本等 */
-  --primary-text-color: #111111;
+  --primary-text-color: var(--color-text);
 
   /* 提示文本颜色 - 辅助说明性文字、占位文本 */
-  --info-text-color: #c8c8c8;
+  --info-text-color: var(--color-text-subtle);
 
   /* 选项文本颜色 - 列表项、可选项目的文本颜色 */
-  --option-color: #666666;
+  --option-color: var(--color-text-muted);
 
   /* 描述文本颜色 - 次级说明文字 */
-  --desc-color: #6c6c6c;
+  --desc-color: var(--color-text-muted);
 
   /* 选中菜单文本颜色 - 菜单选中状态的文字颜色 */
-  --selected-menu-color: #ffffff;
+  --selected-menu-color: var(--color-text-inverse);
 
-  /* 滚动条滑块颜色 - 滚动条拖动按钮的颜色 */
-  --scrollbar-thumb-color: #c1c1c1;
-
-  /* 滚动条滑块悬停颜色 - 鼠标悬停时滚动条颜色 */
-  --scrollbar-thumb-hover: #a8a8a8;
-
-  /* 滚动条轨道颜色 - 滚动条背景色 */
-  --scrollbar-track-color: #f0f0f0;
-
-  --btn-action-background: #e0e3e7;
-  --btn-action-disabled-background: #eef0f4;
+  --btn-action-background: var(--color-surface-strong);
+  --btn-action-disabled-background: var(--control-bg-disabled);
 
   /* ==================== 圆角相关配置 ==================== */
 

@@ -64,6 +64,7 @@ import { runInstallHealthCheck } from './installHealthCheck.js'
 import { runInstallPrecheck } from './precheckRunner.js'
 import { reportRuleIssueForFailure } from './ruleIssueReporter.js'
 import {
+  buildSelectionPendingFailure,
   isItemTransitionIgnorable,
   isJobStopped,
   summarizeJobState
@@ -126,6 +127,12 @@ const abortControllerMap = new Map()
 const installLockMap = new Map()
 const DOWNLOAD_FILE_READY_TIMEOUT_MS = 5000
 const DOWNLOAD_FILE_READY_INTERVAL_MS = 50
+// 安装执行器回调的阶段。这几步没有细粒度进度，界面在安装阶段显示不确定进度，这里的数值只用于多任务项时的总进度。
+const INSTALL_PHASE_STATE = Object.freeze({
+  inspect: { state: ITEM_STATE.INSPECTING_ARCHIVE, progress: 68, log: '解析安装包' },
+  plan: { state: ITEM_STATE.PREVIEWING, progress: 70, log: '生成安装预案' },
+  deploy: { state: ITEM_STATE.DEPLOYING, progress: 85, log: '部署文件' }
+})
 const transientNexusDownloadUrlMap = new Map()
 const resumeNexusJob = createNexusTaskResumer({
   getRunning: (jobId) => runningJobMap.get(jobId),
@@ -708,7 +715,15 @@ function refreshJobSummary(jobId = '') {
   updateJob(jobId, {
     state: summary.state,
     progress: summary.progress,
-    current_step: summary.currentStep
+    current_step: summary.currentStep,
+    // 等待选组件：写上阶段标记，列表不读任务项也能显示「选择组件」。
+    ...(summary.failureStage
+      ? {
+          failure_stage: summary.failureStage,
+          failure_json: stringifyJson(summary.failure || {}, '{}'),
+          error_message: toSafeText(summary.failure?.message)
+        }
+      : {})
   })
   if (summary.state === JOB_STATE.COMPLETED) {
     return getJobDetail(jobId)
@@ -758,27 +773,22 @@ function attachRuleIssueToFailure(failure = {}, ruleIssue = {}) {
   }
 }
 
-function updatePrecheckResult(jobId = '', precheck = {}) {
-  updateJob(jobId, {
+function buildPrecheckResultPatch(precheck = {}) {
+  return {
     precheck_status: precheck.status,
     precheck_json: stringifyJson(precheck, '{}'),
     warning_count: Array.isArray(precheck.warnings) ? precheck.warnings.length : 0,
     blocker_count: Array.isArray(precheck.blockers) ? precheck.blockers.length : 0
-  })
+  }
 }
 
-function runPrecheckForJob(jobId = '') {
+// 预检是同步的、毫秒级，不再单独写一次「预检中」并推送；结果和下一状态一起写入、推送一次。
+// nextState：创建任务时保持 queued（startPreparedSourceInstallTask 依赖它），执行时直接进入 resolving。
+function runPrecheckForJob(jobId = '', options = {}) {
   const job = getJob(jobId)
   if (!job) {
     throw new Error('安装任务不存在')
   }
-
-  updateJob(jobId, {
-    state: JOB_STATE.PRECHECKING,
-    current_step: '执行安装前预检',
-    error_message: ''
-  })
-  emitJob(jobId)
 
   const detail = getJobDetail(jobId)
   const precheck = runInstallPrecheck({
@@ -786,7 +796,7 @@ function runPrecheckForJob(jobId = '') {
     items: Array.isArray(detail?.items) ? detail.items : [],
     artifacts: Array.isArray(detail?.artifacts) ? detail.artifacts : []
   })
-  updatePrecheckResult(jobId, precheck)
+  const precheckPatch = buildPrecheckResultPatch(precheck)
   emitLog(
     jobId,
     '',
@@ -805,8 +815,11 @@ function runPrecheckForJob(jobId = '') {
 
   if (precheck.status !== PRECHECK_STATUS.BLOCKED) {
     updateJob(jobId, {
-      state: JOB_STATE.QUEUED,
-      current_step: precheck.status === PRECHECK_STATUS.WARNING ? '预检通过但存在警告' : '预检通过',
+      ...precheckPatch,
+      state: options.nextState || JOB_STATE.QUEUED,
+      current_step:
+        options.nextStep ||
+        (precheck.status === PRECHECK_STATUS.WARNING ? '预检通过但存在警告' : '预检通过'),
       error_message: '',
       failure_stage: '',
       failure_json: '{}'
@@ -814,6 +827,7 @@ function runPrecheckForJob(jobId = '') {
     emitJob(jobId)
     return precheck
   }
+  updateJob(jobId, precheckPatch)
 
   const failure = buildPrecheckBlockedFailure(precheck, {
     source: job.source,
@@ -1153,7 +1167,7 @@ async function processItem(event, item = {}, job = {}) {
   await runWithInstallLock(item, async (lockedItem) => {
     const latestBeforeInstall = assertItemCanProceed(lockedItem.job_id, lockedItem.item_id, lockedItem)
     const installed = findInstalledModByItem(latestBeforeInstall.item)
-    if (installed) {
+    if (installed && !isDownloadOnlyItem(latestBeforeInstall.item)) {
       markItemSkippedInstalled(
         latestBeforeInstall.item,
         `已安装，复用记录：${latestBeforeInstall.item.title}`
@@ -1194,70 +1208,56 @@ async function processItem(event, item = {}, job = {}) {
     }
 
     const metadata = parseItemMetadata(latestAfterDownload.item)
+    const assertMcpTarget = metadata.mcpApproval
+      ? await (await import('../../../services/mcp/installGuard.js')).verifyMcpInstallApproval(
+          metadata.mcpApproval, filePath, getJobAbortSignal(latestAfterDownload.item.job_id))
+      : null
     const installPayload = {
       ...(metadata.installPayload || {}),
       sourceInstallJobId: latestAfterDownload.item.job_id,
       sourceInstallItemId: latestAfterDownload.item.item_id
     }
-    updateItemState(latestAfterDownload.item, {
-      state: ITEM_STATE.INSPECTING_ARCHIVE,
-      progress: 68,
-      error_message: ''
-    })
-    refreshJobSummary(latestAfterDownload.item.job_id)
-    emitLog(
-      latestAfterDownload.item.job_id,
-      latestAfterDownload.item.item_id,
-      'info',
-      `解析压缩包：${latestAfterDownload.item.title}`
-    )
-
-    updateItemState(latestAfterDownload.item, {
-      state: ITEM_STATE.PREVIEWING,
-      progress: 70,
-      error_message: ''
-    })
-    refreshJobSummary(latestAfterDownload.item.job_id)
-    emitLog(
-      latestAfterDownload.item.job_id,
-      latestAfterDownload.item.item_id,
-      'info',
-      `生成安装预案：${latestAfterDownload.item.title}`
-    )
-
-    assertItemCanProceed(
-      latestAfterDownload.item.job_id,
-      latestAfterDownload.item.item_id,
-      latestAfterDownload.item
-    )
-    updateItemState(latestAfterDownload.item, {
-      state: ITEM_STATE.DEPLOYING,
-      progress: 85,
-      error_message: ''
-    })
-    refreshJobSummary(latestAfterDownload.item.job_id)
-    emitLog(
-      latestAfterDownload.item.job_id,
-      latestAfterDownload.item.item_id,
-      'info',
-      `执行安装：${latestAfterDownload.item.title}`
-    )
+    // 解析、预案、部署由执行器在真正开始时回调切换；拿不到部署写锁时临时显示等待，拿到后回到原阶段。
+    const { job_id: itemJobId, item_id: itemId, title: itemTitle } = latestAfterDownload.item
+    let phaseState = ''
+    let waitingForDeployment = false
+    const enterInstallPhase = (phase = '') => {
+      const next = INSTALL_PHASE_STATE[phase]
+      if (!next) return
+      assertItemCanProceed(itemJobId, itemId, latestAfterDownload.item)
+      phaseState = next.state
+      updateItemState(latestAfterDownload.item, {
+        state: next.state,
+        progress: next.progress,
+        error_message: ''
+      })
+      refreshJobSummary(itemJobId)
+      emitLog(itemJobId, itemId, 'info', `${next.log}：${itemTitle}`)
+    }
 
     const installResult = await executeInstallItem(event, {
       filePath,
+      mcpApproval: metadata.mcpApproval,
       installPayload,
       source: metadata.source || job.source || 'nexus',
       type: Number(metadata.type || 1),
-      signal: getJobAbortSignal(latestAfterDownload.item.job_id),
+      signal: getJobAbortSignal(itemJobId),
+      onPhase: enterInstallPhase,
       onDeploymentWait: () => {
-        assertItemCanProceed(latestAfterDownload.item.job_id, latestAfterDownload.item.item_id)
+        assertItemCanProceed(itemJobId, itemId)
+        waitingForDeployment = true
         updateItemState(latestAfterDownload.item, { state: ITEM_STATE.WAITING_INSTALL })
-        refreshJobSummary(latestAfterDownload.item.job_id)
+        refreshJobSummary(itemJobId)
       },
       onDeploymentAcquire: () => {
-        assertItemCanProceed(latestAfterDownload.item.job_id, latestAfterDownload.item.item_id)
-        updateItemState(latestAfterDownload.item, { state: ITEM_STATE.INSTALLING })
-        refreshJobSummary(latestAfterDownload.item.job_id)
+        assertMcpTarget?.()
+        assertItemCanProceed(itemJobId, itemId)
+        if (!waitingForDeployment) return
+        waitingForDeployment = false
+        updateItemState(latestAfterDownload.item, {
+          state: phaseState || ITEM_STATE.DEPLOYING
+        })
+        refreshJobSummary(itemJobId)
       }
     })
     persistInstallPlanSnapshot(latestAfterDownload.item, installResult)
@@ -1309,17 +1309,13 @@ async function runJob(event, jobId = '') {
     assertSourceModpackTaskCanProceed(job)
     await assertInstallSourceAvailable({ ...parseJsonObject(job.payload_json, {}), source: job.source })
     if (isJobStopped(getJob(safeJobId))) return getJobDetail(safeJobId)
-    const precheck = runPrecheckForJob(safeJobId)
+    const precheck = runPrecheckForJob(safeJobId, {
+      nextState: JOB_STATE.RESOLVING,
+      nextStep: '准备安装任务'
+    })
     if (precheck.status === PRECHECK_STATUS.BLOCKED) {
       return getJobDetail(safeJobId)
     }
-
-    updateJob(safeJobId, {
-      state: JOB_STATE.RESOLVING,
-      current_step: '准备安装任务',
-      error_message: ''
-    })
-    emitJob(safeJobId)
 
     const remainingItems = sortItems(getJobItems(safeJobId)).filter(
       (item) => !TERMINAL_ITEM_STATES.has(item.state)
@@ -1395,7 +1391,9 @@ async function runJob(event, jobId = '') {
             mergeItemMetadata(latestItem, { selectionRequest: toPlainJson(error.selectionRequest, {}) })
             updateItemState(latestItem, {
               state: ITEM_STATE.PRECHECK_BLOCKED,
-              error_message: '请选择安装组件后继续'
+              error_message: '请选择安装组件后继续',
+              failure_stage: FAILURE_STAGE.SELECTION_REQUIRED,
+              failure_json: stringifyJson(buildSelectionPendingFailure(), '{}')
             })
             refreshJobSummary(latestItem.job_id)
             emitLog(latestItem.job_id, latestItem.item_id, 'info', '安装包需要选择组件')
@@ -1533,9 +1531,10 @@ async function runJob(event, jobId = '') {
       })
       assertJobCanProceed(safeJobId)
       const enrichedFailure = attachRuleIssueToFailure(failure, ruleIssue)
+      // 校验失败按失败处理：可以让 AI 诊断；重试会复用已装好的任务项，只重新校验，不会重装。
       updateJob(safeJobId, {
-        state: JOB_STATE.RECOVERABLE,
-        current_step: '健康检查异常',
+        state: JOB_STATE.FAILED,
+        current_step: '安装后校验未通过',
         error_message: enrichedFailure.message,
         failure_stage: enrichedFailure.stage,
         failure_json: stringifyJson(enrichedFailure, '{}')
@@ -1570,38 +1569,25 @@ async function runJob(event, jobId = '') {
       health_json: stringifyJson(finalHealth, '{}')
     })
 
+    // 「有警告」只留给用户需要知道的情况：校验无法确认的项、跳过的可选依赖。
+    // 源文件保护未生效、部署方式降级不影响使用，用户也处理不了，只写日志。
+    const healthWarningCount = health.checks.filter(
+      (check) => check.status === HEALTH_STATUS.WARNING
+    ).length
+    const warningCount = healthWarningCount + skippedOptionalCount
     updateJob(safeJobId, {
-      state:
-        health.status === HEALTH_STATUS.WARNING ||
-        sourceProtectionFailures.length > 0 ||
-        skippedOptionalCount > 0
-          ? JOB_STATE.COMPLETED_WITH_WARNING
-          : JOB_STATE.COMPLETED,
+      state: warningCount > 0 ? JOB_STATE.COMPLETED_WITH_WARNING : JOB_STATE.COMPLETED,
       progress: 100,
-      current_step:
-        health.status === HEALTH_STATUS.WARNING ||
-        sourceProtectionFailures.length > 0 ||
-        skippedOptionalCount > 0
-          ? '安装完成但存在警告'
-          : '安装完成',
+      current_step: warningCount > 0 ? '安装完成但存在警告' : '安装完成',
       error_message: '',
-      warning_count: Math.max(
-        Number(job.warning_count || 0),
-        skippedOptionalCount
-      )
+      warning_count: warningCount
     })
     emitLog(
       safeJobId,
       '',
-      health.status === HEALTH_STATUS.WARNING ||
-        sourceProtectionFailures.length > 0 ||
-        skippedOptionalCount > 0
-        ? 'warn'
-        : 'info',
+      warningCount > 0 ? 'warn' : 'info',
       skippedOptionalCount > 0
         ? `${health.summary}；已跳过 ${skippedOptionalCount} 个可选依赖`
-        : sourceProtectionFailures.length > 0
-        ? `${health.summary}；${sourceProtectionFailures.length} 个模组源文件保护失败`
         : health.summary,
       {
         stage: 'health_checking',
@@ -1609,6 +1595,19 @@ async function runJob(event, jobId = '') {
         context: finalHealth
       }
     )
+    if (sourceProtectionFailures.length > 0) {
+      emitLog(
+        safeJobId,
+        '',
+        'warn',
+        `${sourceProtectionFailures.length} 个模组源文件保护未生效，不影响使用`,
+        {
+          stage: 'health_checking',
+          recoverable: false,
+          context: { sourceProtection: finalHealth.sourceProtection }
+        }
+      )
+    }
     return emitJob(safeJobId)
   })()
 

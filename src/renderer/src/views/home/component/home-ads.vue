@@ -46,6 +46,11 @@ const props = defineProps({
   focusToken: {
     type: Number,
     default: 0
+  },
+  // 大图游戏正在准备的操作（manage / preview / open-dir），首次打开时需要先补全来源信息
+  featuredPendingAction: {
+    type: String,
+    default: ''
   }
 })
 
@@ -425,8 +430,21 @@ onUnmounted(() => {
             </button>
             <template v-if="gameHasModSource">
               <div class="hero-btn-group" role="group" :aria-label="t('hero.modActions')">
-                <button type="button" class="hero-btn" @click="emit('manage-mod', featuredGame)">
-                  <svg viewBox="0 0 24 24" aria-hidden="true" class="is-stroke">
+                <button
+                  type="button"
+                  class="hero-btn"
+                  :aria-busy="featuredPendingAction === 'manage'"
+                  @click="emit('manage-mod', featuredGame)"
+                >
+                  <svg
+                    v-if="featuredPendingAction === 'manage'"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                    class="is-stroke is-spinning"
+                  >
+                    <path d="M12 3a9 9 0 1 1-9 9" />
+                  </svg>
+                  <svg v-else viewBox="0 0 24 24" aria-hidden="true" class="is-stroke">
                     <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
                     <circle cx="15" cy="7" r="2" />
                     <circle cx="9" cy="17" r="2" />
@@ -437,9 +455,18 @@ onUnmounted(() => {
                   v-if="canPreviewGame"
                   type="button"
                   class="hero-btn"
+                  :aria-busy="featuredPendingAction === 'preview'"
                   @click="emit('preview-mod', featuredGame)"
                 >
-                  <svg viewBox="0 0 24 24" aria-hidden="true" class="is-stroke">
+                  <svg
+                    v-if="featuredPendingAction === 'preview'"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                    class="is-stroke is-spinning"
+                  >
+                    <path d="M12 3a9 9 0 1 1-9 9" />
+                  </svg>
+                  <svg v-else viewBox="0 0 24 24" aria-hidden="true" class="is-stroke">
                     <circle cx="12" cy="12" r="9" />
                     <path d="m15.5 8.5-2 5-5 2 2-5z" />
                   </svg>
@@ -451,9 +478,18 @@ onUnmounted(() => {
                 class="hero-btn is-icon"
                 :aria-label="t('quickLaunch.openDirectory')"
                 :title="t('quickLaunch.openDirectory')"
+                :aria-busy="featuredPendingAction === 'open-dir'"
                 @click="emit('open-game-dir', featuredGame)"
               >
-                <svg viewBox="0 0 24 24" aria-hidden="true" class="is-stroke">
+                <svg
+                  v-if="featuredPendingAction === 'open-dir'"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                  class="is-stroke is-spinning"
+                >
+                  <path d="M12 3a9 9 0 1 1-9 9" />
+                </svg>
+                <svg v-else viewBox="0 0 24 24" aria-hidden="true" class="is-stroke">
                   <path
                     d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2z"
                   />
@@ -464,9 +500,18 @@ onUnmounted(() => {
               v-else
               type="button"
               class="hero-btn"
+              :aria-busy="featuredPendingAction === 'open-dir'"
               @click="emit('open-game-dir', featuredGame)"
             >
-              <svg viewBox="0 0 24 24" aria-hidden="true" class="is-stroke">
+              <svg
+                v-if="featuredPendingAction === 'open-dir'"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+                class="is-stroke is-spinning"
+              >
+                <path d="M12 3a9 9 0 1 1-9 9" />
+              </svg>
+              <svg v-else viewBox="0 0 24 24" aria-hidden="true" class="is-stroke">
                 <path
                   d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2z"
                 />
@@ -554,7 +599,7 @@ onUnmounted(() => {
 
 <style scoped lang="scss">
 $hero-ink: #010510;
-$accent: #0a96ff;
+$accent: var(--color-accent);
 
 .hero {
   position: relative;
@@ -603,7 +648,7 @@ $accent: #0a96ff;
   }
 
   &:focus-visible {
-    outline: 2px solid #ffffff;
+    outline: 2px solid var(--color-surface);
     outline-offset: -4px;
     border-radius: 14px;
   }
@@ -665,8 +710,8 @@ $accent: #0a96ff;
   inset: 0;
   background: radial-gradient(
     circle at 78% 50%,
-    rgba(10, 150, 255, 0.28) 0%,
-    rgba(10, 150, 255, 0) 55%
+    color-mix(in srgb, var(--color-accent) 28%, transparent) 0%,
+    transparent 55%
   );
 }
 
@@ -714,10 +759,10 @@ $accent: #0a96ff;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  border: 1px solid rgba(92, 194, 255, 0.4);
+  border: 1px solid color-mix(in srgb, var(--color-accent) 40%, transparent);
   border-radius: 999px;
-  background: rgba(10, 150, 255, 0.18);
-  color: #8fd3ff;
+  background: color-mix(in srgb, var(--color-accent) 18%, transparent);
+  color: var(--color-accent-on-dark);
   font-size: 12px;
   font-weight: 700;
 
@@ -726,7 +771,7 @@ $accent: #0a96ff;
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: #5cc2ff;
+    background: var(--color-accent);
   }
 }
 
@@ -737,7 +782,7 @@ $accent: #0a96ff;
 .hero-title {
   margin: 0;
   overflow: hidden;
-  color: #ffffff;
+  color: var(--color-text-inverse);
   font-size: 34px;
   font-weight: 800;
   line-height: 1.15;
@@ -779,7 +824,7 @@ $accent: #0a96ff;
   border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.1);
-  color: #ffffff;
+  color: var(--color-text-inverse);
   font-size: 12px;
   font-weight: 700;
 
@@ -823,7 +868,7 @@ $accent: #0a96ff;
   border: 1px solid rgba(255, 255, 255, 0.24);
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.12);
-  color: #ffffff;
+  color: var(--color-text-inverse);
   font: inherit;
   font-size: 13px;
   font-weight: 600;
@@ -861,7 +906,7 @@ $accent: #0a96ff;
   }
 
   &:focus-visible {
-    outline: 2px solid #ffffff;
+    outline: 2px solid var(--color-surface);
     outline-offset: 2px;
   }
 
@@ -872,17 +917,17 @@ $accent: #0a96ff;
 
   &.is-primary {
     padding: 0 22px;
-    border-color: rgba(10, 150, 255, 0.4);
+    border-color: color-mix(in srgb, var(--color-accent) 40%, transparent);
     background: $accent;
     font-size: 14px;
     font-weight: 700;
     box-shadow:
-      0 8px 20px rgba(10, 150, 255, 0.35),
+      0 8px 20px color-mix(in srgb, var(--color-accent) 35%, transparent),
       inset 0 1px 0 rgba(255, 255, 255, 0.28);
 
     &:hover:not(:disabled) {
-      background: #1a9dff;
-      box-shadow: 0 4px 12px rgba(10, 150, 255, 0.45);
+      background: var(--color-accent-hover);
+      box-shadow: 0 4px 12px color-mix(in srgb, var(--color-accent) 45%, transparent);
     }
   }
 
@@ -956,14 +1001,14 @@ $accent: #0a96ff;
 }
 
 .hero-step__index {
-  color: #5cc2ff;
+  color: var(--color-accent-on-dark);
   font-size: 22px;
   font-weight: 800;
   line-height: 1;
 }
 
 .hero-step__title {
-  color: #ffffff;
+  color: var(--color-text-inverse);
   font-size: 14px;
   font-weight: 700;
 }
@@ -1001,7 +1046,7 @@ $accent: #0a96ff;
   cursor: pointer;
 
   &:focus-visible {
-    outline: 2px solid #ffffff;
+    outline: 2px solid var(--color-surface);
     outline-offset: -2px;
     border-radius: 6px;
   }
@@ -1020,7 +1065,7 @@ $accent: #0a96ff;
 
 .hero-dot.is-active .hero-dot__bar {
   width: 18px;
-  background: #ffffff;
+  background: var(--color-surface);
 }
 
 .hero-dot:hover:not(.is-active) .hero-dot__bar {

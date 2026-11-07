@@ -271,6 +271,11 @@ export function gameIndex() {
     getGameListData(event, 'getHomeGameListDataSuccess')
   })
 
+  // 任务中心只读游戏库快照，用来显示任务对应游戏的封面；独立回复通道，不触发游戏库页和首页刷新。
+  ipcMain.on('getTaskCenterGameListData', async (event) => {
+    getGameListData(event, 'getTaskCenterGameListDataSuccess')
+  })
+
   // 游戏库检视器读取最近安装的模组（只读）。
   ipcMain.handle('getRecentInstalledMods', async (_event, payload = {}) => {
     return getRecentInstalledMods(payload)

@@ -13,6 +13,7 @@ import { sanitizeInstallPreflightOutput } from './installPreflightOutputSanitize
 import { createStandardPreflightAuthorization } from '../../../../../shared/ai/permissions/ai-agent-install-authorization.js'
 import { assertToolExecutionActive } from './toolAbortUtils.js'
 import { resolveArchiveEvidence } from './archiveEvidence.js'
+import { previewFingerprint } from '../../../mcp/installGuard.js'
 
 function toSafeText(value = '', fallback = '') {
   return String(value ?? fallback).trim()
@@ -150,6 +151,21 @@ export async function inspectInstallPlanTool(args = {}, ctx = {}) {
     })
     if (result?.success === false) throw Object.assign(new Error(result.message || '安装决策未完成'), { code: result.errorCode || 'install_plan_failed' })
     const plan = toPlainJson(result?.plan, null)
+    if (ctx.authorizationDomain === 'mcp' && ctx.mcpDownloadOnly && plan?.sourceInstallTaskPayload) {
+      for (const entry of plan.sourceInstallTaskPayload.items || []) {
+        entry.meta = { ...(entry.meta || {}), purpose: 'download_only' }
+        entry.item = { ...(entry.item || {}), downloadPurpose: 'download_only' }
+      }
+    }
+    if (ctx.authorizationDomain === 'mcp' && ctx.mcpArchive && plan?.sourceInstallTaskPayload) {
+      const entries = plan.sourceInstallTaskPayload.items || []
+      if (entries.length === 1) {
+        // 将用户选取并校验的包带入同一任务管线，禁止预检一个包却部署另一次下载。
+        const entry = entries[0]
+        entry.item = { ...(entry.item || {}), filePath: ctx.mcpArchive.path, sha256: ctx.mcpArchive.hash }
+        entry.meta = { ...(entry.meta || {}), mcpApproval: ctx.mcpApproval }
+      }
+    }
     if (plan?.sourceInstallTaskPayload && candidate.installChoices) {
       const entries = plan.sourceInstallTaskPayload.items || []
       const mainEntries = entries.filter((entry) => Number(entry.meta?.installPayload?.typeId || 0) !== 1 && !entry.meta?.installPayload?.dependencyRole)
@@ -171,6 +187,10 @@ export async function inspectInstallPlanTool(args = {}, ctx = {}) {
         plan,
         event: ctx?.event || null
       })
+    }
+    if (ctx.authorizationDomain === 'mcp' && standardPreflight?.status === 'completed') {
+      const approval = plan?.sourceInstallTaskPayload?.items?.[0]?.meta?.mcpApproval
+      if (approval) approval.previewFingerprint = previewFingerprint(standardPreflight.standardInstallPlan)
     }
     const linkedSourceInstallTaskPayload =
       plan?.sourceInstallTaskPayload && typeof plan.sourceInstallTaskPayload === 'object'

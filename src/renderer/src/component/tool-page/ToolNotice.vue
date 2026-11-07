@@ -2,18 +2,22 @@
 import { computed } from 'vue'
 import ToolIcon from './ToolIcon.vue'
 
-// 工具页提示条：说明 / 进行中 / 警告 / 错误四种；颜色与「我的游戏」需处理提示条一致。
+// 工具页提示条：说明 / 进行中 / 成功 / 警告 / 错误；颜色与「我的游戏」需处理提示条一致。
 const props = defineProps({
   tone: {
     type: String,
     default: 'info',
-    validator: (value) => ['info', 'progress', 'warning', 'danger'].includes(value)
+    validator: (value) => ['info', 'progress', 'success', 'warning', 'danger'].includes(value)
   },
   title: { type: String, default: '' }
 })
 
-const role = computed(() => ({ progress: 'status', danger: 'alert' })[props.tone])
-const icon = computed(() => ({ info: 'info', warning: 'warning', danger: 'error' })[props.tone])
+const role = computed(
+  () => ({ progress: 'status', success: 'status', danger: 'alert' })[props.tone]
+)
+const icon = computed(
+  () => ({ info: 'info', success: 'check-circle', warning: 'warning', danger: 'error' })[props.tone]
+)
 </script>
 
 <template>
@@ -68,6 +72,12 @@ $danger-border: color-mix(in srgb, var(--color-danger) 24%, var(--color-white));
     color: var(--color-accent-strong);
     background: $accent-bg;
     border-color: $accent-border;
+  }
+
+  &.is-success {
+    color: var(--color-success-strong);
+    background: color-mix(in srgb, var(--color-success-soft) 45%, var(--color-white));
+    border-color: var(--color-success-border);
   }
 
   &.is-warning {

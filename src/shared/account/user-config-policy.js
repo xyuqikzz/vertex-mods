@@ -15,6 +15,13 @@ function object(value) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : {}
 }
 
+function normalizeApiKey(value) {
+  // 凭据引用和其他对象不能转成密钥；兼容清理旧版本已保存的对象字符串。
+  if (typeof value !== 'string') return ''
+  const key = value.trim()
+  return key === '[object Object]' ? '' : key
+}
+
 export function stripUserEntitlements(value = {}) {
   const result = { ...object(value) }
   for (const key of retiredUserFields) delete result[key]
@@ -28,6 +35,16 @@ export function isUserApiConfig(value = {}) {
 
 export function sanitizeUserApiConfig(value = {}) {
   const result = { ...object(value) }
+  for (const key of ['apiKey', 'aiApiKey', 'key', 'apikey']) {
+    if (Object.hasOwn(result, key)) result[key] = normalizeApiKey(result[key])
+  }
+  for (const key of ['apiKeys', 'keys']) {
+    if (Array.isArray(result[key])) {
+      result[key] = result[key]
+        .map((item) => item && typeof item === 'object' ? sanitizeUserApiConfig(item) : normalizeApiKey(item))
+        .filter(Boolean)
+    }
+  }
   const originalConfigs = Array.isArray(result.apiConfigs) ? result.apiConfigs : null
   if (!isUserApiConfig(result)) {
     for (const key of ['apiKey', 'aiApiKey', 'key', 'apikey', 'apiKeys', 'apiConfigs', 'keys']) {
@@ -38,9 +55,9 @@ export function sanitizeUserApiConfig(value = {}) {
     result.apiKeySource = ''
   }
   if (originalConfigs) {
-    result.apiConfigs = originalConfigs.filter(isUserApiConfig).map((item) => ({ ...item }))
+    result.apiConfigs = originalConfigs.filter(isUserApiConfig).map(sanitizeUserApiConfig)
     // 旧快照可能把所选项密钥复制到顶层；删除来源项时不能让这个副本变成“本地配置”。
-    const retiredKeys = originalConfigs.filter((item) => !isUserApiConfig(item)).map((item) => item.apiKey)
+    const retiredKeys = originalConfigs.filter((item) => !isUserApiConfig(item)).map((item) => normalizeApiKey(item.apiKey))
     if (result.apiKey && retiredKeys.includes(result.apiKey)) result.apiKey = ''
   }
   return result

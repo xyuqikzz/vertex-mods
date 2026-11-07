@@ -71,55 +71,66 @@ onBeforeUnmount(() => {
     @submit.prevent="changePassword"
     @keydown.esc.prevent.stop="cancel"
   >
-    <span class="account-row-label">{{ $t('ui.loginPassword') }}</span>
-    <div class="account-row-body password-fields">
-      <VxInput
-        v-model="password"
-        type="password"
-        :label="$t('ui.newPassword')"
-        :hint="$t('ui.816CharactersIncludingLettersAndNumbers')"
-        :disabled="busy || actionBusy"
-      />
-      <VxInput
-        v-model="repeat"
-        type="password"
-        :label="$t('ui.enterTheNewPasswordAgain')"
-        :error="error"
-        :disabled="busy || actionBusy"
-      />
-      <p class="account-warning">
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M12 9v4M12 17h.01"></path>
-          <path
-            d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"
-          ></path>
-        </svg>
-        {{ $t('ui.savingSignsYouOutSignInAgainWithYourNew') }}
+    <div class="account-row-text">
+      <div class="account-row-label">{{ $t('ui.loginPassword') }}</div>
+      <p class="account-row-desc">
+        {{ $t('ui.signInAgainAfterChangingYourPasswordYouCanChange') }}
       </p>
     </div>
-    <div class="account-row-actions">
-      <VxButton type="submit" size="sm" :loading="busy" :disabled="actionBusy"
-        >{{ $t('ui.saveAndSignInAgain') }}</VxButton
-      >
-      <VxButton size="sm" variant="ghost" :disabled="busy || actionBusy" @click="cancel"
-        >{{ $t('ui.cancel') }}</VxButton
-      >
+    <div class="account-row-edit">
+      <div class="password-fields">
+        <VxInput
+          v-model="password"
+          type="password"
+          :label="$t('ui.newPassword')"
+          :hint="$t('ui.816CharactersIncludingLettersAndNumbers')"
+          :disabled="busy || actionBusy"
+        />
+        <VxInput
+          v-model="repeat"
+          type="password"
+          :label="$t('ui.enterTheNewPasswordAgain')"
+          :error="error"
+          :disabled="busy || actionBusy"
+        />
+      </div>
+      <div class="password-footer">
+        <p class="account-warning">
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M12 9v4M12 17h.01"></path>
+            <path
+              d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"
+            ></path>
+          </svg>
+          {{ $t('ui.savingSignsYouOutSignInAgainWithYourNew') }}
+        </p>
+        <span class="account-row-actions">
+          <VxButton type="submit" size="sm" :loading="busy" :disabled="actionBusy">{{
+            $t('ui.saveAndSignInAgain')
+          }}</VxButton>
+          <VxButton size="sm" variant="ghost" :disabled="busy || actionBusy" @click="cancel">{{
+            $t('ui.cancel')
+          }}</VxButton>
+        </span>
+      </div>
     </div>
   </form>
   <div v-else class="account-row">
-    <span class="account-row-label">{{ $t('ui.loginPassword') }}</span>
-    <div class="account-row-body">
-      <span class="account-row-hint">{{ $t('ui.signInAgainAfterChangingYourPasswordYouCanChange') }}</span>
+    <div class="account-row-text">
+      <div class="account-row-label">{{ $t('ui.loginPassword') }}</div>
+      <p class="account-row-desc">
+        {{ $t('ui.signInAgainAfterChangingYourPasswordYouCanChange') }}
+      </p>
     </div>
-    <div class="account-row-actions">
+    <div class="account-row-control">
       <VxButton
         ref="editButton"
         size="sm"

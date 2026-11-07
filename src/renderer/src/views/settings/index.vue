@@ -7,6 +7,8 @@ import { ToolIcon, ToolNotice, ToolSearchField } from '@renderer/component/tool-
 import { VxButton } from '@renderer/component/vertex-ui'
 import PreferenceSetting from '@views/settings/component/preferenceSetting.vue'
 import PrivacySetting from './component/privacySetting.vue'
+import McpSetting from './component/McpSetting.vue'
+import { mcpState } from '@renderer/component/mcp/mcp-state.js'
 import ApiSetting from '@views/settings/component/apiSetting.vue'
 import AiTranslationSetting from '@views/settings/component/aiTranslationSetting.vue'
 import DownloadSetting from '@views/settings/component/downloadSetting.vue'
@@ -336,11 +338,25 @@ const navStatus = computed(() => {
     translate: null,
     assistant: { text: config.aiAgent?.enabled ? on : off },
     privacy: { text: config.statisticsEnabled ? on : off },
+    mcp: mcpNavStatus(),
     about: ['available', 'downloaded'].includes(appUpdate.state.status)
       ? { text: t('settings.status.updateAvailable'), tone: 'info' }
       : null
   }
 })
+
+// 外部智能体：有待批准请求时橙点提示，否则显示服务是否开启和连接数。
+function mcpNavStatus() {
+  const snapshot = mcpState.snapshot
+  if (!snapshot) return null
+  const pending = snapshot.pending?.length || 0
+  if (pending) return { text: t('mcp.approval.chip', { count: pending }), tone: 'warn' }
+  if (snapshot.service?.status !== 'running') return { text: t('settings.status.off') }
+  const count = (snapshot.clients || []).filter((client) => !client.revoked).length
+  return count
+    ? { text: t('settings.status.count', { count }), tone: 'ok' }
+    : { text: t('settings.status.on') }
+}
 
 // ==================== 生命周期 ====================
 onMounted(() => {
@@ -457,9 +473,15 @@ defineOptions({
                   <div class="settings-page__crumb">
                     {{ t(`settings.groups.${activeMeta.group}`) }}
                   </div>
-                  <h1 ref="headingRef" tabindex="-1">
-                    {{ t(`settings.sections.${activeMeta.id}`) }}
-                  </h1>
+                  <div class="settings-page__title">
+                    <h1 ref="headingRef" tabindex="-1">
+                      {{ t(`settings.sections.${activeMeta.id}`) }}
+                    </h1>
+                    <!-- 协议名等技术标识，不翻译 -->
+                    <span v-if="activeMeta.badge" class="settings-page__badge">{{
+                      activeMeta.badge
+                    }}</span>
+                  </div>
                   <p>{{ t(`settings.descriptions.${activeMeta.id}`) }}</p>
                 </div>
                 <div id="settings-page-actions" class="settings-page__actions"></div>
@@ -489,6 +511,7 @@ defineOptions({
                   @navigate="goSection"
                 />
                 <PrivacySetting v-else-if="isSection('privacy')" v-model="systemConfig" />
+                <McpSetting v-else-if="isSection('mcp')" />
                 <SoftwareUpdate v-else-if="isSection('about')" id="appUpdate" />
               </div>
             </template>
@@ -729,6 +752,24 @@ defineOptions({
     font-size: var(--font-size-sm);
     line-height: 1.55;
   }
+}
+
+.settings-page__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) 10px;
+}
+
+.settings-page__badge {
+  padding: 1px 6px;
+  color: var(--color-text-secondary);
+  font-family: var(--font-family-mono);
+  font-size: 11px;
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.5;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xs);
 }
 
 .settings-page__crumb {

@@ -581,7 +581,7 @@ watch([() => props.modelValue, () => props.snapshot], ([visible]) => {
 
 .source-modpack-update-target:hover,
 .source-modpack-update-target.is-selected {
-  background: var(--color-surface-hover);
+  background: var(--color-accent-tint);
 }
 
 .source-modpack-update-target.is-selected {

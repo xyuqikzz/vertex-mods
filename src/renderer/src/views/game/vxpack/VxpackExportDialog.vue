@@ -705,8 +705,8 @@ async function openExportFolder(options = {}) {
 
 .vxpack-export__row:hover,
 .vxpack-export__row.is-selected {
-  background: var(--color-surface-hover);
-  border-color: var(--color-border);
+  background: var(--color-accent-tint);
+  border-color: var(--color-accent-border);
 }
 
 .vxpack-export__row-main {

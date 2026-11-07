@@ -102,7 +102,7 @@ export async function generateThirdPartyNotices({ root = projectRoot, check = fa
     licenseFiles: documents.map((doc) => doc.name)
   }))
   const outputs = {
-    'npm-third-party-notices.txt': text + '\n',
+    'npm-third-party-notices.txt': text.trimEnd() + '\n',
     'npm-license-inventory.json': JSON.stringify(inventory, null, 2) + '\n'
   }
   const destination = path.join(root, 'resources/licenses')

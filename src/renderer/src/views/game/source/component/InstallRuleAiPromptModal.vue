@@ -38,6 +38,21 @@ const savedText = ref('')
 const operation = ref('')
 const confirmReplace = ref(false)
 const busy = computed(() => !!operation.value)
+// 「校验并格式化」与底部保存共用校验流程：记录触发来源，让加载态只出现在实际点击的按钮上。
+const toolValidating = ref(false)
+const footerLoading = computed(
+  () => busy.value && !toolValidating.value && operation.value !== 'paste'
+)
+
+async function validateRuleFromTools() {
+  if (busy.value) return
+  toolValidating.value = true
+  try {
+    await validateRule(false)
+  } finally {
+    toolValidating.value = false
+  }
+}
 const canSave = computed(() => canSaveImportedRule(props.gameContext))
 let requestSerial = 0
 let pendingSave = null
@@ -288,7 +303,8 @@ function openEditor() {
             v-if="canSave"
             variant="secondary"
             :disabled="busy || !ruleText.trim()"
-            @click="validateRule(false)"
+            :loading="toolValidating"
+            @click="validateRuleFromTools"
             >{{ $t('ui.validateAndFormat') }}</VxButton
           >
         </div>
@@ -329,7 +345,7 @@ function openEditor() {
                 ? $t('ui.validateAndSaveRules')
                 : $t('ui.validateJSON')
           "
-          :confirm-loading="activeTab === 'prompt' ? copying : busy"
+          :confirm-loading="activeTab === 'prompt' ? copying : footerLoading"
           :confirm-disabled="
             activeTab === 'json' && (!ruleText.trim() || (!!savedText && savedText === ruleText))
           "

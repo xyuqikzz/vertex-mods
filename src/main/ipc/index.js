@@ -1,6 +1,7 @@
 import { registerAccountIpc } from '../security/accounts.js'
 import { registerNetworkIpc } from '../security/network.js'
 import { registerNexusAccountIpc } from '../services/nexus/account.js'
+import { registerMcpIpc } from './system/mcp.js'
 // 统一注册ipc
 export async function startRegistration() {
   registerAccountIpc()
@@ -43,4 +44,5 @@ export async function startRegistration() {
   dataIndex()
   modBrowserIndex()
   gameToolsIndex()
+  registerMcpIpc()
 }

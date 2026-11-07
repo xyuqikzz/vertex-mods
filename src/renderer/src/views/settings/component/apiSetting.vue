@@ -6,6 +6,7 @@ import NexusAccountPanel from './NexusAccountPanel.vue'
 import SteamAccountPanel from './SteamAccountPanel.vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { sanitizeUserApiConfig, sanitizeUserSystemConfig } from '../../../../../shared/account/user-config-policy.js'
 const { t } = useI18n()
 const isShowNexusApiKey = ref(false)
 const isShowModioApiKey = ref(false)
@@ -31,7 +32,7 @@ function createDefaultModioApiConfig() {
 }
 
 function normalizeModioApiConfig(config = {}) {
-  const source = config && typeof config === 'object' ? config : {}
+  const source = sanitizeUserApiConfig(config)
   return {
     baseUrl: normalizeModioBaseUrl(source.baseUrl || source.url || source.apiPath),
     apiKey: String(source.apiKey || source.key || '').trim()
@@ -73,7 +74,7 @@ const modioKeyFilled = computed(() => Boolean(String(modioApiConfig.value.apiKey
 watch(
   () => props.modelValue,
   (newValue) => {
-    const currentConfig = newValue && typeof newValue === 'object' ? newValue : {}
+    const currentConfig = sanitizeUserSystemConfig(newValue)
     const sourceConfig =
       currentConfig.nexusApi && typeof currentConfig.nexusApi === 'object'
         ? currentConfig.nexusApi
@@ -110,7 +111,7 @@ watch(
       ...currentConfig,
       nexusApi: {
         ...defaultNexusApiConfig,
-        ...newValue,
+        ...sanitizeUserApiConfig(newValue),
         apiKeySource: String(newValue.apiKey || '').trim() ? 'local' : ''
       }
     })

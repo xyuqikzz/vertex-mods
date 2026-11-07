@@ -2,9 +2,15 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { VxButton, VxCheckbox, VxProgress } from '@renderer/component/vertex-ui'
-import { ToolEmpty, coverMonogram, coverPlaceholderTone } from '@renderer/component/tool-page'
+import { ToolEmpty, ToolIcon } from '@renderer/component/tool-page'
+import TaskCenterGameTile from './TaskCenterGameTile.vue'
 import TaskCenterStatePill from './TaskCenterStatePill.vue'
-import { resolveTaskRowAction, resolveTaskStateKey, resolveTaskTone } from './task-center-stages.js'
+import {
+  isInstallPhaseTask,
+  resolveTaskRowAction,
+  resolveTaskStateKey,
+  resolveTaskTone
+} from './task-center-stages.js'
 
 const props = defineProps({
   tasks: { type: Array, default: () => [] },
@@ -36,37 +42,29 @@ function gameLabel(task = {}) {
   return task.gameName || t('taskCenter.unknownGame')
 }
 
-function tileStyle(task = {}) {
-  return { background: coverPlaceholderTone(task.gameKey || task.gameName || task.title) }
-}
-
-function tileText(task = {}) {
-  return coverMonogram(task.gameName || task.title)
-}
-
 function stateText(task = {}) {
   return t(`taskCenter.states.${resolveTaskStateKey(task)}`)
 }
 
-function subline(task = {}) {
-  if (task.stepKey) return t(task.stepKey)
-  const deps = Math.max(0, Number(task.itemTotal || 0) - 1)
-  if (task.stateGroup === 'active' && task.itemTotal > 1) {
-    return [
-      deps > 0 ? t('taskCenter.table.deps', { count: deps }) : '',
-      t('taskCenter.table.itemProgress', { done: task.itemCompleted, total: task.itemTotal })
-    ]
-      .filter(Boolean)
-      .join(' · ')
+// 失败原因、警告数量放在状态胶囊的悬停提示里，任务名下面不再重复写状态。
+function stateTip(task = {}) {
+  if (task.stateGroup === 'failed' && task.failureMessage) return task.failureMessage
+  if (task.state === 'completed_with_warning' && task.warningCount > 0) {
+    return t('taskCenter.table.warningTip', { count: task.warningCount })
   }
-  if (task.attention && task.stepText) return task.stepText
-  if (deps > 0) return t('taskCenter.table.deps', { count: deps })
-  return task.stepText || ''
+  return ''
 }
 
-function sublineTone(task = {}) {
-  if (task.stateGroup === 'failed') return 'is-danger'
-  if (task.stateGroup === 'attention') return 'is-warning'
+// 进度列按状态显示：下载中（百分比）/ 安装中（不确定进度）/ 排队、完成（满格 100%）、取消、旧任务；
+// 需要处理的行放主按钮。
+function progressKind(task = {}) {
+  if (task.kind === 'legacy') return 'legacy'
+  if (['queued', 'waiting'].includes(task.state)) return 'queued'
+  if (isInstallPhaseTask(task)) return 'installing'
+  if (task.stateGroup === 'active') return 'active'
+  if (task.state === 'completed_with_warning') return 'warning'
+  if (task.stateGroup === 'completed') return 'completed'
+  if (task.stateGroup === 'cancelled') return 'cancelled'
   return ''
 }
 
@@ -76,8 +74,8 @@ function rowAction(task = {}) {
 
 function runRowAction(task = {}) {
   const action = rowAction(task)
-  if (action === 'handle') emit('open', task)
-  else emit('action', action, task)
+  if (['handle', 'select'].includes(action)) emit('open', task)
+  else emit('action', action === 'recheck' ? 'retry' : action, task)
 }
 
 function formatUpdated(value = '') {
@@ -169,22 +167,18 @@ function formatFullTime(value = '') {
             <button
               type="button"
               class="task-center-table__open"
+              :title="task.title"
               :aria-label="t('taskCenter.table.open', { title: task.title })"
               :aria-pressed="String(activeId) === String(task.id)"
               @click="emit('open', task)"
             >
-              <span class="task-center-table__tile" :style="tileStyle(task)" aria-hidden="true">{{
-                tileText(task)
-              }}</span>
-              <span class="task-center-table__identity">
-                <strong :title="task.title">{{ task.title }}</strong>
-                <span
-                  v-if="subline(task)"
-                  class="task-center-table__step"
-                  :class="sublineTone(task)"
-                  >{{ subline(task) }}</span
-                >
-              </span>
+              <TaskCenterGameTile
+                :game-key="task.gameKey"
+                :game-name="task.gameName"
+                :game-root="task.gameRoot"
+                :size="32"
+              />
+              <strong>{{ task.title }}</strong>
             </button>
           </td>
           <td class="task-center-table__game" :title="gameLabel(task)">{{ gameLabel(task) }}</td>
@@ -192,15 +186,17 @@ function formatFullTime(value = '') {
             {{ task.source?.label || task.source?.key }}
           </td>
           <td>
-            <TaskCenterStatePill :tone="resolveTaskTone(task)">{{
-              stateText(task)
-            }}</TaskCenterStatePill>
+            <TaskCenterStatePill
+              :tone="resolveTaskTone(task)"
+              :title="stateTip(task) || undefined"
+              >{{ stateText(task) }}</TaskCenterStatePill
+            >
           </td>
           <td class="task-center-table__progress">
             <VxButton
               v-if="rowAction(task)"
               :variant="
-                ['authorize', 'resume', 'handle'].includes(rowAction(task))
+                ['authorize', 'resume', 'handle', 'select'].includes(rowAction(task))
                   ? 'primary'
                   : 'secondary'
               "
@@ -215,26 +211,60 @@ function formatFullTime(value = '') {
               @click="runRowAction(task)"
               >{{ t(`taskCenter.actions.${rowAction(task)}`) }}</VxButton
             >
-            <span v-else-if="task.stateGroup === 'active'" class="task-center-table__meter">
+            <span
+              v-else-if="progressKind(task) === 'installing'"
+              class="task-center-table__meter is-active"
+            >
               <VxProgress
-                :value="task.progress"
-                role="progressbar"
+                indeterminate
+                :aria-label="t('taskCenter.table.installingLabel', { title: task.title })"
+              />
+              <b>{{ t('taskCenter.table.installingText') }}</b>
+            </span>
+            <span
+              v-else-if="['active', 'queued', 'completed', 'warning'].includes(progressKind(task))"
+              class="task-center-table__meter"
+              :class="`is-${progressKind(task)}`"
+            >
+              <VxProgress
+                :value="
+                  ['completed', 'warning'].includes(progressKind(task))
+                    ? 100
+                    : progressKind(task) === 'queued'
+                      ? 0
+                      : task.progress
+                "
+                :tone="
+                  progressKind(task) === 'completed'
+                    ? 'success'
+                    : progressKind(task) === 'warning'
+                      ? 'warning'
+                      : 'primary'
+                "
                 :aria-label="
                   t('taskCenter.table.progressLabel', {
                     title: task.title,
-                    progress: task.progress
+                    progress: ['completed', 'warning'].includes(progressKind(task))
+                      ? 100
+                      : progressKind(task) === 'queued'
+                        ? 0
+                        : task.progress
                   })
                 "
               />
               <b>{{
-                task.state === 'queued' ? t('taskCenter.table.none') : `${task.progress}%`
+                progressKind(task) === 'queued'
+                  ? t('taskCenter.table.queuedText')
+                  : ['completed', 'warning'].includes(progressKind(task))
+                    ? '100%'
+                    : `${task.progress}%`
               }}</b>
             </span>
-            <span
-              v-else-if="task.stateGroup === 'completed' && task.itemTotal > 0"
-              class="is-muted"
-            >
-              {{ t('taskCenter.table.items', { count: task.itemTotal }) }}
+            <span v-else-if="progressKind(task) === 'cancelled'" class="task-center-table__ended">
+              <ToolIcon name="minus-circle" :size="14" />{{ t('taskCenter.table.cancelledText') }}
+            </span>
+            <span v-else-if="progressKind(task) === 'legacy'" class="is-muted">
+              {{ t('taskCenter.table.legacyText') }}
             </span>
             <span v-else class="is-muted">{{ t('taskCenter.table.none') }}</span>
           </td>
@@ -277,7 +307,7 @@ function formatFullTime(value = '') {
 }
 
 .task-center-table__col-select {
-  width: 44px;
+  width: 48px;
 }
 
 .task-center-table__col-game {
@@ -293,11 +323,11 @@ function formatFullTime(value = '') {
 }
 
 .task-center-table__col-progress {
-  width: 176px;
+  width: 184px;
 }
 
 .task-center-table__col-updated {
-  width: 96px;
+  width: 100px;
 }
 
 th {
@@ -309,7 +339,7 @@ th {
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-semibold);
-  text-align: left;
+  text-align: center;
   white-space: nowrap;
   background: var(--color-surface-soft);
   border-bottom: 1px solid var(--color-surface-strong);
@@ -323,13 +353,20 @@ td {
   font-size: var(--font-size-sm);
   white-space: nowrap;
   text-overflow: ellipsis;
+  text-align: center;
   vertical-align: middle;
   border-bottom: 1px solid var(--color-surface-hover);
 }
 
+// 表头都居中；内容除任务名外居中。勾选列靠左，任务名长，内容靠左。
 .task-center-table__select-cell {
-  padding-left: var(--space-3);
   padding-right: 0;
+  padding-left: var(--space-4);
+  text-align: left;
+}
+
+td.task-center-table__task {
+  text-align: left;
 }
 
 .task-center-table__row:hover td {
@@ -373,54 +410,22 @@ td {
   }
 }
 
-.task-center-table__tile {
-  display: grid;
-  flex: 0 0 auto;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  color: var(--color-white);
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-semibold);
-  border-radius: var(--radius-sm);
-}
-
-.task-center-table__identity {
-  display: grid;
-  gap: 2px;
+.task-center-table__open strong {
   min-width: 0;
-}
-
-.task-center-table__identity strong {
   overflow: hidden;
   color: var(--color-text);
   font-size: var(--font-size-md);
   font-weight: var(--font-weight-semibold);
   white-space: nowrap;
   text-overflow: ellipsis;
-  overflow-wrap: anywhere;
-}
-
-.task-center-table__step {
-  overflow: hidden;
-  color: var(--color-text-tertiary);
-  font-size: var(--font-size-xs);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-
-  &.is-warning {
-    color: var(--color-warning-strong);
-  }
-
-  &.is-danger {
-    color: var(--color-danger-strong);
-  }
 }
 
 .task-center-table__meter {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  max-width: 150px;
+  margin: 0 auto;
 }
 
 .task-center-table__meter :deep(.vx-progress) {
@@ -429,11 +434,36 @@ td {
 }
 
 .task-center-table__meter b {
-  width: 36px;
+  min-width: 40px;
   font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-medium);
+  font-weight: var(--font-weight-semibold);
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+.task-center-table__meter.is-active b {
+  color: var(--color-accent-strong);
+}
+
+.task-center-table__meter.is-completed b {
+  color: var(--color-success-strong);
+}
+
+.task-center-table__meter.is-warning b {
+  color: var(--color-warning-strong);
+}
+
+.task-center-table__meter.is-queued b {
+  color: var(--color-text-muted);
+  font-weight: var(--font-weight-medium);
+}
+
+.task-center-table__ended {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
 }
 
 .is-muted {

@@ -6,7 +6,7 @@ import {
 } from '../db/mods/mods.js'
 import { pathExistsSync } from '../ipc/tool.js'
 import { discoverLocalGames, registerLocalGameProvider } from './localGameLibrary.js'
-import { gameLibraryKey } from '../../shared/games/game-library.js'
+import { gameLibraryKey, isSameGameInstallation } from '../../shared/games/game-library.js'
 import store from '../storage/store/index.js'
 registerLocalGameProvider('managed-mods', getGameList)
 
@@ -59,12 +59,11 @@ export function readGameListSnapshot() {
     game.clientActiveModCount = clientActiveModCount
   })
 
-  const knownRoots = new Set(gameList.map(gameLibraryKey))
   const removedKeys = getRemovedMissingGameKeys()
   try {
     for (const game of discoverLocalGames()) {
       const key = gameLibraryKey(game)
-      if (knownRoots.has(key)) continue
+      if (gameList.some(record => isSameGameInstallation(record, game))) continue
       const rootExists = Boolean(game.gameRoot) && pathExistsSync(game.gameRoot)
       // 只隐藏已移除且仍失效的自动识别条目；重新安装到原目录后允许重新出现。
       if (removedKeys.has(key) && !rootExists) continue

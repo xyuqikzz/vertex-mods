@@ -551,7 +551,7 @@ $panel-border: color-mix(in srgb, var(--color-border) 70%, var(--color-white));
   }
 
   &.is-active {
-    color: var(--color-text);
+    color: var(--color-accent-active);
     background: var(--color-surface);
     box-shadow: var(--shadow-sm);
   }

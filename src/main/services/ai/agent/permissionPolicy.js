@@ -284,6 +284,11 @@ export function evaluateAgentToolPermission(descriptor = {}, ctx = {}) {
     })
   }
 
+  // 外部调用不继承内置智能体的自动模式或游戏级授权，仅可信本机审批可放行。
+  if (ctx.authorizationDomain === 'mcp') {
+    return createPermissionDecision({ allowed: false, reason: 'always_confirmation_required', mode, confirmationRequired: true })
+  }
+
   if (requiresExplicitConfirmation(descriptor, ctx)) {
     return createPermissionDecision({
       allowed: false,

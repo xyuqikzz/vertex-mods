@@ -64,7 +64,9 @@ const STAGE_ACTION_MAP = {
   [FAILURE_STAGE.CONFLICT_DETECTED]: '处理文件冲突后再重试',
   [FAILURE_STAGE.DEPLOY_FAILED]: '检查目录权限和文件占用后重试',
   [FAILURE_STAGE.RECORD_FAILED]: '检查本地数据库状态后重试',
-  [FAILURE_STAGE.HEALTH_CHECK_FAILED]: '查看健康检查详情，确认目标目录和关键文件后重试',
+  [FAILURE_STAGE.HEALTH_CHECK_FAILED]:
+    '查看未通过的校验项；文件恢复后点重新校验，文件确实缺失时让 AI 诊断安装规则',
+  [FAILURE_STAGE.SELECTION_REQUIRED]: '在任务中心选择要安装的组件后继续',
   [FAILURE_STAGE.TASK_RECOVERY_REQUIRED]: '可在安装任务中心点击重试',
   [FAILURE_STAGE.UNKNOWN_FAILED]: '查看错误日志后重试，仍失败时提交诊断信息'
 }

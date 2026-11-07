@@ -16,7 +16,8 @@ const props = defineProps({
   profile: { type: Object, default: () => ({}) },
   active: { type: Boolean, default: false },
   using: { type: Boolean, default: false },
-  useDisabled: { type: Boolean, default: false }
+  useDisabled: { type: Boolean, default: false },
+  cloning: { type: Boolean, default: false }
 })
 
 const emit = defineEmits(['update:open', 'use', 'clone'])
@@ -158,7 +159,7 @@ watch(
       <span class="cfg-detail__foot">{{
         active ? t('dialogs.configDetail.activeHint') : t('dialogs.configDetail.useHint')
       }}</span>
-      <VxButton variant="secondary" @click="emit('clone', profile)">
+      <VxButton variant="secondary" :loading="cloning" @click="emit('clone', profile)">
         {{ t('dialogs.configDetail.clone') }}
       </VxButton>
       <span v-if="active" class="cfg-detail__active is-large">
@@ -319,7 +320,7 @@ watch(
 .cfg-detail__tabs button.is-active {
   border-color: var(--color-border);
   background: var(--color-surface);
-  color: var(--color-text);
+  color: var(--color-accent-active);
   font-weight: 600;
 }
 
@@ -356,7 +357,7 @@ watch(
 
 .cfg-detail__id {
   overflow: hidden;
-  font-family: var(--font-family-mono, 'JetBrains Mono', Consolas, monospace);
+  font-family: var(--font-family-mono);
   font-size: 12.5px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -368,7 +369,7 @@ watch(
 
 .cfg-detail__target {
   color: var(--color-text-tertiary);
-  font-family: var(--font-family-mono, 'JetBrains Mono', Consolas, monospace);
+  font-family: var(--font-family-mono);
   font-size: 12px;
   overflow-wrap: anywhere;
 }
@@ -389,7 +390,7 @@ watch(
   border-radius: 8px;
   background: var(--color-surface-soft);
   color: var(--color-text-secondary);
-  font-family: var(--font-family-mono, 'JetBrains Mono', Consolas, monospace);
+  font-family: var(--font-family-mono);
   font-size: 12px;
   line-height: 1.6;
   white-space: pre;
