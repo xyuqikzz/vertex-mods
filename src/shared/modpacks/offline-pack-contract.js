@@ -1,3 +1,4 @@
+import { toTextOrFallback as toSafeText, toSafeNumber } from '../utils/values.js'
 export const OFFLINE_PACK_SCHEMA_VERSION = 2
 export const OFFLINE_PACK_PACKAGE_TYPE = 'vertex-offline-install-pack'
 export const OFFLINE_PACK_FORMAT = 'vxpack-v2'
@@ -29,16 +30,6 @@ export const OFFLINE_PACK_ERROR_CODE = Object.freeze({
   SIZE_LIMIT_EXCEEDED: 'offline_pack_size_limit_exceeded',
   TASK_CREATE_FAILED: 'offline_pack_task_create_failed'
 })
-
-function toSafeText(value, fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || fallback
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
 
 function isPlainObject(value) {
   return !!value && typeof value === 'object' && !Array.isArray(value)

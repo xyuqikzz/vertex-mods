@@ -1,8 +1,6 @@
-import { useModioRuleConfigPage, validateModioRuleEditorText } from '@views/game/modio/useModioRuleConfigPage.js'
-import {
-  useNexusRuleConfigPage,
-  validateNexusRuleEditorText
-} from '@views/game/nexus/useNexusRuleConfigPage.js'
+import { useModioRuleConfigPage } from '@views/game/modio/useModioRuleConfigPage.js'
+import { useNexusRuleConfigPage } from '@views/game/nexus/useNexusRuleConfigPage.js'
+import { validateRuleEditorText } from './install-config-rule-utils.js'
 import {
   useFicsitRuleConfigPage,
   validateFicsitRuleEditorText
@@ -24,14 +22,14 @@ const SOURCE_INSTALL_CONFIG_MAP = Object.freeze({
     platformLabel: NEXUS_SOURCE_LABEL,
     listRouteName: 'GameNexusModList',
     usePageState: useNexusRuleConfigPage,
-    validateEditorText: validateNexusRuleEditorText
+    validateEditorText: validateRuleEditorText
   },
   modio: {
     sourcePlatform: 'modio',
     platformLabel: MODIO_SOURCE_LABEL,
     listRouteName: 'GameModioModList',
     usePageState: useModioRuleConfigPage,
-    validateEditorText: validateModioRuleEditorText
+    validateEditorText: validateRuleEditorText
   },
   ficsit: {
     sourcePlatform: 'ficsit',

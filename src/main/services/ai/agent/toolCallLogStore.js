@@ -1,14 +1,9 @@
 import { buildAgentToolLogListQuery } from '../../../../shared/ai/tools/ai-agent-tool-log.js'
+import { redactSensitiveText } from '../../../../shared/ai/tools/ai-agent-text-redaction.js'
 
 const MAX_DIGEST_LENGTH = 2000
 const SENSITIVE_KEY_PATTERN =
   /(api.?key|token|cookie|secret|password|authorization|auth.?header|session(?!_?ids?$))/i
-const SENSITIVE_URL_PARAM_PATTERN =
-  /(api.?key|token|cookie|secret|password|authorization|auth.?header|session|access.?token|refresh.?token|signature|credential|policy|expires|key.?pair.?id|^key$|^sig$)/i
-const INLINE_URL_PATTERN = /https?:\/\/[^\s"'<>;,，。；、）)\]}]+/gi
-const SENSITIVE_TEXT_ASSIGNMENT_PATTERN =
-  /((?:api.?key|access.?token|refresh.?token|token|cookie|secret|password|authorization(?!\s*[:=]\s*bearer\b)|auth.?header|session|signature|credential|xf_[a-z0-9_]+)\s*[:=]\s*)[^\s&;；]+/gi
-const BEARER_TOKEN_PATTERN = /(authorization\s*[:=]\s*bearer\s+)[^\s&;；]+/gi
 const PRIVATE_PATH_LIST_KEY_PATTERN = /(private.?paths?|path.?list|paths?)/i
 const readyDatabases = new WeakSet()
 
@@ -31,78 +26,6 @@ function runSchema(database, sql, params = []) {
   return result
 }
 
-function sanitizeUrlHashValue(hash = '') {
-  const text = String(hash || '')
-  if (!text || !SENSITIVE_URL_PARAM_PATTERN.test(text)) return hash
-
-  const body = text.startsWith('#') ? text.slice(1) : text
-  if (!body) return '#[redacted]'
-
-  const questionIndex = body.indexOf('?')
-  if (questionIndex < 0 && body.startsWith('/')) return '#[redacted]'
-
-  const prefix = questionIndex >= 0 ? body.slice(0, questionIndex) : ''
-  const queryText = questionIndex >= 0 ? body.slice(questionIndex + 1) : body
-  if (!queryText || (!queryText.includes('=') && !queryText.includes('&'))) {
-    return '#[redacted]'
-  }
-
-  const params = new URLSearchParams(queryText)
-  let changed = false
-  for (const key of [...params.keys()]) {
-    const value = params.get(key)
-    if (SENSITIVE_URL_PARAM_PATTERN.test(key) || SENSITIVE_URL_PARAM_PATTERN.test(value || '')) {
-      params.set(key, '[redacted]')
-      changed = true
-    }
-  }
-  if (!changed) return '#[redacted]'
-
-  const nextQuery = params.toString()
-  return `#${prefix ? `${prefix}?` : ''}${nextQuery}`
-}
-
-function sanitizeUrlText(rawUrl = '') {
-  try {
-    const parsed = new URL(rawUrl)
-    let changed = false
-    for (const key of [...parsed.searchParams.keys()]) {
-      if (SENSITIVE_URL_PARAM_PATTERN.test(key)) {
-        parsed.searchParams.set(key, '[redacted]')
-        changed = true
-      }
-    }
-    if (parsed.hash && SENSITIVE_URL_PARAM_PATTERN.test(parsed.hash)) {
-      parsed.hash = sanitizeUrlHashValue(parsed.hash)
-      changed = true
-    }
-    return changed ? parsed.toString() : rawUrl
-  } catch {
-    return rawUrl
-  }
-}
-
-function stripSensitiveText(value = '') {
-  const text = String(value ?? '')
-  if (/^https?:\/\//i.test(text)) {
-    return sanitizeUrlText(text)
-  }
-
-  const urlReplacements = []
-  let sanitized = text.replace(INLINE_URL_PATTERN, (matched) => {
-    const placeholder = `__VERTEX_SAFE_LOG_URL_${urlReplacements.length}__`
-    urlReplacements.push([placeholder, sanitizeUrlText(matched)])
-    return placeholder
-  })
-  sanitized = sanitized
-    .replace(BEARER_TOKEN_PATTERN, '$1[redacted]')
-    .replace(SENSITIVE_TEXT_ASSIGNMENT_PATTERN, '$1[redacted]')
-  for (const [placeholder, sanitizedUrl] of urlReplacements) {
-    sanitized = sanitized.replace(placeholder, sanitizedUrl)
-  }
-  return sanitized
-}
-
 function stripSensitive(value, depth = 0) {
   if (depth > 4) return undefined
   if (Array.isArray(value)) {
@@ -110,7 +33,7 @@ function stripSensitive(value, depth = 0) {
   }
   if (!value || typeof value !== 'object') {
     if (typeof value === 'string') {
-      return stripSensitiveText(value)
+      return redactSensitiveText(value)
     }
     return value
   }

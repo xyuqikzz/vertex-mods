@@ -1,31 +1,10 @@
+import { toSafeText, toPlainJson, pickFirstText } from '../../utils/values.js'
 const MAX_RECENT_CONFIRMATIONS = 6
 const MAX_RECENT_TASKS = 6
 const MAX_RECENT_CANDIDATES = 5
 
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || String(fallback ?? '').trim()
-}
-
-function toPlainJson(value, fallback = {}) {
-  try {
-    const text = JSON.stringify(value ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
-}
-
 function isPlainObject(value) {
   return !!value && typeof value === 'object' && !Array.isArray(value)
-}
-
-function pickFirstText(...values) {
-  for (const value of values) {
-    const text = toSafeText(value)
-    if (text) return text
-  }
-  return ''
 }
 
 function normalizeInstallPlanSummary(plan = null) {

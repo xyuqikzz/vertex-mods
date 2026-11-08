@@ -10,7 +10,7 @@ import path from 'path'
 import { toSafeText } from './contracts.js'
 import { resolveAdaptiveConcurrency } from './concurrency.js'
 import { INSTALL_ENGINE_ERROR_CODES, InstallEngineError } from './installEngineError.js'
-import { isPathInside, isRealPathInside } from './pathSafety.js'
+import { isPathInsideOrEqual, isRealPathInside } from './pathSafety.js'
 
 const DEFAULT_MATERIALIZE_CONCURRENCY = 5
 const DEFAULT_MATERIALIZED_ROOT_TTL_MS = 60 * 60 * 1000
@@ -101,7 +101,7 @@ export async function cleanupExpiredMaterializedRoots(containerRoot = '', contex
   for (const entry of entries) {
     if (!entry.isDirectory()) continue
     const childRoot = path.resolve(safeContainerRoot, entry.name)
-    if (!isPathInside(safeContainerRoot, childRoot)) continue
+    if (!isPathInsideOrEqual(safeContainerRoot, childRoot)) continue
 
     try {
       const stat = await fs.stat(childRoot)

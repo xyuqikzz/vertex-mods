@@ -1,3 +1,5 @@
+import { toTrimmedString as toSafeText } from '../../../shared/utils/values.js'
+import { isPathInside as isWithinPath } from '../../utils/path-boundary.js'
 import fs from 'fs-extra'
 import path from 'path'
 import {
@@ -49,10 +51,6 @@ const STATE_LABELS = {
   missing: '文件缺失',
   orphaned: '孤儿文件',
   ignored: '已忽略'
-}
-
-function toSafeText(value = '') {
-  return String(value ?? '').trim()
 }
 
 function toSafeNumber(value = 0) {
@@ -121,9 +119,7 @@ export function getManagedModSourceRootPath(rootPath = '') {
 }
 
 function isPathInsideByText(targetPath = '', rootPath = '') {
-  const safeTarget = normalizeFsKey(targetPath)
-  const safeRoot = normalizeFsKey(rootPath)
-  return !!safeTarget && !!safeRoot && (safeTarget === safeRoot || safeTarget.startsWith(`${safeRoot}${path.sep}`))
+  return isWithinPath(toSafeText(rootPath), toSafeText(targetPath), { allowEqual: true })
 }
 
 async function realpathOrResolved(targetPath = '') {

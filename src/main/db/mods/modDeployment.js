@@ -1,36 +1,11 @@
+import { toNullishFallbackText as toSafeText, toSafeNumber } from '../../../shared/utils/values.js'
 import dbInstance from '../dbInstance.js'
 import { formatChinaTime } from '../../utils/dateTime.js'
+import { parseJsonObject } from '../../../shared/utils/json-values.js'
 
 export const MOD_LIST_ORDER_SQL = 'priority_order ASC, id ASC'
 export const MOD_DEPLOY_ORDER_SQL = 'priority_order ASC, id ASC'
 export const THUNDERSTORE_SOURCE = 'thunderstore'
-
-function toSafeText(value, fallback = '') {
-  return String(value ?? fallback).trim()
-}
-
-function toSafeNumber(value, defaultValue = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : defaultValue
-}
-
-function parseJsonObject(value = {}) {
-  if (value && typeof value === 'object' && !Array.isArray(value)) {
-    return value
-  }
-
-  const text = toSafeText(value)
-  if (!text) {
-    return {}
-  }
-
-  try {
-    const parsed = JSON.parse(text)
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
-  } catch {
-    return {}
-  }
-}
 
 function stringifyJson(value, fallback = '[]') {
   try {

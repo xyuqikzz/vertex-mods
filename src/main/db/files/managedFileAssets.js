@@ -1,10 +1,7 @@
+import { toTrimmedString as toSafeText } from '../../../shared/utils/values.js'
 import dbInstance from '../dbInstance.js'
 import { v4 as uuidv4 } from 'uuid'
 import { deleteManagedAssetSqlRecords } from './managedFileCleanup.js'
-
-function toSafeText(value = '') {
-  return String(value ?? '').trim()
-}
 
 function normalizeAssetId(value = '') {
   return toSafeText(value) || uuidv4()

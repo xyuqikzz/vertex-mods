@@ -1,3 +1,8 @@
+import {
+  formatDateTime as formatLocalizedDateTime,
+  formatBytes as formatByteSize
+} from '@renderer/utils/format.js'
+
 // 外部智能体 / MCP 界面共用的纯函数：客户端配置片段、活动分组、规则差异等。不含界面文案。
 
 export const MCP_CLIENTS = ['claude-code', 'codex', 'cursor', 'vscode', 'other']
@@ -127,11 +132,12 @@ export function formatClock(at, locale) {
   )
 }
 
-export function formatDateTime(at, locale) {
-  if (!at) return ''
-  return new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'short' }).format(
-    new Date(at)
-  )
+export function formatDateTime(value, locale) {
+  return formatLocalizedDateTime(value || '', {
+    locale,
+    empty: '',
+    dateOptions: { dateStyle: 'short', timeStyle: 'short' }
+  })
 }
 
 export function formatCountdown(ms) {
@@ -141,14 +147,8 @@ export function formatCountdown(ms) {
   return `${minutes}:${seconds}`
 }
 
-export function formatBytes(size, locale) {
-  const value = Number(size) || 0
-  if (!value) return ''
-  const units = ['B', 'KB', 'MB', 'GB']
-  const index = Math.min(units.length - 1, Math.floor(Math.log(value) / Math.log(1024)))
-  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: index ? 1 : 0 }).format(
-    value / 1024 ** index
-  )} ${units[index]}`
+export function formatBytes(value, locale) {
+  return formatByteSize(value, { locale, maxUnit: 'GB', empty: '' })
 }
 
 // 审计里的结果：成功、被拒（未授权等）或失败。

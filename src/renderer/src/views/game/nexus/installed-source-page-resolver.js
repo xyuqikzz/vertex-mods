@@ -1,6 +1,4 @@
-function toSafeText(value) {
-  return String(value ?? '').trim()
-}
+import { toTrimmedString as toSafeText } from '../../../../../shared/utils/values.js'
 
 function readFirstText(source = {}, keys = []) {
   for (const key of keys) {

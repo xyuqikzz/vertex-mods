@@ -1,3 +1,5 @@
+import { toSafeText, toSafeNumber, toPlainJson } from '../../../../../shared/utils/values.js'
+import { redactToolText } from './toolTextPrivacy.js'
 import { analyzeInstallJobDetail } from './logAnalyzerTool.js'
 import { inspectPackageInstallability } from '../../../packageInstallability.js'
 import { INSTALL_FAILURE_RECOVERY_INSTRUCTIONS } from '../../../../../shared/installation/install-failure-recovery.js'
@@ -8,37 +10,12 @@ const SENSITIVE_KEY_PATTERN =
   /api.?key|token|cookie|secret|password|authorization|auth.?header|session/i
 const PRIVATE_LOCATION_KEY_PATTERN =
   /download.?url|file.?path|target.?path|game.?root|root.?path|install.?root|private.?paths|path.?list/i
-const WINDOWS_PATH_PATTERN = /\b[A-Za-z]:[\\/][^\s"'<>]+/g
-const UNIX_PATH_PATTERN = /(^|[\s:：([{（])((?:\/(?:Users|home|var|tmp|mnt|Volumes))\/[^\s"'<>]+)/g
-const URL_PATTERN = /https?:\/\/[^\s"'<>;,，。；、）)\]}]+/g
-const SENSITIVE_TEXT_ASSIGNMENT_PATTERN =
-  /((?:api.?key|access.?token|refresh.?token|token|cookie|secret|password|authorization(?!\s*[:=]\s*bearer\b)|auth.?header|session|signature|credential|xf_[a-z0-9_]+)\s*[:=]\s*)[^\s&;；]+/gi
-const BEARER_TOKEN_PATTERN = /(authorization\s*[:=]\s*bearer\s+)[^\s&;；]+/gi
-
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || String(fallback ?? '').trim()
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
 
 function toSafeBoolean(value, fallback = false) {
   if (typeof value === 'boolean') return value
   if (value === 'true') return true
   if (value === 'false') return false
   return fallback
-}
-
-function toPlainJson(value, fallback = {}) {
-  try {
-    const text = JSON.stringify(value ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
 }
 
 function clampLimit(value, fallback = DEFAULT_LOG_LIMIT, max = MAX_LOG_LIMIT) {
@@ -48,15 +25,6 @@ function clampLimit(value, fallback = DEFAULT_LOG_LIMIT, max = MAX_LOG_LIMIT) {
 function truncateText(value = '', maxLength = 500) {
   const text = toSafeText(value)
   return text.length > maxLength ? `${text.slice(0, maxLength)}...` : text
-}
-
-function redactText(value = '') {
-  return truncateText(value, 800)
-    .replace(URL_PATTERN, '[url]')
-    .replace(WINDOWS_PATH_PATTERN, '[path]')
-    .replace(UNIX_PATH_PATTERN, '$1[path]')
-    .replace(BEARER_TOKEN_PATTERN, '$1[redacted]')
-    .replace(SENSITIVE_TEXT_ASSIGNMENT_PATTERN, '$1[redacted]')
 }
 
 function hasConfiguredValue(value) {
@@ -76,7 +44,7 @@ function sanitizeValue(value, key = '') {
     return value.map((item) => sanitizeValue(item)).filter((item) => typeof item !== 'undefined')
   }
   if (!value || typeof value !== 'object') {
-    return typeof value === 'string' ? redactText(value) : value
+    return typeof value === 'string' ? redactToolText(value, 800) : value
   }
   const result = {}
   for (const [entryKey, entryValue] of Object.entries(value)) {

@@ -6,7 +6,7 @@
  */
 
 import fs from 'fs-extra'
-import { isPathInside } from './pathSafety.js'
+import { isPathInsideOrEqual } from './pathSafety.js'
 import { COVERAGE_LEDGER_STATUS } from './coverageLedger.js'
 import {
   MERGE_POLICY_NOT_SUPPORTED_CODE,
@@ -87,7 +87,7 @@ export async function validatePlanCompleteness(basePlan = {}, context = {}) {
   if (targetRoot) {
     for (const op of operations) {
       if (op.targetPath) {
-        const isSafe = isPathInside(targetRoot, op.targetPath)
+        const isSafe = isPathInsideOrEqual(targetRoot, op.targetPath)
         if (!isSafe) {
           errors.push({
             type: 'path_out_of_bounds',

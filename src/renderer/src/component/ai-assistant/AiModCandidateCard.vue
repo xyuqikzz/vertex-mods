@@ -1,4 +1,6 @@
 <script setup>
+import { formatDateTime as formatLocalizedDateTime } from '@renderer/utils/format.js'
+
 import { useI18n } from 'vue-i18n'
 const { t: uiText } = useI18n()
 
@@ -73,12 +75,7 @@ function formatDownloads(value) {
 }
 
 function formatDate(value) {
-  if (!value) return ''
-  const numeric = Number(value)
-  const date = new Date(Number.isFinite(numeric) ? (numeric < 1e12 ? numeric * 1000 : numeric) : value)
-  if (Number.isNaN(date.getTime())) return ''
-  const pad = (part) => String(part).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+  return formatLocalizedDateTime(value || '', { kind: 'date', empty: '', autoTimestamp: true })
 }
 
 function toggleDetail() {

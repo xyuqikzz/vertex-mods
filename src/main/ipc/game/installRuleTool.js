@@ -9,7 +9,7 @@ import { normalizeInstallPostInstallSteps } from './install-engine/lifecycle/ste
 import { buildLifecycleCommandInvocation } from './install-engine/lifecycle/commandInvocation.js'
 import { isLifecycleCommandAction } from './install-engine/lifecyclePolicy.js'
 import { compileInstallRuleObject } from '../../../shared/installation/install-rule-compiler.js'
-import { isPathInside as isSafePathInside } from './install-engine/pathSafety.js'
+import { isPathInsideOrEqual } from './install-engine/pathSafety.js'
 import {
   normalizeExtensionList,
   resolveFirstDefinedValue
@@ -21,6 +21,8 @@ import {
   applyInstallRulePostInstallSteps as runInstallRulePostInstallSteps,
   normalizeInstallPostInstallBaseType
 } from './install-engine/installLifecycleRunner.js'
+import { normalizeLaunchArgumentList } from '../../../shared/installation/launch-arguments.js'
+import { resolveDriveDownloadRoot } from '../../utils/download-root.js'
 
 // 集中放置来源安装规则识别逻辑，避免 method.js 持续膨胀。
 const INSTALL_RULE_PREPARED_ROOT_NAME = '__vertex_install_rule__'
@@ -451,9 +453,7 @@ function toPathParts(relativePath = '') {
   return text ? text.split('/') : []
 }
 
-export function isPathInside(parentPath = '', childPath = '') {
-  return isSafePathInside(parentPath, childPath)
-}
+export { isPathInsideOrEqual }
 
 export async function ensureDirectory(pathValue = '') {
   if (!pathValue) return false
@@ -488,19 +488,7 @@ export function normalizeInstallFolderName(value = '') {
 }
 
 export function getDefaultDownloadRootPath(basePath = userPath) {
-  const safeBasePath = String(basePath || '').trim()
-
-  try {
-    const resolvedBasePath = safeBasePath ? path.resolve(safeBasePath) : path.resolve(userPath)
-    const driveRoot = String(path.parse(resolvedBasePath).root || '').trim()
-    if (driveRoot) {
-      return path.join(driveRoot, 'Vertex', 'dow')
-    }
-  } catch (error) {
-    console.log('安装任务默认下载路径解析失败，回退到用户目录', error)
-  }
-
-  return path.join(userPath, 'download')
+  return resolveDriveDownloadRoot(basePath, userPath) || path.join(userPath, 'download')
 }
 
 function getConfiguredDownloadRootPath() {
@@ -573,15 +561,6 @@ function resolveInstallTargetBoundaryRoot(targetBaseType = 'game', gameRoot = ''
     targetBaseType: 'game',
     targetBoundaryRoot: path.resolve(String(gameRoot || ''))
   }
-}
-
-function normalizeLaunchArgumentList(value = []) {
-  if (Array.isArray(value)) {
-    return value.map((item) => String(item ?? '').trim()).filter(Boolean)
-  }
-
-  const text = String(value ?? '').trim()
-  return text ? [text] : []
 }
 
 function normalizeNexusLaunchAction(value = '', defaultValue = 'inject_mod') {
@@ -743,7 +722,7 @@ function resolveInstallRuleEnableExecutableTarget({
   }
 
   const resolvedExecutablePath = path.resolve(baseRoot, ...toPathParts(executableRelativePath))
-  if (!isPathInside(boundaryRoot, resolvedExecutablePath)) {
+  if (!isPathInsideOrEqual(boundaryRoot, resolvedExecutablePath)) {
     throw new Error('识别到不安全的模组启用 EXE 路径，已阻止安装')
   }
 
@@ -832,7 +811,7 @@ function resolveInstallTargetLocation({ targetRule = {}, gameRoot = '', packageF
     targetRoot = path.resolve(safeGameRoot, ...toPathParts(targetPathText))
   }
 
-  if (!isPathInside(targetBoundaryRoot, targetRoot)) {
+  if (!isPathInsideOrEqual(targetBoundaryRoot, targetRoot)) {
     throw new Error('识别到不安全的安装目标路径，已阻止安装')
   }
 

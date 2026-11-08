@@ -9,7 +9,7 @@ import {
   resolveFirstDefinedValue,
   toSafeText
 } from './contracts.js'
-import { isPathInside, normalizeSafeRelativePath } from './pathSafety.js'
+import { isPathInsideOrEqual, normalizeSafeRelativePath } from './pathSafety.js'
 
 export function normalizePathLike(value = '') {
   return normalizeRelativeRulePath(value)
@@ -169,7 +169,7 @@ export async function resolveRuleTargetLocation(rule = {}, context = {}, package
         : path.resolve(safeGameRoot, ...toPathParts(targetPathText))
   }
 
-  if (!isPathInside(targetBoundaryRoot, targetRoot)) {
+  if (!isPathInsideOrEqual(targetBoundaryRoot, targetRoot)) {
     throw new Error('识别到不安全的安装目标路径，已阻止安装')
   }
 
@@ -242,7 +242,7 @@ export async function resolveRouteTargetLocation(route = {}, context = {}) {
     targetRelativePath === '.'
       ? targetBoundaryRoot
       : path.resolve(targetBoundaryRoot, ...toPathParts(targetRelativePath))
-  if (!isPathInside(targetBoundaryRoot, targetRoot)) {
+  if (!isPathInsideOrEqual(targetBoundaryRoot, targetRoot)) {
     throw new Error('route 目标路径越界，已阻止安装')
   }
 

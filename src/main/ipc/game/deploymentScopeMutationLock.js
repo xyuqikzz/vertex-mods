@@ -1,3 +1,4 @@
+import { toTrimmedString as toSafeText, toSafeNumber } from '../../../shared/utils/values.js'
 import { AsyncLocalStorage } from 'node:async_hooks'
 
 const activeScopeLocks = new Map()
@@ -6,15 +7,6 @@ const operationContext = new AsyncLocalStorage()
 
 export function withDeploymentOperationContext(context, callback) {
   return operationContext.run(context, callback)
-}
-
-function toSafeText(value = '') {
-  return String(value ?? '').trim()
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
 }
 
 export function normalizeDeploymentScopeForLock(scope = {}) {

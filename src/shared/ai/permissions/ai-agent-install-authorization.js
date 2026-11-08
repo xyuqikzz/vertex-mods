@@ -1,3 +1,4 @@
+import { toTextOrFallback as toSafeText, toSafeNumber, toPlainJson } from '../../utils/values.js'
 export const STANDARD_PREFLIGHT_AUTHORIZATION_FIELD = 'standardPreflightAuthorization'
 export const STANDARD_PREFLIGHT_AUTHORIZATION_TYPE = 'standard_preflight'
 
@@ -13,25 +14,6 @@ const RUNTIME_INSTALL_FIELD_SET = new Set([
   'previewToken',
   'nexus_preview_token'
 ])
-
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || fallback
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
-
-function toPlainJson(value, fallback = {}) {
-  try {
-    const text = JSON.stringify(value ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
-}
 
 function isPlainObject(value) {
   return !!value && typeof value === 'object' && !Array.isArray(value)

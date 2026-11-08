@@ -1,3 +1,4 @@
+import { toSafeText, toPlainJson } from '../../../../shared/utils/values.js'
 import { createRollbackPlan, executeRollbackAction } from './tools/rollbackTool.js'
 import { resolveAiAgentOutcome } from '../../../../shared/ai/conversation/ai-agent-outcome.js'
 
@@ -17,11 +18,6 @@ const TERMINAL_STAGES = new Set([
   AGENT_TASK_ACTION_STAGE.ROLLED_BACK
 ])
 
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || String(fallback ?? '').trim()
-}
-
 function isTaskTerminal(task = {}) {
   return TERMINAL_STAGES.has(toSafeText(task.stage))
 }
@@ -38,15 +34,6 @@ function createMockEvent(event = null) {
 
 function resolveLinkedJobId(task = {}, payload = {}) {
   return toSafeText(payload.jobId || payload.job_id || task.linkedJobId || task.linked_job_id)
-}
-
-function toPlainJson(value, fallback = {}) {
-  try {
-    const text = JSON.stringify(value ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
 }
 
 function resolveRetryRequest(task = {}) {

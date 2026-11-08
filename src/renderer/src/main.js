@@ -23,8 +23,6 @@ import router from './router'
 const pinia = createPinia()
 pinia.use(piniaPluginPersistedstate)
 
-import imageViewer from './plugins/imageViewer'
-
 async function startRenderer() {
   await waitForElectronBridge()
   await bootstrapAccount()
@@ -35,8 +33,6 @@ async function startRenderer() {
   app.use(pinia)
   installAntDesignComponents(app)
   installConfirmDialog(Modal)
-  // 注册插件
-  app.use(imageViewer)
   app.component('AppImage', AppImage)
   initStatisticsTracker({ app, router })
   app.mount('#app')

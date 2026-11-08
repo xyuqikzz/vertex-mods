@@ -1,24 +1,12 @@
 import {
+  toTrimmedString as toSafeText,
+  toSafeNumber,
+  pickFirstText
+} from '../../../shared/utils/values.js'
+import {
   normalizeSourcePlatform,
   resolveSourcePlatformLabel
 } from '../../../shared/sources/source-platform-registry.js'
-
-function toSafeText(value = '') {
-  return String(value ?? '').trim()
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
-
-function pickFirstText(...values) {
-  for (const value of values) {
-    const text = toSafeText(value)
-    if (text) return text
-  }
-  return ''
-}
 
 function normalizeSource(value = '') {
   return normalizeSourcePlatform(value)

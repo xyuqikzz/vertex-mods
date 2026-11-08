@@ -1,3 +1,4 @@
+import { toNullishFallbackText, toSafeNumber } from '../../../../shared/utils/values.js'
 import { clientI18n } from '../../i18n/index.js'
 const uiText = (key, params) => clientI18n.i18n.global.t(key, params)
 const FAILURE_STAGE_LABELS = Object.freeze({
@@ -19,12 +20,7 @@ const FAILURE_STAGE_LABELS = Object.freeze({
 })
 
 function toSafeText(value = '', fallback = '') {
-  return String(value ?? fallback).trim()
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
+  return toNullishFallbackText(value, fallback)
 }
 
 function firstText(...values) {

@@ -1,4 +1,5 @@
-import crypto from 'node:crypto'
+import { toSafeText, toSafeNumber } from '../../../../../shared/utils/values.js'
+import { hashLocalPath } from './toolTextPrivacy.js'
 import path from 'node:path'
 import fs from 'fs-extra'
 import { assertLocalAgentPath, validateGameRoot } from '../pathAccess.js'
@@ -8,21 +9,6 @@ import {
   normalizeSourcePlatform
 } from '../../../../../shared/sources/source-platform-registry.js'
 import { saveInstallRuleConfigTool } from './installRuleConfigWriterTool.js'
-
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || String(fallback ?? '').trim()
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
-
-function hashPath(value = '') {
-  const text = toSafeText(value)
-  return text ? crypto.createHash('sha1').update(path.resolve(text).toLowerCase()).digest('hex').slice(0, 12) : ''
-}
 
 function assertSupportedSource(sourcePlatform = '') {
   if (sourcePlatform === 'aggregate') {
@@ -94,8 +80,8 @@ function createPathSummary(rootPath = '', exePath = '') {
     rootConfigured: !!safeRootPath,
     rootBasename: safeRootPath ? path.basename(safeRootPath) : '',
     exeBasename: safeExePath ? path.basename(safeExePath) : '',
-    rootPathHash: hashPath(safeRootPath),
-    exePathHash: hashPath(safeExePath)
+    rootPathHash: hashLocalPath(safeRootPath),
+    exePathHash: hashLocalPath(safeExePath)
   }
 }
 

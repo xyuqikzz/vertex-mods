@@ -1,3 +1,4 @@
+import { toSafeNumber } from '../../../shared/utils/values.js'
 import { clientI18n } from '../i18n/index.js'
 const uiText = (key, params) => clientI18n.i18n.global.t(key, params)
 import { createMainHttp } from './main-network.js'
@@ -12,11 +13,6 @@ const FICSIT_SORT_MAP = Object.freeze({
   updated_desc: { orderBy: 'updated_at', order: 'desc' },
   name_asc: { orderBy: 'name', order: 'asc' }
 })
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
 
 function resolveSortConfig(sort) {
   const key = String(sort || '')

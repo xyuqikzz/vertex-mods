@@ -613,10 +613,13 @@ defineOptions({ name: 'DevUiComponents' })
       </div>
     </PageBody>
 
-    <VxDrawer v-model="showDrawer" :title="$t('ui.readOnlyDetailsDrawer')" :subtitle="$t('ui.600pxCloseWithEscOrTheBackdrop')">
+    <VxDrawer v-model="showDrawer" data-testid="keyboard-drawer" :title="$t('ui.readOnlyDetailsDrawer')" :subtitle="$t('ui.600pxCloseWithEscOrTheBackdrop')">
       <p class="component-lab-drawer-text">
         {{ $t('ui.drawersShowReadOnlyDetailsSuchAsRulesAndResources') }}
       </p>
+      <VxInput :label="$t('ui.readOnlyPath')" :model-value="'Vertex'" readonly data-testid="drawer-readonly" />
+      <VxButton disabled>{{ $t('ui.disabled') }}</VxButton>
+      <VxButton data-testid="drawer-nested-modal" @click="showCommonDialog = true">{{ $t('ui.sharedStyleDialog') }}</VxButton>
       <p v-for="index in 24" :key="index" class="component-lab-drawer-text">
         {{ $t('ui.line') }} {{ index }} {{ $t('ui.rowsOfContentToCheckScrolling') }}
       </p>
@@ -629,6 +632,7 @@ defineOptions({ name: 'DevUiComponents' })
 
     <VxModal
       v-model="showCommonDialog"
+      data-testid="keyboard-modal"
       :title="
         commonDialogLongHeading
           ? $t('ui.installationConfigurationAndResourceReviewLongTitlesWrapWhileKeeping')

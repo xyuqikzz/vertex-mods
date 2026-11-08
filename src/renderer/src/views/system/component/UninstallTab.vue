@@ -1,4 +1,6 @@
 <script setup>
+import { formatBytes as formatByteSize } from '@renderer/utils/format.js'
+
 import { toolText as tt } from '@renderer/i18n/tool-text.js'
 
 import { contentLocale } from '@renderer/i18n/content.js'
@@ -296,13 +298,8 @@ function formatInstallDate(rawValue) {
   return text
 }
 
-function formatSize(kb) {
-  const num = Number(kb)
-  if (!num || Number.isNaN(num)) return '--'
-  if (num < 1024) return `${Math.round(num)} KB`
-  const mb = num / 1024
-  if (mb < 1024) return `${mb.toFixed(1)} MB`
-  return `${(mb / 1024).toFixed(1)} GB`
+function formatSize(value) {
+  return formatByteSize(value, { inputUnit: 'KB', minUnit: 'KB', maxUnit: 'GB', empty: '--' })
 }
 
 function canUninstall(item) {

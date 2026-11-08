@@ -1,12 +1,7 @@
-import ipcRenderer from '@renderer/common/ipcRenderer.js'
-import { sanitizeIpcPayload } from '@renderer/utils/ipc-payload.js'
+import { invokeSafe as invokeIpc } from '@renderer/common/ipcRenderer.js'
 
 export const OFFLINE_PACK_IMPORT_EVENT = 'vertex:open-offline-pack'
 export const OFFLINE_PACK_EXPORT_EVENT = 'vertex:export-offline-pack'
-
-function invokeIpc(channel, payload = {}, fallback = {}) {
-  return ipcRenderer.invoke(channel, sanitizeIpcPayload(payload, fallback))
-}
 
 export function estimateVxpackExportSize(payload = {}) {
   return invokeIpc('vxpack:estimateExportSize', payload)

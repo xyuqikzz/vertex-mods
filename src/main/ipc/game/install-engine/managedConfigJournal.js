@@ -1,7 +1,11 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { createPlanningPathChecker, normalizeSafeRelativePath, isPathInside } from './pathSafety.js'
+import {
+  createPlanningPathChecker,
+  normalizeSafeRelativePath,
+  isPathInsideOrEqual
+} from './pathSafety.js'
 import { createConfigDocument, configFieldKey, sameConfigValue } from './managedConfigDocument.js'
 import { InstallEngineError } from './installEngineError.js'
 import { resolveTargetBoundaryRoot } from './targetResolver.js'
@@ -78,7 +82,7 @@ async function loadJournal(file, journalRoot, target, boundary, { readOnly = fal
     journal.target !== target ||
     (journal.boundary !== boundary && !(readOnly && allowAncestorBoundary &&
       typeof journal.boundary === 'string' && path.isAbsolute(journal.boundary) &&
-      isPathInside(journal.boundary, boundary))) ||
+      isPathInsideOrEqual(journal.boundary, boundary))) ||
     !Array.isArray(journal.fields)
   )
     fail('配置恢复日志与目标不一致')
@@ -507,7 +511,7 @@ export async function recoverManagedConfigOwners({
       ].find((root) => path.resolve(root).toLowerCase() === String(raw.boundary).toLowerCase())
       if (
         !boundary ||
-        !isPathInside(boundary, raw.target) ||
+        !isPathInsideOrEqual(boundary, raw.target) ||
         `${hash(String(raw.target).toLowerCase())}.json` !== name
       )
         fail('配置日志缺少可信游戏边界，保留等待处理')

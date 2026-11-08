@@ -1,14 +1,5 @@
+import { toSafeNumber, toTextOrFallback as toSafeText } from '../../../../shared/utils/values.js'
 import dbInstance from '../../dbInstance.js'
-
-function toSafeNumber(value, defaultValue = 0) {
-  const result = Number(value)
-  return Number.isFinite(result) ? result : defaultValue
-}
-
-function toSafeText(value, defaultValue = '') {
-  const text = String(value ?? '').trim()
-  return text || defaultValue
-}
 
 function normalizeDomainName(value, defaultValue = '') {
   const text = toSafeText(value, defaultValue)

@@ -1,10 +1,9 @@
+import { invokeSafe } from '@renderer/common/ipcRenderer.js'
 import { clientI18n } from '../../../i18n/index.js'
 const uiText = (key, params) => clientI18n.i18n.global.t(key, params)
-import ipcRenderer from '@renderer/common/ipcRenderer.js'
-import { sanitizeIpcPayload } from '@renderer/utils/ipc-payload.js'
 
 function invokeVamHub(channel, payload = {}, fallback = {}) {
-  return ipcRenderer.invoke(channel, sanitizeIpcPayload(payload, fallback))
+  return invokeSafe(channel, payload, fallback)
 }
 
 function assertVamHubSuccess(result, fallbackMessage = 'VAM-Hub 请求失败') {

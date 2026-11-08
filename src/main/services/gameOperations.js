@@ -1,3 +1,4 @@
+import { toSafeNumber } from '../../shared/utils/values.js'
 import { runModPriorityTransaction } from './modPriorityTransaction.js'
 import { inspectPackageInstallability } from './packageInstallability.js'
 import { transitionManagedConfigs, recoverManagedConfigOwners } from '../ipc/game/install-engine/managedConfigJournal.js'
@@ -32,7 +33,20 @@ import store from '../storage/store/index.js'
 import { StagingManager } from '../utils/stagingManager.js'
 import { buildOccupiedFilesMessage, collectStructureFilePaths, inspectFileOccupancy } from '../utils/fileOccupancy.js'
 import { normalizeGameSourceMeta, upsertGameRecord } from '../db/games/gameRecord.js'
-import { buildInstallRuleRecognitionSummary as buildNexusInstallRecognitionSummary, applyInstallRuleLifecycleSteps, applyInstallRulePostInstallSteps, collectDirectorySnapshot, ensureDirectory, isPathInside, logInstallRuleDebug as logNexusInstallRuleDebug, normalizeInstallFolderName, normalizeInstallUsageType, normalizeSourceDomainName as normalizeNexusDomainName, normalizeResolvedInstallPlan as normalizeResolvedNexusInstallPlan, resolveCompiledInstallRule as resolveCompiledNexusInstallRule } from '../ipc/game/installRuleTool.js'
+import {
+  buildInstallRuleRecognitionSummary as buildNexusInstallRecognitionSummary,
+  applyInstallRuleLifecycleSteps,
+  applyInstallRulePostInstallSteps,
+  collectDirectorySnapshot,
+  ensureDirectory,
+  isPathInsideOrEqual,
+  logInstallRuleDebug as logNexusInstallRuleDebug,
+  normalizeInstallFolderName,
+  normalizeInstallUsageType,
+  normalizeSourceDomainName as normalizeNexusDomainName,
+  normalizeResolvedInstallPlan as normalizeResolvedNexusInstallPlan,
+  resolveCompiledInstallRule as resolveCompiledNexusInstallRule
+} from '../ipc/game/installRuleTool.js'
 import { hasSourceInstallRuleCapability, inspectSourceInstallPlanByEngine, resolveCachedSourceInstallPreviewPlan, resolveSourceInstallPlanByEngine, assertSourceInstallPlanCurrent } from '../ipc/game/install-engine/index.js'
 import { resolveKnownGameRoot } from '../ipc/game/game-root-engine/ruleKernel.js'
 import { requestLifecycleAuthorization as requestLifecycleAuthorizationImpl } from '../ipc/game/install-engine/lifecycleAuthorization.js'
@@ -205,11 +219,6 @@ function parseJsonObjectSafe(value) {
   } catch {
     return {}
   }
-}
-
-function toSafeNumber(value, defaultValue = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : defaultValue
 }
 
 function getDownloadStorageContext(data = {}) {
@@ -1427,7 +1436,7 @@ async function cleanupManagedEmptyParentDirs(targetPath = '') {
 
   let currentPath = path.dirname(safeTargetPath)
   while (currentPath && currentPath !== workspaceRoot) {
-    if (!isPathInside(workspaceRoot, currentPath)) {
+    if (!isPathInsideOrEqual(workspaceRoot, currentPath)) {
       break
     }
 
@@ -1616,7 +1625,7 @@ function resolveRelativeTargetFilePath(targetRoot = '', relativePath = '') {
   }
 
   const targetPath = path.resolve(safeTargetRoot, ...normalizedRelativePath)
-  return isPathInside(safeTargetRoot, targetPath) ? targetPath : ''
+  return isPathInsideOrEqual(safeTargetRoot, targetPath) ? targetPath : ''
 }
 
 async function resolveRunnableFileInfoFromDeploySource(sourceRoot = '', targetRoot = '') {
@@ -2880,7 +2889,7 @@ async function installModsExecuteV2(event, filePath, data, iType) {
                 const resolvedOldPath = path.resolve(oldPath)
                 if (
                   resolvedOldPath === path.resolve(stagingRoot) ||
-                  !isPathInside(stagingRoot, resolvedOldPath) ||
+                  !isPathInsideOrEqual(stagingRoot, resolvedOldPath) ||
                   !isRealPathInside(stagingRoot, resolvedOldPath)
                 )
                   return
@@ -2896,8 +2905,8 @@ async function installModsExecuteV2(event, filePath, data, iType) {
                     ).trim()
                     return (
                       otherPath &&
-                      (isPathInside(resolvedOldPath, otherPath) ||
-                        isPathInside(otherPath, resolvedOldPath))
+                      (isPathInsideOrEqual(resolvedOldPath, otherPath) ||
+                        isPathInsideOrEqual(otherPath, resolvedOldPath))
                     )
                   })
                 if (shared.length) {

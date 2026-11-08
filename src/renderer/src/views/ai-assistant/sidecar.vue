@@ -1,10 +1,12 @@
 <script setup>
+import ipcRenderer, { invokeSafe } from '@renderer/common/ipcRenderer.js'
+
 import { useI18n } from 'vue-i18n'
 const { t: uiText } = useI18n()
 
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { CloseOutlined, DeleteOutlined, HistoryOutlined, PlusOutlined } from '@ant-design/icons-vue'
-import ipcRenderer from '@renderer/common/ipcRenderer.js'
+
 import PageBody from '@renderer/component/page-body.vue'
 import { VxButton, VxConfirmModal } from '@renderer/component/vertex-ui'
 import { $message } from '@renderer/common/message.js'
@@ -128,15 +130,13 @@ async function requestNexusManualDownloadInMainWindow(plan = null) {
   try {
     const targetPlan = sanitizeIpcPayload(plan || aiAssistantStore.installPlan, null)
     const storeSnapshot = await aiAssistantStore.syncAssistantStoreSnapshot({ allowEmpty: true })
-    const response = await ipcRenderer.invoke(
+    const response = await invokeSafe(
       'ai-assistant-window:request-nexus-manual-download',
-      sanitizeIpcPayload(
-        {
-          plan: targetPlan,
-          storeSnapshot
-        },
-        {}
-      )
+      {
+        plan: targetPlan,
+        storeSnapshot
+      },
+      {}
     )
     if (response?.success === false) {
       console.error('主窗口打开 Nexus 手动下载助手失败:', response?.message)

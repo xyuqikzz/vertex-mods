@@ -6,12 +6,6 @@ export function normalizeComparablePath(value = '') {
   return path.resolve(String(value || '')).replace(/[\\/]+$/, '').toLowerCase()
 }
 
-export function isPathInside(candidatePath, rootPath) {
-  const candidate = normalizeComparablePath(candidatePath)
-  const root = normalizeComparablePath(rootPath)
-  return candidate !== root && candidate.startsWith(`${root}${path.sep}`)
-}
-
 export function assertSafeRemovablePath(targetPath = '') {
   const resolved = path.resolve(String(targetPath || ''))
   const parsed = path.parse(resolved)

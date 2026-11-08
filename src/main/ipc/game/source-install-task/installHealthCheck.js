@@ -1,6 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import { HEALTH_STATUS, ITEM_STATE, parseJsonObject, toSafeText } from './contracts.js'
+import { isPathInsideOrEqual } from '../../../utils/path-boundary.js'
 
 function createCheck(
   key = '',
@@ -55,12 +56,6 @@ function normalizeExpectedPath(value = '') {
     .split('/')
     .filter((part) => part && part !== '.')
     .join('/')
-}
-
-function isPathInsideOrEqual(rootPath = '', candidatePath = '') {
-  if (!rootPath || !candidatePath) return false
-  const relative = path.relative(path.resolve(rootPath), path.resolve(candidatePath))
-  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))
 }
 
 function resolveExpectedPath(relativePath = '', installPlan = {}, job = {}) {

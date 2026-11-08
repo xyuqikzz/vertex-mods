@@ -1,14 +1,10 @@
+import { toTextOrFallback as toSafeText } from '../../../../shared/utils/values.js'
 import {
   analyzeSourcePath,
   analyzeSourcePaths as analyzeSourcePathsBase
 } from '../local-mod-import/analyzeService.js'
 import { collectBatchDuplicatePaths, validateManagedSourcePath } from './safetyService.js'
 import { LOCAL_MOD_MANAGER_ERROR_CODE } from './localModManagerResult.js'
-
-function toSafeText(value, fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || fallback
-}
 
 function normalizePathItems(payload = {}) {
   if (Array.isArray(payload.paths)) {

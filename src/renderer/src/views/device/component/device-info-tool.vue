@@ -1,4 +1,6 @@
 <script setup>
+import { formatBytes as formatByteSize } from '@renderer/utils/format.js'
+
 import { toolText as tt, toolMessage as tm } from '@renderer/i18n/tool-text.js'
 
 import { computed, onMounted, onActivated, onDeactivated, onBeforeUnmount, ref } from 'vue'
@@ -160,17 +162,8 @@ function parseSizeToBytes(text) {
   return value * (unitMap[match[2].toUpperCase()] || 1)
 }
 
-function formatSize(bytes) {
-  if (!bytes) return ''
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  let value = bytes
-  let index = 0
-  while (value >= 1024 && index < units.length - 1) {
-    value /= 1024
-    index += 1
-  }
-  const numberText = value >= 10 ? value.toFixed(0) : value.toFixed(1)
-  return `${numberText.replace(/\.0$/, '')}${units[index]}`
+function formatSize(value) {
+  return formatByteSize(value, { empty: '' })
 }
 
 function getDiskName(drive) {

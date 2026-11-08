@@ -1,4 +1,6 @@
 <script setup>
+import { formatBytes as formatByteSize } from '@renderer/utils/format.js'
+
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import FileIcons from 'file-icons-vue'
@@ -59,13 +61,8 @@ const confirmText = computed(() => {
   return t('taskCenter.downloads.removeConfirm')
 })
 
-function formatFileSize(bytes) {
-  const value = Number(bytes || 0)
-  if (!value) return '0 MB'
-  const k = 1024
-  const sizes = ['B', 'KB', 'MB', 'GB']
-  const index = Math.min(sizes.length - 1, Math.floor(Math.log(value) / Math.log(k)))
-  return `${parseFloat((value / Math.pow(k, index)).toFixed(2))} ${sizes[index]}`
+function formatFileSize(value) {
+  return formatByteSize(value, { maxUnit: 'GB', decimals: 2, empty: '0 MB' })
 }
 
 function remainingTime(item = {}) {

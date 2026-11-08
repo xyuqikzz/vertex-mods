@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { isPathInside, isRealPathInside } from '../ipc/game/install-engine/pathSafety.js'
+import { isPathInsideOrEqual, isRealPathInside } from '../ipc/game/install-engine/pathSafety.js'
 
 const profileLocks = new Map()
 const mutationContext = new AsyncLocalStorage()
@@ -35,7 +35,7 @@ function safeChild(root, relative) {
   const target = path.resolve(root, relative)
   if (
     target === path.resolve(root) ||
-    !isPathInside(root, target) ||
+    !isPathInsideOrEqual(root, target) ||
     !isRealPathInside(root, target)
   ) {
     throw new Error(`模组文件超出安装目录：${relative}`)

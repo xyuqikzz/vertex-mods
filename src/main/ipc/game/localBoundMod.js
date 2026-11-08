@@ -1,6 +1,7 @@
+import { sha1Hex } from '../../utils/hash.js'
+import { toTrimmedString as toSafeText, toSafeNumber } from '../../../shared/utils/values.js'
 import { nativeText } from '../../services/uiLanguage.js'
 import { dialog } from 'electron'
-import crypto from 'crypto'
 import fs from 'fs-extra'
 import os from 'os'
 import path from 'path'
@@ -13,46 +14,18 @@ import {
 } from '../../db/mods/mods.js'
 import { getGameDataByAppId, getModListByAppIdSql } from '../../db/games/game.js'
 import { formatChinaTime } from '../tool.js'
+import { parseJsonArray, parseJsonObject } from '../../../shared/utils/json-values.js'
 
 const LOCAL_BINDING_SCHEMA_VERSION = 2
 const LOCAL_BINDING_FLAG = 'local_binding'
 const LOCAL_BINDING_INSTALL_MODEL = 'bound'
 
-function toSafeText(value) {
-  return String(value ?? '').trim()
-}
-
-function toSafeNumber(value, defaultValue = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : defaultValue
-}
-
 function toSafeObject(value) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : {}
 }
 
-function parseJsonObject(value = '') {
-  if (value && typeof value === 'object' && !Array.isArray(value)) return value
-  try {
-    const parsed = JSON.parse(String(value || '{}'))
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
-  } catch {
-    return {}
-  }
-}
-
-function parseJsonArray(value = '') {
-  if (Array.isArray(value)) return value
-  try {
-    const parsed = JSON.parse(String(value || '[]'))
-    return Array.isArray(parsed) ? parsed : []
-  } catch {
-    return []
-  }
-}
-
 function hashText(value = '') {
-  return crypto.createHash('sha1').update(String(value || '')).digest('hex')
+  return sha1Hex(value)
 }
 
 function normalizeSource(value = '') {

@@ -1,4 +1,6 @@
 <script setup>
+import ipcRenderer, { invokeSafe } from '@renderer/common/ipcRenderer.js'
+
 const { t: uiText } = useI18n()
 
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -10,7 +12,7 @@ import { standaloneDownloads } from '../../../../shared/tasks/task-center-counts
 import PageBody from '@renderer/component/page-body.vue'
 import { VxButton, VxConfirmModal } from '@renderer/component/vertex-ui'
 import { ToolIcon } from '@renderer/component/tool-page'
-import ipcRenderer from '@renderer/common/ipcRenderer.js'
+
 import { $message } from '@renderer/common/message.js'
 import { useIpc } from '@renderer/hooks/useIpc.js'
 import { useMenuName } from '@renderer/hooks/useMenuName.js'
@@ -858,10 +860,7 @@ async function diagnoseFailedTask(task) {
   operatingTaskIds.value = new Set([...operatingTaskIds.value, task.id])
   try {
     publishAiPageContext()
-    await ipcRenderer.invoke(
-      'ai-assistant-window:open',
-      sanitizeIpcPayload({ source: 'failed-install-task' }, {})
-    )
+    await invokeSafe('ai-assistant-window:open', { source: 'failed-install-task' }, {})
     const result = await aiAssistantStore.sendMessage(buildInstallFailureRecoveryPrompt(task))
     if (result?.accepted === false) $message.warning(t('taskCenter.feedback.aiNotStarted'))
   } catch (error) {

@@ -1,10 +1,8 @@
+import { toTrimmedString as toSafeText } from '../../../shared/utils/values.js'
+import { isPathInsideOrEqual } from '../../utils/path-boundary.js'
 import path from 'path'
 
 export const THUNDERSTORE_STORAGE_DIRECTORY = 'Thunderstore'
-
-function toSafeText(value = '') {
-  return String(value ?? '').trim()
-}
 
 function normalizePathKey(value = '') {
   const safeValue = toSafeText(value)
@@ -65,10 +63,9 @@ export function resolveThunderstoreStoragePaths(downloadPath = '') {
   }
 }
 
-export function isPathInsideRoot(targetPath = '', rootPath = '') {
-  const targetKey = normalizePathKey(targetPath)
-  const rootKey = normalizePathKey(rootPath)
-  return !!targetKey && !!rootKey && (targetKey === rootKey || targetKey.startsWith(`${rootKey}\\`))
+// 存储记录里的路径先去首尾空白再比较；父路径在前，相同路径也算在内。
+export function isStoredPathInsideOrEqual(parentPath = '', childPath = '') {
+  return isPathInsideOrEqual(toSafeText(parentPath), toSafeText(childPath))
 }
 
 export function normalizePathMappings(mappings = []) {

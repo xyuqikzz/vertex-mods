@@ -1,4 +1,5 @@
-import crypto from 'node:crypto'
+import { toSafeText, toSafeNumber, toPlainJson } from '../../../../../shared/utils/values.js'
+import { redactToolText, summarizeLocalPath } from './toolTextPrivacy.js'
 import { inspectPackageInstallability } from '../../../packageInstallability.js'
 import path from 'node:path'
 import { resolveArchiveEvidence, readArchiveZip, readArchiveDocument, readNestedArchiveEntries } from './archiveEvidence.js'
@@ -9,10 +10,7 @@ const DEFAULT_ENTRY_LIMIT = 80
 const MAX_ENTRY_LIMIT = 200
 const SENSITIVE_KEY_PATTERN =
   /api.?key|token|cookie|secret|password|authorization|auth.?header|session/i
-const URL_PATTERN = /https?:\/\/[^\s"'<>]+/g
-const WINDOWS_ABSOLUTE_PATH_PATTERN = /\b[A-Za-z]:[\\/][^\s"'<>]+/g
 const WINDOWS_ABSOLUTE_PATH_DETECT_PATTERN = /\b[A-Za-z]:[\\/][^\s"'<>]+/
-const UNIX_ABSOLUTE_PATH_PATTERN = /(^|\s)(\/(?:Users|home|var|tmp|mnt|Volumes)\/[^\s"'<>]+)/g
 const PRIVATE_PATH_KEY_PATTERN = /file.?path|archive.?path|staging.?path|root.?path|game.?root|target.?path/i
 const ARCHIVE_EXTENSIONS = Object.freeze(new Set(['.zip', '.rar', '.7z']))
 const ARCHIVE_RELATIVE_PATH_ANCHORS = Object.freeze(
@@ -29,29 +27,6 @@ const ARCHIVE_RELATIVE_PATH_ANCHORS = Object.freeze(
   ])
 )
 
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || String(fallback ?? '').trim()
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
-
-function toPlainJson(value, fallback = {}) {
-  try {
-    const text = JSON.stringify(value ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
-}
-
-function hashText(value = '') {
-  return crypto.createHash('sha1').update(String(value || '')).digest('hex').slice(0, 12)
-}
-
 function clampLimit(value) {
   return Math.max(1, Math.min(MAX_ENTRY_LIMIT, toSafeNumber(value, DEFAULT_ENTRY_LIMIT)))
 }
@@ -61,25 +36,8 @@ function getArchiveExtension(archivePath = '') {
 }
 
 function createPathSummary(value = '') {
-  const text = toSafeText(value)
-  if (!text) {
-    return {
-      configured: false
-    }
-  }
-  return {
-    configured: true,
-    basename: path.basename(text),
-    extension: getArchiveExtension(text),
-    pathHash: hashText(path.resolve(text).toLowerCase())
-  }
-}
-
-function redactText(value = '') {
-  return toSafeText(value)
-    .replace(URL_PATTERN, '[url]')
-    .replace(WINDOWS_ABSOLUTE_PATH_PATTERN, '[path]')
-    .replace(UNIX_ABSOLUTE_PATH_PATTERN, '$1[path]')
+  const summary = summarizeLocalPath(value)
+  return summary.configured ? { ...summary, extension: getArchiveExtension(value) } : summary
 }
 
 function sanitizeValue(value, key = '') {
@@ -96,7 +54,7 @@ function sanitizeValue(value, key = '') {
   }
   if (!value || typeof value !== 'object') {
     if (typeof value === 'string') {
-      const text = redactText(value)
+      const text = redactToolText(value)
       return text.length > 500 ? `${text.slice(0, 500)}...` : text
     }
     return value
@@ -180,8 +138,8 @@ function collectStructureEntries(nodes = [], options = {}) {
     if (total > offset && entries.length < limit) {
       entries.push({
         index: total - 1,
-        name: redactText(path.basename(name || relativePath)),
-        relativePath: redactText(relativePath),
+        name: redactToolText(path.basename(name || relativePath)),
+        relativePath: redactToolText(relativePath),
         type,
         extension: path.extname(name || relativePath).toLowerCase(),
         depth,
@@ -289,7 +247,12 @@ export async function inspectInstallArchiveTool(args = {}, ctx = {}, dependencyO
     // Injected structure providers may deliberately use virtual paths in contract tests.
     if (!args.archiveRef && !ctx.sessionId && dependencyOverrides.previewArchiveStructure) {
       evidence = { archivePath: toSafeText(args.archivePath || args.filePath), archiveRef: '' }
-    } else return { success: false, errorCode: error.code || 'archive_inspect_failed', message: redactText(error.message) }
+    } else
+      return {
+        success: false,
+        errorCode: error.code || 'archive_inspect_failed',
+        message: redactToolText(error.message)
+      }
   }
   const { archivePath, archiveRef } = evidence
   if (!archivePath) {
@@ -326,7 +289,13 @@ export async function inspectInstallArchiveTool(args = {}, ctx = {}, dependencyO
     }
   } catch (error) {
     if (error.name === 'AbortError') throw error
-    if (error.code !== 'archive_evidence_budget' || args.entryPath || args.nestedPath?.length) return { success: false, archiveRef, errorCode: error.code || 'archive_inspect_failed', message: redactText(error.message) }
+    if (error.code !== 'archive_evidence_budget' || args.entryPath || args.nestedPath?.length)
+      return {
+        success: false,
+        archiveRef,
+        errorCode: error.code || 'archive_inspect_failed',
+        message: redactToolText(error.message)
+      }
   }
   const previewArchiveStructure = zipEntries ? null : await resolvePreviewArchiveStructure(dependencyOverrides)
   const previewResult = zipEntries ? { success: true, structure: zipEntries.map((entry) => ({ name: entry.entryName, type: entry.isDirectory ? 'directory' : 'file', size: entry.header.size })) } : await previewArchiveStructure(dependencyOverrides.event || null, {

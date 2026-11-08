@@ -6,6 +6,7 @@ import {
   normalizeTextKey,
   toPlainJson
 } from '../values.js'
+import { normalizeFicsitDependencyRecord } from '../../../../../shared/sources/ficsit-dependencies.js'
 import { resolveFicsitVersion } from '../fileMetadata.js'
 import { buildLogoFields } from '../images.js'
 import { fetchSharedRule } from '../../../../ipc/game/sharedRuleClient.js'
@@ -37,47 +38,6 @@ function resolveFicsitGameId(context = {}) {
     ),
     0
   )
-}
-
-function normalizeFicsitDependencyRecord(item = {}) {
-  if (typeof item === 'string') {
-    const modReference = toSafeText(item)
-    if (!modReference) return null
-    return {
-      source: 'ficsit',
-      sourceType: 'ficsit',
-      sourceModKey: modReference,
-      dependencyRole: 'ficsit_requirement',
-      modReference,
-      condition: '',
-      optional: false,
-      name: modReference,
-      version: ''
-    }
-  }
-
-  const source = item && typeof item === 'object' ? item : {}
-  const modReference = pickFirstText(
-    source.modReference,
-    source.mod_reference,
-    source.sourceModKey,
-    source.source_mod_key
-  )
-  if (!modReference) {
-    return null
-  }
-
-  return {
-    source: 'ficsit',
-    sourceType: 'ficsit',
-    sourceModKey: pickFirstText(source.sourceModKey, source.source_mod_key, modReference),
-    dependencyRole: toSafeText(source.dependencyRole || 'ficsit_requirement'),
-    modReference,
-    condition: toSafeText(source.condition || source.requiredVersion),
-    optional: source.optional === true,
-    name: pickFirstText(source.name, source.modName, modReference),
-    version: toSafeText(source.version)
-  }
 }
 
 function normalizeFicsitDependencyRecords(list = []) {

@@ -1,9 +1,10 @@
+import { toNullishFallbackText } from '../../../../../shared/utils/values.js'
 import fs from 'fs'
 import { inspectStandardSourceInstallPlan } from '../../../../ipc/game/standard/orchestrator.js'
 import { createStandardPreflightRequest } from './installPreflightRequest.js'
 
 function toSafeText(value = '', fallback = '') {
-  return String(value ?? fallback).trim()
+  return toNullishFallbackText(value, fallback)
 }
 
 export function summarizeStandardPreflight(result = {}, requestInfo = {}) {

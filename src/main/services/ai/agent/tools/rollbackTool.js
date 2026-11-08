@@ -1,3 +1,4 @@
+import { toSafeText } from '../../../../../shared/utils/values.js'
 import {
   executeDeploymentRollback,
   planDeploymentRollback
@@ -12,11 +13,6 @@ const UNIX_PATH_PATTERN = /(^|[\s:：([{（])((?:\/(?:Users|home|var|tmp|mnt|Vol
 const SENSITIVE_TEXT_ASSIGNMENT_PATTERN =
   /((?:api.?key|access.?token|refresh.?token|token|cookie|secret|password|authorization(?!\s*[:=]\s*bearer\b)|auth.?header|session.?token|signature|credential|xf_[a-z0-9_]+)\s*[:=]\s*)[^\s&;；]+/gi
 const BEARER_TOKEN_PATTERN = /(authorization\s*[:=]\s*bearer\s+)[^\s&;；]+/gi
-
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || String(fallback ?? '').trim()
-}
 
 function toPlainJson(value, fallback = {}) {
   try {

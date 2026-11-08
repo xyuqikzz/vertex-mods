@@ -1,3 +1,6 @@
+import { toSafeText, toSafeNumber, toPlainJson } from '../../../../../../shared/utils/values.js'
+import { parseJsonContainer } from '../../../../../../shared/utils/json-values.js'
+export { toSafeText, toSafeNumber, toPlainJson, parseJsonContainer }
 // 日志值归一化、级别与问题信号。
 
 const LOG_LEVEL_ORDER = Object.freeze({
@@ -8,41 +11,11 @@ const LOG_LEVEL_ORDER = Object.freeze({
   debug: 0
 })
 
-export function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || String(fallback ?? '').trim()
-}
-
-export function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
-
 export function toSafeBoolean(value, fallback = false) {
   if (typeof value === 'boolean') return value
   if (value === 'true') return true
   if (value === 'false') return false
   return fallback
-}
-
-export function toPlainJson(value, fallback = {}) {
-  try {
-    const text = JSON.stringify(value ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
-}
-
-export function parseJsonObject(value, fallback = {}) {
-  if (!value) return fallback
-  if (typeof value === 'object') return toPlainJson(value, fallback)
-  try {
-    const parsed = JSON.parse(String(value))
-    return parsed && typeof parsed === 'object' ? parsed : fallback
-  } catch {
-    return fallback
-  }
 }
 
 export function truncateText(value = '', maxLength = 500) {

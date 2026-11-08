@@ -1,12 +1,8 @@
+import { toTextOrFallback as toSafeText } from '../../../../shared/utils/values.js'
 import path from 'path'
 import { createLocalManagedBinding } from './bindingService.js'
 import { saveLocalModToLibrary, createLocalModInstallTask } from './libraryService.js'
 import { LOCAL_MOD_MANAGER_ERROR_CODE, createFailure } from './localModManagerResult.js'
-
-function toSafeText(value, fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || fallback
-}
 
 function toSafeObject(value) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : {}

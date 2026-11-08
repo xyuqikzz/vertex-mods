@@ -1,13 +1,9 @@
+import { toTextOrFallback as toSafeText } from '../../../../shared/utils/values.js'
 import { nativeText } from '../../../services/uiLanguage.js'
 import { dialog, shell } from 'electron'
 import fs from 'fs-extra'
 import { ARCHIVE_EXTENSIONS } from '../local-mod-import/analyzeService.js'
 import { getLocalModLibraryItem } from '../../../db/mods/localModLibrary.js'
-
-function toSafeText(value, fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || fallback
-}
 
 function normalizePickMode(value = '') {
   const mode = toSafeText(value, 'all').toLowerCase()

@@ -1,3 +1,4 @@
+import { toInvokeEvent } from '../invoke-event.js'
 import { nativeText } from '../../services/uiLanguage.js'
 import { exportLegacySourceRecords } from './legacySourceExport.js'
 import { openInstalledModLocation } from '../../services/modLocation.js'
@@ -236,20 +237,12 @@ export function gameIndex() {
   })
 
   ipcMain.handle('toggleModState', async (event, data) => {
-    const invokeEvent = {
-      ...event,
-      reply: (channel, ...args) => {
-        event.sender.send(channel, ...args)
-      }
-    }
+    const invokeEvent = toInvokeEvent(event)
     return await toggleModState(invokeEvent, data)
   })
 
   ipcMain.handle('mod:bulkAction', async (event, payload = {}) => {
-    const invokeEvent = {
-      ...event,
-      reply: (channel, ...args) => event.sender.send(channel, ...args)
-    }
+    const invokeEvent = toInvokeEvent(event)
     return await executeBulkModAction(invokeEvent, payload)
   })
 
@@ -294,12 +287,7 @@ export function gameIndex() {
   })
 
   ipcMain.handle('saveModPriorityOrder', async (event, payload = {}) => {
-    const invokeEvent = {
-      ...event,
-      reply: (channel, ...args) => {
-        event.sender.send(channel, ...args)
-      }
-    }
+    const invokeEvent = toInvokeEvent(event)
     return await saveModPriorityOrder(invokeEvent, payload)
   })
 
@@ -313,12 +301,7 @@ export function gameIndex() {
 
   ipcMain.handle('installModsExecuteV2', async (event, payload = {}) => {
     const { filePath, data, type = 1 } = payload
-    const invokeEvent = {
-      ...event,
-      reply: (channel, ...args) => {
-        event.sender.send(channel, ...args)
-      }
-    }
+    const invokeEvent = toInvokeEvent(event)
     return await runModTask({
       event: invokeEvent,
       type: 'install_mods_v2',
@@ -347,24 +330,14 @@ export function gameIndex() {
   })
 
   ipcMain.handle('source-install:preview', async (event, payload = {}) => {
-    const invokeEvent = {
-      ...event,
-      reply: (channel, ...args) => {
-        event.sender.send(channel, ...args)
-      }
-    }
+    const invokeEvent = toInvokeEvent(event)
     return await inspectStandardSourceInstallPlan(invokeEvent, payload, {
       source: resolveSourceInstallIpcSource(payload)
     })
   })
 
   ipcMain.handle('source-install:execute', async (event, payload = {}) => {
-    const invokeEvent = {
-      ...event,
-      reply: (channel, ...args) => {
-        event.sender.send(channel, ...args)
-      }
-    }
+    const invokeEvent = toInvokeEvent(event)
     return await runModTask({
       event: invokeEvent,
       type: 'source_install_execute',
@@ -390,34 +363,19 @@ export function gameIndex() {
   })
 
   ipcMain.handle('previewArchiveStructure', async (event, payload = {}) => {
-    const invokeEvent = {
-      ...event,
-      reply: (channel, ...args) => {
-        event.sender.send(channel, ...args)
-      }
-    }
+    const invokeEvent = toInvokeEvent(event)
     return await previewArchiveStructure(invokeEvent, payload)
   })
 
   ipcMain.handle('inspectNexusInstallPlan', async (event, payload = {}) => {
-    const invokeEvent = {
-      ...event,
-      reply: (channel, ...args) => {
-        event.sender.send(channel, ...args)
-      }
-    }
+    const invokeEvent = toInvokeEvent(event)
     return await inspectStandardSourceInstallPlan(invokeEvent, payload, {
       source: payload?.data?.source || payload?.data?.sourceType || payload?.source || 'nexus'
     })
   })
 
   ipcMain.handle('inspectSourceInstallPlan', async (event, payload = {}) => {
-    const invokeEvent = {
-      ...event,
-      reply: (channel, ...args) => {
-        event.sender.send(channel, ...args)
-      }
-    }
+    const invokeEvent = toInvokeEvent(event)
     return await inspectStandardSourceInstallPlan(invokeEvent, payload, {
       source: payload?.data?.source || payload?.data?.sourceType || payload?.source || 'nexus'
     })
@@ -483,12 +441,7 @@ export function gameIndex() {
   })
 
   ipcMain.handle('uninstallModById', async (event, payload = {}) => {
-    const invokeEvent = {
-      ...event,
-      reply: (channel, ...args) => {
-        event.sender.send(channel, ...args)
-      }
-    }
+    const invokeEvent = toInvokeEvent(event)
     return await uninstallModById(invokeEvent, payload)
   })
 
@@ -584,12 +537,7 @@ export function gameIndex() {
   })
 
   ipcMain.handle('ficsitInstallMod', async (event, payload = {}) => {
-    const invokeEvent = {
-      ...event,
-      reply: (channel, ...args) => {
-        event.sender.send(channel, ...args)
-      }
-    }
+    const invokeEvent = toInvokeEvent(event)
     return await runModTask({
       event: invokeEvent,
       type: 'ficsit_install_mod',
@@ -613,12 +561,7 @@ export function gameIndex() {
   })
 
   ipcMain.handle('ficsitInstallDownloadedMods', async (event, payload = {}) => {
-    const invokeEvent = {
-      ...event,
-      reply: (channel, ...args) => {
-        event.sender.send(channel, ...args)
-      }
-    }
+    const invokeEvent = toInvokeEvent(event)
     return await runModTask({
       event: invokeEvent,
       type: 'ficsit_install_downloaded_mods',
@@ -644,24 +587,15 @@ export function gameIndex() {
   })
 
   ipcMain.handle('ficsitSetModEnabled', async (event, payload = {}) => {
-    const invokeEvent = {
-      ...event,
-      reply: (channel, ...args) => {
-        event.sender.send(channel, ...args)
-      }
-    }
+    const invokeEvent = toInvokeEvent(event)
     return await ficsitSetModEnabled(invokeEvent, payload)
   })
 
   ipcMain.handle('ficsitUninstallMod', async (event, payload = {}) => {
-    const invokeEvent = {
-      ...event,
-      reply: (channel, ...args) => {
-        event.sender.send(channel, ...args)
-      }
-    }
+    const invokeEvent = toInvokeEvent(event)
     return await ficsitUninstallMod(invokeEvent, payload)
   })
+
 
   /**
    * Nexus 游戏规则本地缓存
@@ -720,6 +654,7 @@ export function gameIndex() {
       selectedDirectory: String(result.filePaths[0] || '')
     })
   })
+
 
   /**
    * mod.io 游戏规则本地缓存
@@ -801,6 +736,7 @@ export function gameIndex() {
     const appIds = Array.isArray(payload?.appIds) ? payload.appIds : []
     return getNexusGameBindingsByAppIds(appIds)
   })
+
 
   /**
    * Thunderstore 独立安装链路（不复用现有 installMods 流程）
@@ -905,12 +841,7 @@ export function gameIndex() {
 
   // 多来源配置方案物理隔离
   ipcMain.handle('sourceProfile:switch', async (event, payload = {}) => {
-    const invokeEvent = {
-      ...event,
-      reply: (channel, ...args) => {
-        event.sender.send(channel, ...args)
-      }
-    }
+    const invokeEvent = toInvokeEvent(event)
     return await runSourceProfileStorageOperation(payload, () =>
       switchSourceProfile(invokeEvent, payload)
     )
@@ -921,12 +852,7 @@ export function gameIndex() {
   })
 
   ipcMain.handle('sourceProfile:delete', async (event, payload = {}) => {
-    const invokeEvent = {
-      ...event,
-      reply: (channel, ...args) => {
-        event.sender.send(channel, ...args)
-      }
-    }
+    const invokeEvent = toInvokeEvent(event)
     return await runSourceProfileStorageOperation(payload, () =>
       deleteSourceProfile(invokeEvent, payload)
     )
@@ -937,12 +863,7 @@ export function gameIndex() {
   })
 
   ipcMain.handle('sourceProfile:retryDelete', async (event, payload = {}) => {
-    const invokeEvent = {
-      ...event,
-      reply: (channel, ...args) => {
-        event.sender.send(channel, ...args)
-      }
-    }
+    const invokeEvent = toInvokeEvent(event)
     return await runSourceProfileStorageOperation(payload, () =>
       retryDeleteSourceProfile(invokeEvent, payload)
     )

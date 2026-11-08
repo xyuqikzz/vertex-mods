@@ -1,3 +1,4 @@
+import { parseNexusModPageLink as parseNexusLink } from '../../../shared/sources/nexus-identifiers.js'
 import { clientI18n } from '../i18n/index.js'
 const uiText = (key, params) => clientI18n.i18n.global.t(key, params)
 import { createMainHttp } from './main-network.js'
@@ -186,51 +187,8 @@ function normalizeGameDomainName(value) {
     .replace(/^\/+|\/+$/g, '')
 }
 
-function parseNexusModPageLink(value) {
-  const rawUrl = String(value || '').trim()
-  if (!rawUrl) {
-    return {
-      isNexusModLink: false,
-      domainName: '',
-      modId: 0,
-      fileId: 0
-    }
-  }
-
-  try {
-    const url = new URL(rawUrl)
-    const hostname = String(url.hostname || '').trim().toLowerCase()
-    const isNexusHost =
-      hostname === 'nexusmods.com' ||
-      hostname === 'www.nexusmods.com' ||
-      hostname === 'next.nexusmods.com'
-    const pathMatch = url.pathname.match(/^\/([^/]+)\/mods\/(\d+)(?:\/|$)/i)
-
-    if (!isNexusHost || !pathMatch) {
-      return {
-        isNexusModLink: false,
-        domainName: '',
-        modId: 0,
-        fileId: 0
-      }
-    }
-
-    const fileId = Number(url.searchParams.get('file_id') || url.searchParams.get('fileId') || 0)
-
-    return {
-      isNexusModLink: true,
-      domainName: normalizeGameDomainName(pathMatch[1]),
-      modId: Number(pathMatch[2] || 0),
-      fileId: Number.isFinite(fileId) && fileId > 0 ? fileId : 0
-    }
-  } catch {
-    return {
-      isNexusModLink: false,
-      domainName: '',
-      modId: 0,
-      fileId: 0
-    }
-  }
+function parseNexusModPageLink(value = '') {
+  return parseNexusLink(String(value || ''), { normalizeDomain: normalizeGameDomainName, parseModId: Number })
 }
 
 function normalizeModListType(value) {

@@ -1,4 +1,6 @@
 <script setup>
+import { normalizeSourceSystemConfig } from '@renderer/composables/useSystemConfig.js'
+
 import { useI18n } from 'vue-i18n'
 const { t: uiText } = useI18n()
 
@@ -14,7 +16,13 @@ import {
   watch
 } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { GET_SOURCE_GAME_LIST, GET_STEAM_WORKSHOP_GAMES } from '@renderer/api/modules/game.js'
+import {
+  GET_SOURCE_GAME_LIST,
+  GET_STEAM_WORKSHOP_GAMES,
+  GET_SHARED_RULE_GAME_KEYS,
+  GET_MODIO_BACKEND_GAME_LIST,
+  GET_NEXUS_BACKEND_GAME_LIST
+} from '@renderer/api/modules/game.js'
 import { applyPublicRuleSupport, publicGameKey, createPublicRuleSupportLoader } from '../../../../shared/games/game-rule-support.js'
 import common from '@renderer/common/index.js'
 import PageBody from '@renderer/component/page-body.vue'
@@ -51,11 +59,7 @@ import {
   resolveEffectiveModioApiConfig
 } from '@renderer/utils/modio-api.js'
 import { resolveGameNameDictBatch, resolveGameNameSearchNameFromDict } from '@renderer/utils/game-name-dict.js'
-import {
-  GET_SHARED_RULE_GAME_KEYS,
-  GET_MODIO_BACKEND_GAME_LIST,
-  GET_NEXUS_BACKEND_GAME_LIST
-} from '@renderer/api/modules/game.js'
+
 import { useAiPageContextProvider } from '@renderer/composables/ai-page-context-overrides.js'
 import { resolveSourcePlatformLabel, filterBrowsableSourceEntries, listModCenterSources } from '../../../../shared/sources/source-platform-registry.js'
 import { useUserStore } from '@renderer/store/userStore.js'
@@ -403,14 +407,7 @@ function publishGameIndexAiPageContext() {
 }
 
 function normalizeSystemConfig(data) {
-  const target = data && typeof data === 'object' ? data : {}
-  const nexusApi = target.nexusApi && typeof target.nexusApi === 'object' ? target.nexusApi : {}
-  const modioApi = target.modioApi && typeof target.modioApi === 'object' ? target.modioApi : {}
-  return {
-    ...target,
-    nexusApi: normalizeNexusApiConfig(nexusApi),
-    modioApi: getModioApiConfig(modioApi),
-  }
+  return normalizeSourceSystemConfig(data, { nexus: true, modio: true, translation: false })
 }
 
 function getNexusApiConfig() {

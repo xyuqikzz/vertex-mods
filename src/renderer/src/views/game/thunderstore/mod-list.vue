@@ -1,31 +1,42 @@
 <script setup>
+import {
+  useSystemConfig,
+  normalizeSourceSystemConfig
+} from '@renderer/composables/useSystemConfig.js'
+
+import { useSourceModTranslation, useSourceTranslationActions } from '@renderer/composables/useSourceModTranslation.js'
+
+import { useModSourceProfileFiles } from '@renderer/hooks/useModSourceProfileFiles.js'
+
+import { parseThunderstorePackageFullName as parsePackageFullName } from '../../../../../shared/sources/thunderstore-identifiers.js'
+import { buildThunderstoreDependencyPreviewItems } from './thunderstore-dependency-preview.js'
+
+
 const { t: uiText } = useI18n()
 import { uiMessage } from '../../../i18n/message.js'
 
 import { gamePresentation, contentLocale } from '@renderer/i18n/content.js'
 import { computed, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Modal } from 'ant-design-vue'
+import { openLocalModsWithGameRootCheck } from '@renderer/views/game/source/local-mod-binding.js'
+import {
+  navigateToModManagement,
+  openSourceModpackUpdate
+} from '@renderer/views/game/source/source-list-navigation.js'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import PageBody from '@renderer/component/page-body.vue'
 import ipcRenderer from '@renderer/common/ipcRenderer.js'
 import { useAsyncAction } from '@renderer/composables/useAsyncAction.js'
 import { $message } from '@renderer/common/message.js'
-import { requestSystemConfigSettings } from '@renderer/utils/config-request.js'
+
 import { TtlLruCache } from '../../../../../shared/utils/ttl-lru-cache.js'
 import { useMenuName } from '@renderer/hooks/useMenuName.js'
 import { useAiPageContextProvider } from '@renderer/composables/ai-page-context-overrides.js'
 import { useDownloadStore } from '@renderer/store/downloadStore.js'
 import { useGameStore } from '@renderer/store/gameStore.js'
-import {
-  isAiTranslationAvailable,
-  queryCachedTextBatch as queryCachedTextBatchService,
-  resolveEdgeSearchKeyword,
-  resolveAiTranslationConfig,
-  translateTextBatch as translateTextBatchService,
-  translateTextBatchByEdge
-} from '@renderer/utils/ai-translation.js'
-import { waitForUiRender } from '@renderer/utils/ui-render.js'
+import { isAiTranslationAvailable, resolveEdgeSearchKeyword, resolveAiTranslationConfig } from '@renderer/utils/ai-translation.js'
+
 import UnifiedModHeader from '@views/game/component/unifiedModList/UnifiedModHeader.vue'
 import UnifiedModSearchBar from '@views/game/component/unifiedModList/UnifiedModSearchBar.vue'
 import UnifiedModListGrid from '@views/game/component/unifiedModList/UnifiedModListGrid.vue'
@@ -70,14 +81,14 @@ import { writeSourceProfiles } from '@renderer/utils/source-profile-registry.js'
 import ModSourceProfileModal from '@renderer/views/game/component/profile/mod-source-profile-modal.vue'
 import ModSourceCreateProfileModal from '@renderer/views/game/component/profile/mod-source-create-profile-modal.vue'
 import SourceModpackUpdateModal from '@renderer/views/game/sourceModpack/component/SourceModpackUpdateModal.vue'
-import { buildCsmPayload, signCsmPayload } from '@renderer/utils/cross-source-modpack-schema.js'
+
 import {
   openOfflinePackExportDialog,
   openOfflinePackImportDialog,
   pickOfflinePackImportFile
 } from '@renderer/views/game/vxpack/vxpack-service.js'
 import SourceModpackShareCodeModal from '@renderer/views/game/component/source-modpack-share-code-modal.vue'
-import ThunderstoreInstallProgress from './component/thunderstore-install-progress.vue'
+
 import ThunderstoreInstallVersionModal from './component/thunderstore-install-version-modal.vue'
 
 const DEFAULT_PROFILE_NAME = 'default'
@@ -223,26 +234,13 @@ const updatesLoading = ref(false)
 
 const installVersionModal = ref(createEmptyInstallVersionModalState())
 
-const installProgress = ref({
-  visible: false,
-  jobId: '',
-  stage: '',
-  percent: 0,
-  packageFullName: '',
-  currentIndex: 0,
-  totalCount: 0,
-  downloadedBytes: 0,
-  totalBytes: 0,
-  message: ''
-})
-
 const launchingModded = ref(false)
 const sharingProfile = ref(false)
 const importingProfile = ref(false)
 // 导出离线包 / 从文件导入：防重复触发并在配置面板按钮上显示加载态
 const profileFileAction = useAsyncAction()
 const batchInstallingFromProfile = ref(false)
-const installProgressHideTimer = ref(null)
+
 const importProfileModal = ref({
   open: false,
   code: ''
@@ -512,21 +510,7 @@ function normalizeThunderstoreFullName(value) {
 }
 
 function parseThunderstorePackageFullName(fullName = '') {
-  const raw = String(fullName || '').trim()
-  const match = raw.match(/^([^-]+)-(.+)$/)
-  if (!match) {
-    return {
-      namespace: '',
-      packageName: '',
-      fullName: raw
-    }
-  }
-
-  return {
-    namespace: String(match[1] || '').trim(),
-    packageName: String(match[2] || '').trim(),
-    fullName: raw
-  }
+  return parsePackageFullName(String(fullName || ''), { strictNamespace: false, fallbackToInput: false })
 }
 
 function isValidSiteDetailUrl(url = '') {
@@ -885,81 +869,6 @@ function buildThunderstoreVersionCacheKey(fullName = '', versionNumber = '') {
     .toLowerCase()}`
 }
 
-function parseThunderstoreDependency(depString = '') {
-  const raw = String(depString || '').trim()
-  if (!raw) {
-    return {
-      fullName: '',
-      requiredVersion: ''
-    }
-  }
-
-  const match = raw.match(/^(.+)-(\d+\.\d+\.\d+(?:[-+][\w.-]+)?)$/)
-  if (match) {
-    return {
-      fullName: String(match[1] || '').trim(),
-      requiredVersion: String(match[2] || '').trim()
-    }
-  }
-
-  return {
-    fullName: raw,
-    requiredVersion: ''
-  }
-}
-
-function toThunderstoreDependencyReference(item) {
-  if (typeof item === 'string') {
-    return item.trim()
-  }
-
-  if (!item || typeof item !== 'object') {
-    return ''
-  }
-
-  const fullName = String(item?.full_name || item?.fullName || '').trim()
-  const requiredVersion = String(item?.version_number || item?.version || '').trim()
-  if (fullName && requiredVersion) {
-    return `${fullName}-${requiredVersion}`
-  }
-  return fullName
-}
-
-function buildThunderstoreDependencyPreviewItems(input = []) {
-  const source = Array.isArray(input) ? input : []
-  const result = []
-  const seen = new Set()
-
-  for (const item of source) {
-    const raw = toThunderstoreDependencyReference(item)
-    const { fullName, requiredVersion } = parseThunderstoreDependency(raw)
-    if (!fullName) {
-      continue
-    }
-
-    const normalizedKey = `${normalizeThunderstoreFullName(fullName)}@${String(
-      requiredVersion || ''
-    )
-      .trim()
-      .toLowerCase()}`
-    if (seen.has(normalizedKey)) {
-      continue
-    }
-    seen.add(normalizedKey)
-
-    const parsed = parseThunderstorePackageFullName(fullName)
-    result.push({
-      key: normalizedKey,
-      fullName,
-      namespace: parsed.namespace,
-      packageName: parsed.packageName || fullName,
-      requiredVersion
-    })
-  }
-
-  return result
-}
-
 function createThunderstoreDownloadBatchId(fullName = '') {
   const seed = String(fullName || '')
     .trim()
@@ -976,10 +885,6 @@ function toPlainInstallPayload(payload, fallback) {
     console.error('Thunderstore 安装参数序列化失败', error)
     return fallback
   }
-}
-
-function isSourceInstallTaskEnabled() {
-  return true
 }
 
 function buildThunderstoreSourceInstallPayload(planItem = {}, gameExePath = '', options = {}) {
@@ -1097,20 +1002,13 @@ function formatNumber(value) {
 }
 
 function normalizeSystemConfig(data) {
-  const target = data && typeof data === 'object' ? data : {}
-  return {
-    ...target,
-    aiTranslation: normalizeAiTranslationConfig(target.aiTranslation)
-  }
+  return normalizeSourceSystemConfig(data, { nexus: false, modio: false, translation: true })
 }
 
-function requestSystemConfig() {
-  return requestSystemConfigSettings({})
-}
-
-async function loadAiSystemConfig() {
-  systemConfig.value = normalizeSystemConfig(await requestSystemConfig())
-}
+const { load: loadAiSystemConfig } = useSystemConfig({
+  state: systemConfig,
+  normalize: normalizeSystemConfig
+})
 
 function parseDateValue(value) {
   if (value instanceof Date) {
@@ -1684,35 +1582,6 @@ function normalizeThunderstoreTranslatedTitleComparableText(text = '') {
     .replace(/[\s_-]+/g, '')
 }
 
-function mergeThunderstoreTranslationResultMap(resultMap = new Map()) {
-  if (!(resultMap instanceof Map) || resultMap.size <= 0) {
-    return 0
-  }
-
-  const nextTextState = {
-    ...thunderstoreTranslationMap.value
-  }
-  const nextResolvedState = {
-    ...thunderstoreTranslationResolvedMap.value
-  }
-  let updatedCount = 0
-
-  resultMap.forEach((text, key) => {
-    const safeKey = String(key || '').trim()
-    if (!safeKey) {
-      return
-    }
-
-    nextTextState[safeKey] = String(text || '')
-    nextResolvedState[safeKey] = true
-    updatedCount += 1
-  })
-
-  thunderstoreTranslationMap.value = nextTextState
-  thunderstoreTranslationResolvedMap.value = nextResolvedState
-  return updatedCount
-}
-
 function getThunderstoreTranslatedTitle(item = {}) {
   if (!canUseThunderstoreAiTranslation.value) {
     return ''
@@ -1798,77 +1667,34 @@ function buildThunderstoreTranslationRequestItems(list = pageMods.value, options
   })
 }
 
+const sourceModTranslation = useSourceModTranslation({
+  source: 'thunderstore',
+  systemConfig: () => systemConfig.value,
+  enabled: () => canUseThunderstoreAiTranslation.value,
+  getItems: () => pageMods.value,
+  buildItems: (list, _context, options) => buildThunderstoreTranslationRequestItems(list, options),
+  buildSignature: buildThunderstoreAutoTranslationSignature,
+  textState: thunderstoreTranslationMap,
+  resolvedState: thunderstoreTranslationResolvedMap,
+  getToken: () => thunderstoreTranslationToken,
+  advanceToken: () => ++thunderstoreTranslationToken,
+  inFlightSignature: thunderstoreAutoTranslationInFlightSignature,
+  completedSignature: thunderstoreAutoTranslationCompletedSignature
+})
+const sourceTranslationActions = useSourceTranslationActions({
+  translation: sourceModTranslation,
+  getItems: () => pageMods.value,
+  buildItems: buildThunderstoreTranslationRequestItems,
+  countUntranslated: countUntranslatedThunderstoreMods,
+  updateProgress: updateThunderstorePageTranslationProgress,
+  resetProgress: resetThunderstorePageTranslationProgress,
+  pageLoading: thunderstorePageTranslationLoading,
+  itemLoading: thunderstoreItemTranslationLoadingMap,
+  itemKey: (item) => String(item?.full_name || item?.uuid4 || item?.name || '').trim(),
+  message: $message
+})
 async function hydrateThunderstoreModTranslations(list = pageMods.value) {
-  const safeList = Array.isArray(list) ? list : []
-  thunderstoreTranslationToken += 1
-  const currentToken = thunderstoreTranslationToken
-
-  if (!canUseThunderstoreAiTranslation.value || !safeList.length) {
-    return
-  }
-
-  const requestItems = buildThunderstoreTranslationRequestItems(safeList)
-  if (!requestItems.length) {
-    return
-  }
-
-  try {
-    const translatedMap = await queryCachedTextBatchService({
-      systemConfig: systemConfig.value,
-      source: 'thunderstore',
-      scene: 'mod_list_card',
-      items: requestItems
-    })
-
-    if (currentToken !== thunderstoreTranslationToken || !translatedMap.size) {
-      return
-    }
-
-    mergeThunderstoreTranslationResultMap(translatedMap)
-  } catch (error) {
-    console.warn('[THUNDERSTORE] 模组翻译缓存读取失败', error)
-  }
-}
-
-async function translateThunderstoreMods(list = pageMods.value, options = {}) {
-  const onProgress = typeof options?.onProgress === 'function' ? options.onProgress : null
-  const edgeOnly = options?.edgeOnly === true
-  const shouldApplyResult =
-    typeof options?.shouldApplyResult === 'function' ? options.shouldApplyResult : () => true
-  const requestItems = buildThunderstoreTranslationRequestItems(list, {
-    unresolvedOnly: true
-  })
-
-  if ((!edgeOnly && !canUseThunderstoreAiTranslation.value) || !requestItems.length) {
-    return 0
-  }
-
-  const translateService = edgeOnly ? translateTextBatchByEdge : translateTextBatchService
-  const translatedMap = await translateService({
-    systemConfig: systemConfig.value,
-    source: 'thunderstore',
-    scene: 'mod_list_card',
-    items: requestItems,
-    onChunkSettled: onProgress
-      ? ({ chunkResultMap }) => {
-          if (!shouldApplyResult()) {
-            return
-          }
-          mergeThunderstoreTranslationResultMap(chunkResultMap)
-          onProgress()
-        }
-      : null
-  })
-
-  if (onProgress) {
-    return 0
-  }
-
-  if (!shouldApplyResult()) {
-    return 0
-  }
-
-  return mergeThunderstoreTranslationResultMap(translatedMap)
+  return sourceModTranslation.hydrate(list)
 }
 
 function buildThunderstoreAutoTranslationSignature(list = pageMods.value) {
@@ -1883,39 +1709,7 @@ function buildThunderstoreAutoTranslationSignature(list = pageMods.value) {
 }
 
 async function autoTranslateThunderstoreMods(list = pageMods.value) {
-  const signature = buildThunderstoreAutoTranslationSignature(list)
-  if (
-    !signature ||
-    thunderstoreAutoTranslationCompletedSignature.value === signature ||
-    thunderstoreAutoTranslationInFlightSignature.value === signature
-  ) {
-    return
-  }
-
-  const requestItems = buildThunderstoreTranslationRequestItems(list, {
-    unresolvedOnly: true
-  })
-  if (!requestItems.length) {
-    thunderstoreAutoTranslationCompletedSignature.value = signature
-    return
-  }
-
-  thunderstoreAutoTranslationInFlightSignature.value = signature
-  try {
-    const translatedCount = await translateThunderstoreMods(list, {
-      edgeOnly: true,
-      shouldApplyResult: () => thunderstoreAutoTranslationInFlightSignature.value === signature
-    })
-    if (translatedCount > 0 && thunderstoreAutoTranslationInFlightSignature.value === signature) {
-      thunderstoreAutoTranslationCompletedSignature.value = signature
-    }
-  } catch (error) {
-    console.warn('[THUNDERSTORE] 模组自动翻译失败', error)
-  } finally {
-    if (thunderstoreAutoTranslationInFlightSignature.value === signature) {
-      thunderstoreAutoTranslationInFlightSignature.value = ''
-    }
-  }
+  return sourceModTranslation.autoTranslate(list)
 }
 
 function resetThunderstorePageTranslationProgress() {
@@ -2079,15 +1873,6 @@ const headerActions = computed(() => [
     disabled: !community.value.identifier
   }
 ])
-const installProgressStatus = computed(() => {
-  if (installProgress.value.stage === 'error') {
-    return 'exception'
-  }
-  if (installProgress.value.stage === 'done') {
-    return 'success'
-  }
-  return 'active'
-})
 
 function resetPage(options = {}) {
   const immediate = options.immediate === true
@@ -2102,91 +1887,11 @@ function resetPage(options = {}) {
 }
 
 async function handleTranslateThunderstoreCurrentPage() {
-  if (thunderstorePageTranslationLoading.value) {
-    return
-  }
-
-  const requestItems = buildThunderstoreTranslationRequestItems(pageMods.value, {
-    unresolvedOnly: true
-  })
-
-  if (!requestItems.length) {
-    $message.info(uiMessage('ui.modsOnThisPageTranslated'))
-    return
-  }
-
-  const totalCount = countUntranslatedThunderstoreMods(pageMods.value)
-  updateThunderstorePageTranslationProgress(totalCount)
-  thunderstorePageTranslationLoading.value = true
-  try {
-    // 先把悬浮按钮的加载态和进度文案渲染出来，再进入模型加载/翻译流程。
-    await waitForUiRender()
-    await translateThunderstoreMods(pageMods.value, {
-      onProgress: () => {
-        updateThunderstorePageTranslationProgress(totalCount)
-      }
-    })
-    const completedCount = Math.max(
-      totalCount - countUntranslatedThunderstoreMods(pageMods.value),
-      0
-    )
-    if (completedCount > 0) {
-      $message.success(uiMessage('ui.translatedValueValueModsOnThisPage', { value1: (completedCount), value2: (totalCount) }))
-      return
-    }
-    $message.info(uiMessage('ui.noNewTranslationsForThisPage'))
-  } catch (error) {
-    console.error('[THUNDERSTORE] 当前页模组翻译失败', error)
-    $message.error(uiMessage('ui.couldNotTranslateThisPageValue', { value1: (String(error?.message || uiText('tools.unknownError'))) }))
-  } finally {
-    thunderstorePageTranslationLoading.value = false
-    resetThunderstorePageTranslationProgress()
-  }
+  return sourceTranslationActions.translatePage()
 }
 
 async function handleTranslateThunderstoreSingleMod(card = {}) {
-  const rawItem = card?.raw || card
-  const itemKey = String(rawItem?.full_name || rawItem?.uuid4 || rawItem?.name || '').trim()
-  if (!itemKey) {
-    return
-  }
-
-  const requestItems = buildThunderstoreTranslationRequestItems([rawItem], {
-    unresolvedOnly: true
-  })
-
-  if (!requestItems.length) {
-    return
-  }
-
-  thunderstoreItemTranslationLoadingMap.value = {
-    ...thunderstoreItemTranslationLoadingMap.value,
-    [itemKey]: true
-  }
-
-  try {
-    const translatedMap = await translateTextBatchService({
-      systemConfig: systemConfig.value,
-      source: 'thunderstore',
-      scene: 'mod_list_card',
-      items: requestItems
-    })
-
-    const translatedCount = mergeThunderstoreTranslationResultMap(translatedMap)
-    if (translatedCount > 0) {
-      $message.success(uiMessage('ui.modTranslationComplete'))
-    } else {
-      $message.info(uiMessage('ui.noNewTranslationsForThisMod'))
-    }
-  } catch (error) {
-    console.error('[THUNDERSTORE] 单模组翻译失败', error)
-    $message.error(uiMessage('ui.couldNotTranslateModValue', { value1: (String(error?.message || uiText('tools.unknownError'))) }))
-  } finally {
-    thunderstoreItemTranslationLoadingMap.value = {
-      ...thunderstoreItemTranslationLoadingMap.value,
-      [itemKey]: false
-    }
-  }
+  return sourceTranslationActions.translateItem(card)
 }
 
 function handleThunderstoreFloatingAction(action = {}) {
@@ -2215,83 +1920,6 @@ function setUpdating(fullName, value) {
   updatingMap.value = {
     ...updatingMap.value,
     [fullName]: value
-  }
-}
-
-function getProgressText() {
-  const text = installProgress.value.message
-  if (text) {
-    return text
-  }
-  const stage = installProgress.value.stage
-  if (stage === 'queue') {
-    return uiText('ui.addedToDownloadQueue')
-  }
-  if (stage === 'download') {
-    return uiText('ui.downloadingModPackage')
-  }
-  if (stage === 'extract') {
-    return uiText('ui.extractingModFiles')
-  }
-  if (stage === 'done') {
-    return uiText('ui.installationComplete')
-  }
-  if (stage === 'error') {
-    return uiText('ui.installationFailed')
-  }
-  return uiText('ui.processingVariant2')
-}
-
-function resetInstallProgress() {
-  if (installProgressHideTimer.value) {
-    clearTimeout(installProgressHideTimer.value)
-    installProgressHideTimer.value = null
-  }
-  installProgress.value = {
-    visible: false,
-    jobId: '',
-    stage: '',
-    percent: 0,
-    packageFullName: '',
-    currentIndex: 0,
-    totalCount: 0,
-    downloadedBytes: 0,
-    totalBytes: 0,
-    message: ''
-  }
-}
-
-function scheduleCloseInstallProgress(delay = 1500) {
-  if (installProgressHideTimer.value) {
-    clearTimeout(installProgressHideTimer.value)
-  }
-  installProgressHideTimer.value = setTimeout(() => {
-    resetInstallProgress()
-  }, delay)
-}
-
-function handleThunderstoreInstallProgress(_event, payload) {
-  if (!payload || typeof payload !== 'object') {
-    return
-  }
-
-  installProgress.value = {
-    ...installProgress.value,
-    visible: true,
-    jobId: payload.jobId || installProgress.value.jobId,
-    stage: String(payload.stage || installProgress.value.stage || ''),
-    percent: Number(payload.percent ?? installProgress.value.percent ?? 0),
-    packageFullName: String(payload.packageFullName || installProgress.value.packageFullName || ''),
-    currentIndex: Number(payload.currentIndex ?? installProgress.value.currentIndex ?? 0),
-    totalCount: Number(payload.totalCount ?? installProgress.value.totalCount ?? 0),
-    downloadedBytes: Number(payload.downloadedBytes ?? installProgress.value.downloadedBytes ?? 0),
-    totalBytes: Number(payload.totalBytes ?? installProgress.value.totalBytes ?? 0),
-    message: String(payload.message || '')
-  }
-
-  const stage = String(payload.stage || '').toLowerCase()
-  if (!batchInstallingFromProfile.value && (stage === 'done' || stage === 'error')) {
-    scheduleCloseInstallProgress(stage === 'done' ? 1500 : 2500)
   }
 }
 
@@ -2442,40 +2070,28 @@ function goToModManagement(options = {}) {
 
   const steamAppId = resolveThunderstoreManageAppId()
   const sourceGameId = steamAppId || 0
-
-  gameStore.setCurrentManagedGame({
+  const name = String(community.value.name || communityIdentifier).trim()
+  navigateToModManagement({
+    router,
+    gameStore,
+    source: 'thunderstore',
     sourceId: communityIdentifier,
-    steamAppId,
-    chineseTitle: String(community.value.name || communityIdentifier).trim(),
-    is_server_installed: 0,
-    server_install_mod_type: 0,
-    gId: sourceGameId,
-    sourceType: 'thunderstore',
-    sourceCommunity: communityIdentifier,
-    sourceProfile: activeProfileName.value,
-    sourceGameId: sourceGameId
-  })
-
-  const query = Object.fromEntries(
-    Object.entries({
-      source: 'thunderstore',
-      sourceId: communityIdentifier,
+    managedGame: {
+      steamAppId,
+      chineseTitle: name,
+      gId: sourceGameId,
+      sourceCommunity: communityIdentifier,
+      sourceProfile: activeProfileName.value,
+      sourceGameId
+    },
+    query: {
       gameId: String(sourceGameId || ''),
       community: communityIdentifier,
       profile: activeProfileName.value,
       appId: String(steamAppId || ''),
-      name: String(community.value.name || communityIdentifier).trim(),
+      name,
       action: options.action
-    }).filter(([, value]) => String(value || '').trim() !== '')
-  )
-
-  router.push({
-    name: 'GameModManagement',
-    params: {
-      source: 'thunderstore',
-      id: communityIdentifier
-    },
-    query
+    }
   })
 }
 
@@ -2502,7 +2118,6 @@ async function switchProfile(nextProfileName, options = {}) {
     profileName: targetProfile
   }
   persistProfileStateByCommunity()
-  resetInstallProgress()
 
   try {
     if (community.value.identifier) {
@@ -2517,7 +2132,7 @@ async function switchProfile(nextProfileName, options = {}) {
     }
 
     if (!options.silent) {
-      $message.success(uiMessage('ui.switchedToProfileValue', { value1: (targetProfile) }))
+      $message.success(uiMessage('ui.switchedToProfileValue', { value1: targetProfile }))
     }
     return true
   } catch (error) {
@@ -2542,7 +2157,11 @@ async function switchProfile(nextProfileName, options = {}) {
     }
 
     if (!options.silent) {
-      $message.error(uiMessage('ui.couldNotSwitchProfileValue', { value1: (error?.message || uiText('ui.tryAgainLater')) }))
+      $message.error(
+        uiMessage('ui.couldNotSwitchProfileValue', {
+          value1: error?.message || uiText('ui.tryAgainLater')
+        })
+      )
     }
     return false
   } finally {
@@ -2953,28 +2572,19 @@ async function shareProfileCode() {
   }
 }
 
-async function updateThunderstoreSourceModpack() {
-  if (sharingProfile.value) return
-  sharingProfile.value = true
-  try {
-    const snapshot = await prepareThunderstoreSourceModpackSnapshot()
-    sourceModpackUpdateModal.value = { open: true, snapshot }
-  } catch (error) {
-    console.error('准备 Thunderstore 分享更新失败', error)
-    $message.error(uiMessage('ui.couldNotUpdateShareValue', { value1: (String(error?.message || uiText('tools.unknownError'))) }))
-  } finally {
-    sharingProfile.value = false
-  }
+function updateThunderstoreSourceModpack() {
+  return openSourceModpackUpdate({
+    busyFlags: [sharingProfile],
+    prepareSnapshot: prepareThunderstoreSourceModpackSnapshot,
+    modal: sourceModpackUpdateModal,
+    sourceLabel: 'Thunderstore'
+  })
 }
 
-async function handleExportToFile() {
-  try {
-    const items = buildThunderstoreProfileShareItems()
-    if (!items.length) {
-      $message.warning(uiMessage('ui.profileValueHasNoInstalledModsToExport', { value1: (activeProfileName.value) }))
-      return
-    }
-    const csm = buildCsmPayload({
+async function prepareProfileFileExport() {
+  const items = buildThunderstoreProfileShareItems()
+  return {
+    manifest: {
       name: `${community.value.name || community.value.identifier} - ${activeProfileName.value}`,
       description: `Thunderstore Profile：${activeProfileName.value}`,
       cover:
@@ -2990,41 +2600,27 @@ async function handleExportToFile() {
         sourceGameName: community.value.name || community.value.identifier || ''
       },
       items
-    })
-    csm.checksum = await signCsmPayload(csm)
-    openOfflinePackExportDialog({
-      profilePayload: csm,
+    },
+    options: {
       exportItems: items,
       gameName: community.value.name || community.value.identifier,
       sourcePlatform: 'thunderstore',
       sourceGameId: community.value.identifier || '',
       sourceGameSlug: community.value.identifier || '',
       profileName: activeProfileName.value
-    })
-  } catch (error) {
-    console.error('导出离线安装包失败', error)
-    $message.error(uiMessage('ui.exportFailedValue', { value1: (error?.message || uiText('tools.unknownError')) }))
+    }
   }
 }
 
-async function handleImportFromFile() {
-  try {
-    const result = await pickOfflinePackImportFile()
-    if (result?.canceled) return
-    if (!result?.success) {
-      $message.error(result?.message || '导入失败')
-      return
-    }
-    if (result.kind !== 'offline-pack') {
-      $message.error(uiMessage('ui.chooseAV2OfflinePackageVxpack'))
-      return
-    }
-    openOfflinePackImportDialog(result.packagePath || result.filePath)
-  } catch (error) {
-    console.error('导入离线安装包失败', error)
-    $message.error(uiMessage('ui.importFailedValue', { value1: (error?.message || uiText('tools.unknownError')) }))
-  }
-}
+const { handleExportToFile, handleImportFromFile } = useModSourceProfileFiles({
+  prepareExport: prepareProfileFileExport,
+  emptyMessage: () =>
+    uiMessage('ui.profileValueHasNoInstalledModsToExport', { value1: activeProfileName.value }),
+  pickImport: pickOfflinePackImportFile,
+  openImport: openOfflinePackImportDialog,
+  openExport: openOfflinePackExportDialog,
+  message: $message
+})
 
 function openImportProfileModal() {
   if (importingProfile.value || batchInstallingFromProfile.value) {
@@ -3087,19 +2683,6 @@ function normalizeThunderstoreShareItems(detail = {}) {
       }
     })
     .filter(Boolean)
-}
-
-function setInstallProgressForProfileBatch(payload = {}) {
-  installProgress.value = {
-    ...installProgress.value,
-    visible: true,
-    stage: String(payload.stage || installProgress.value.stage || ''),
-    percent: Number(payload.percent ?? installProgress.value.percent ?? 0),
-    packageFullName: String(payload.packageFullName || installProgress.value.packageFullName || ''),
-    currentIndex: Number(payload.currentIndex ?? installProgress.value.currentIndex ?? 0),
-    totalCount: Number(payload.totalCount ?? installProgress.value.totalCount ?? 0),
-    message: String(payload.message || installProgress.value.message || '')
-  }
 }
 
 async function installModsFromProfileShare(mods, shareDetail = {}) {
@@ -3327,31 +2910,19 @@ async function selectThunderstoreGameExecutable() {
 }
 
 function openLocalBindingWithGameRootCheck() {
-  if (gameInstallStateResolving.value || localBindingPathSelecting.value) {
-    return
-  }
-
-  if (hasDetectedGame.value) {
-    openInstalledManager({ action: 'manage-local-mod' })
-    return
-  }
-
-  Modal.confirm({
-    get title() { return uiText('ui.noGameDetected') },
-    content: '当前还未识别游戏目录，是否先绑定游戏根目录？绑定完成后才能管理本地模组。',
-    get okText() { return uiText('ui.chooseFolder') },
-    get cancelText() { return uiText('ui.cancel') },
-    async onOk() {
+  openLocalModsWithGameRootCheck({
+    isBusy: () => gameInstallStateResolving.value || localBindingPathSelecting.value,
+    isGameReady: () => hasDetectedGame.value,
+    openManager: openInstalledManager,
+    bindGameRoot: async () => {
       localBindingPathSelecting.value = true
       try {
-        const success = await selectThunderstoreGameExecutable()
-        if (success && hasDetectedGame.value) {
-          openInstalledManager({ action: 'manage-local-mod' })
-        }
+        return await selectThunderstoreGameExecutable()
       } finally {
         localBindingPathSelecting.value = false
       }
-    }
+    },
+    shouldOpenAfterBind: (success) => !!success && hasDetectedGame.value
   })
 }
 
@@ -3983,7 +3554,9 @@ async function confirmInstallVersion(action = 'install') {
 
   if (installVersionModal.value.mode === 'switch') {
     if (currentVersion && currentVersion === targetVersion) {
-      $message.info(uiMessage('ui.valueIsInstalledNoVersionSwitchIsNeeded', { value1: (targetVersion) }))
+      $message.info(
+        uiMessage('ui.valueIsInstalledNoVersionSwitchIsNeeded', { value1: targetVersion })
+      )
       return
     }
 
@@ -4007,18 +3580,7 @@ async function confirmInstallVersion(action = 'install') {
   }
 
   const downloadOnlyAction = action === 'download'
-  const useSourceInstallTask =
-    isSourceInstallTaskEnabled() && hasDetectedGame.value && !downloadOnlyAction
   setInstalling(targetFullName, true)
-  if (!useSourceInstallTask) {
-    resetInstallProgress()
-    setInstallProgressForProfileBatch({
-      stage: 'prepare',
-      percent: 0,
-      packageFullName: targetFullName,
-      message: uiText('ui.creatingDownloadTasks')
-    })
-  }
 
   try {
     const installPlan = await buildThunderstoreDownloadPlan(item, targetVersion)
@@ -4029,7 +3591,7 @@ async function confirmInstallVersion(action = 'install') {
       buildThunderstoreSourceInstallTaskEntry(planItem, index, gameExePath, { downloadOnly })
     )
 
-    if (!downloadOnly && useSourceInstallTask) {
+    if (!downloadOnly) {
       const result = await submitThunderstoreSourceInstallTask({
         source: 'thunderstore',
         sourceAdapter: 'thunderstore',
@@ -4061,80 +3623,11 @@ async function confirmInstallVersion(action = 'install') {
 
     const batchResult = downloadStore.addDownloadBatch(batchEntries, {
       batchId: createThunderstoreDownloadBatchId(targetFullName),
-      onComplete: async (results) => {
-        if (downloadOnly) {
-          $message.success(uiMessage('ui.downloadCompleteValue', { value1: (targetFullName) }))
-          setInstallProgressForProfileBatch({
-            stage: 'done',
-            percent: 100,
-            totalCount: installPlan.length,
-            currentIndex: installPlan.length,
-            packageFullName: targetFullName,
-            message: uiText('taskCenter.states.downloaded')
-          })
-          scheduleCloseInstallProgress(1500)
-          setInstalling(targetFullName, false)
-          return
-        }
-
-        setInstallProgressForProfileBatch({
-          stage: 'prepare',
-          percent: 0,
-          totalCount: installPlan.length,
-          currentIndex: 0,
-          packageFullName: targetFullName,
-          message: uiText('ui.downloadCompleteInstallingMods')
-        })
-
-        try {
-          const installItems = toPlainInstallPayload(
-            results.map((entry) => ({
-              ...(entry?.meta || {}),
-              filePath: String(entry?.filePath || '').trim()
-            })),
-            []
-          )
-
-          await ipcRenderer.invoke('thunderstoreInstallDownloadedPackages', {
-            community: community.value.identifier,
-            appId: gameRuntime.value.installed ? gameRuntime.value.appId : 0,
-            packageLoader: gameRuntime.value.packageLoader || '',
-            profileName: activeProfileName.value,
-            items: installItems
-          })
-
-          $message.success(uiMessage('ui.installationCompleteValue', { value1: (targetFullName) }))
-          await refreshThunderstoreProfileState(activeProfileName.value, { resetPage: false })
-          setInstallProgressForProfileBatch({
-            stage: 'done',
-            percent: 100,
-            totalCount: installPlan.length,
-            currentIndex: installPlan.length,
-            packageFullName: targetFullName,
-            message: uiText('ui.installationComplete')
-          })
-          scheduleCloseInstallProgress(1500)
-        } catch (error) {
-          const detail = String(error?.message || '').trim()
-          console.error('安装已下载的 Thunderstore 模组失败', error)
-          $message.error(uiMessage('ui.installationFailedValue', { value1: (detail || targetFullName) }))
-          setInstallProgressForProfileBatch({
-            stage: 'error',
-            packageFullName: targetFullName,
-            message: detail || uiText('ui.installationFailed')
-          })
-          scheduleCloseInstallProgress(2500)
-        } finally {
-          setInstalling(targetFullName, false)
-        }
+      onComplete: async () => {
+        $message.success(uiMessage('ui.downloadCompleteValue', { value1: targetFullName }))
+        setInstalling(targetFullName, false)
       },
-      onError: async ({ message = '' }) => {
-        setInstallProgressForProfileBatch({
-          stage: 'error',
-          packageFullName: targetFullName,
-          message: uiText('ui.downloadFailedValue', { value1: (String(message || uiText('tools.unknownError'))) })
-        })
-        scheduleCloseInstallProgress(2500)
+      onError: async () => {
         setInstalling(targetFullName, false)
       }
     })
@@ -4142,27 +3635,14 @@ async function confirmInstallVersion(action = 'install') {
     if (!batchResult?.success) {
       throw new Error(batchResult?.message || uiText('ui.couldNotAddToTheDownloadQueue'))
     }
-
-    setInstallProgressForProfileBatch({
-      stage: 'queue',
-      percent: 0,
-      totalCount: installPlan.length,
-      currentIndex: 0,
-      packageFullName: targetFullName,
-      message: uiText('ui.addedValueTasksToTheDownloadQueue', { value1: (installPlan.length) })
-    })
   } catch (error) {
     const detail = String(error?.message || '').trim()
     const actionLabel = hasDetectedGame.value ? '安装' : '下载'
-    $message.error(uiMessage('ui.valueFailedValue', { value1: (actionLabel), value2: (detail || targetFullName) }))
+    $message.error(
+      uiMessage('ui.valueFailedValue', { value1: actionLabel, value2: detail || targetFullName })
+    )
     console.error(`Thunderstore ${actionLabel}失败`, error)
-    if (!useSourceInstallTask) {
-      setInstallProgressForProfileBatch({
-        stage: 'error',
-        message: detail || uiText('ui.valueFailed', { value1: (actionLabel) })
-      })
-      scheduleCloseInstallProgress(2500)
-    }
+
     setInstalling(targetFullName, false)
   } finally {
     if (installVersionModal.value.open) {
@@ -4226,7 +3706,7 @@ async function loadByRouteId(routeId) {
       env: {},
       notes: []
     }
-    resetInstallProgress()
+
     aiPageContextProvider.clear()
     return
   }
@@ -4370,7 +3850,7 @@ const { activate: activateSourceTaskListeners, deactivate: deactivateSourceTaskL
   createSourceInstallTaskSubscriptions(ipcRenderer, {
     onTaskUpdated: handleSourceInstallTaskUpdated,
     refreshScheduler: installedThunderstoreRefreshScheduler,
-    listeners: [['thunderstoreInstallProgress', handleThunderstoreInstallProgress], ['update-system-config', handleThunderstoreSystemConfigUpdated]]
+    listeners: [['update-system-config', handleThunderstoreSystemConfigUpdated]]
   })
 
 onMounted(async () => {
@@ -4414,10 +3894,7 @@ onUnmounted(() => {
   clearThunderstoreListReloadTimer()
   versionDialogLoadingMap.value = {}
   installVersionModal.value = createEmptyInstallVersionModalState()
-  if (installProgressHideTimer.value) {
-    clearTimeout(installProgressHideTimer.value)
-    installProgressHideTimer.value = null
-  }
+
   deactivateSourceTaskListeners()
 })
 
@@ -4484,13 +3961,6 @@ defineOptions({
           @update:sort="(value) => (query.sort = value)"
           @update:category="(value) => (query.category = value)"
           @search="handleSearch"
-        />
-
-        <thunderstore-install-progress
-          v-if="installProgress.visible"
-          :progress="installProgress"
-          :status="installProgressStatus"
-          :progress-text="getProgressText()"
         />
 
         <unified-mod-list-grid

@@ -1,4 +1,5 @@
-import crypto from 'node:crypto'
+import { toSafeText, toSafeNumber, toPlainJson } from '../../../../../shared/utils/values.js'
+import { hashLocalPath } from './toolTextPrivacy.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { ensureFlingTrainerExecutable } from '../../../trainers/executable.js'
@@ -7,30 +8,6 @@ import { trainerFailure } from '../../../../../shared/i18n/trainer-messages.js'
 
 const FLING_HOST = 'flingtrainer.com'
 const MODULE_NAME = '风灵月影'
-
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || String(fallback ?? '').trim()
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
-
-function toPlainJson(value, fallback = {}) {
-  try {
-    const text = JSON.stringify(value ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
-}
-
-function hashPath(value = '') {
-  const text = toSafeText(value)
-  return text ? crypto.createHash('sha1').update(path.resolve(text).toLowerCase()).digest('hex').slice(0, 12) : ''
-}
 
 function isFlingUrl(value = '') {
   const text = toSafeText(value)
@@ -148,7 +125,7 @@ function createPathSummary(filePath = '') {
     basename: safeFilePath ? path.basename(safeFilePath) : '',
     extension: safeFilePath ? path.extname(safeFilePath).toLowerCase() : '',
     exists: safeFilePath ? fs.existsSync(safeFilePath) : false,
-    pathHash: hashPath(safeFilePath)
+    pathHash: hashLocalPath(safeFilePath)
   }
 }
 

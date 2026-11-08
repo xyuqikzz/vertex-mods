@@ -1,16 +1,4 @@
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || String(fallback ?? '').trim()
-}
-
-function toPlainJson(value, fallback = {}) {
-  try {
-    const text = JSON.stringify(value ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
-}
+import { toSafeText, toPlainJson } from '../../utils/values.js'
 
 function isPlainObject(value) {
   return !!value && typeof value === 'object' && !Array.isArray(value)

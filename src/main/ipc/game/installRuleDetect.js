@@ -1,14 +1,5 @@
+import { toSafeNumber, toTextOrFallback as toSafeText } from '../../../shared/utils/values.js'
 import { detectGameRoot, detectGameRootFromDirectory } from './game-root-engine/index.js'
-
-function toSafeNumber(value, defaultValue = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : defaultValue
-}
-
-function toSafeText(value, defaultValue = '') {
-  const text = String(value ?? '').trim()
-  return text || defaultValue
-}
 
 function withLegacyIdentity(result = {}, payload = {}, options = {}) {
   return {

@@ -1,3 +1,10 @@
+import { parseNexusModPageLink as parseNexusLink } from '../../../../../../shared/sources/nexus-identifiers.js'
+import {
+  toSafeText,
+  toSafeNumber,
+  toPlainJson,
+  pickFirstText
+} from '../../../../../../shared/utils/values.js'
 import {
   isNexusRequirementRawExternal,
   resolveNexusRequirementExternalFlag,
@@ -8,33 +15,6 @@ import { resolveSourcePlatformLabel } from '../../../../../../shared/sources/sou
 const DEFAULT_MAX_DEPTH = 3
 const DEFAULT_MAX_NODES = 50
 const NEXUS_SOURCE_LABEL = resolveSourcePlatformLabel('nexus', 'Nexus')
-
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || String(fallback ?? '').trim()
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
-
-function toPlainJson(value, fallback = {}) {
-  try {
-    const text = JSON.stringify(value ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
-}
-
-function pickFirstText(...values) {
-  for (const value of values) {
-    const text = toSafeText(value)
-    if (text) return text
-  }
-  return ''
-}
 
 function normalizeImageText(value = '') {
   if (!value) {
@@ -109,53 +89,7 @@ function normalizeGameDomainName(value = '') {
 }
 
 function parseNexusModPageLink(value = '') {
-  const rawUrl = toSafeText(value)
-  if (!rawUrl) {
-    return {
-      isNexusModLink: false,
-      domainName: '',
-      modId: 0,
-      fileId: 0
-    }
-  }
-
-  try {
-    const url = new URL(rawUrl)
-    const hostname = toSafeText(url.hostname).toLowerCase()
-    const isNexusHost =
-      hostname === 'nexusmods.com' ||
-      hostname === 'www.nexusmods.com' ||
-      hostname === 'next.nexusmods.com'
-    const pathMatch = url.pathname.match(/^\/([^/]+)\/mods\/(\d+)(?:\/|$)/i)
-
-    if (!isNexusHost || !pathMatch) {
-      return {
-        isNexusModLink: false,
-        domainName: '',
-        modId: 0,
-        fileId: 0
-      }
-    }
-
-    const fileId = toSafeNumber(
-      url.searchParams.get('file_id') || url.searchParams.get('fileId'),
-      0
-    )
-
-    return {
-      isNexusModLink: true,
-      domainName: normalizeGameDomainName(pathMatch[1]),
-      modId: toSafeNumber(pathMatch[2], 0),
-      fileId: fileId > 0 ? fileId : 0
-    }
-  } catch {
-    return {
-      isNexusModLink: false,
-      domainName: '',
-      modId: 0,
-      fileId: 0
-    }
-  }
+  return parseNexusLink(value, { normalizeDomain: normalizeGameDomainName })
 }
 
 function resolveNexusDomainName(candidate = {}, context = {}) {

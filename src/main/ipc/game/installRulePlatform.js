@@ -1,3 +1,4 @@
+import { toTrimmedString as toSafeText } from '../../../shared/utils/values.js'
 const INSTALL_RULE_PLATFORM_MAP = Object.freeze({
   gamebanana: {
     source: 'gamebanana', displayName: 'Banana', supportsRuleInstall: true,
@@ -86,10 +87,6 @@ const DEFAULT_RULE_PLATFORM = Object.freeze({
   supportsRuleInstall: false
 })
 
-function toSafeText(value = '') {
-  return String(value ?? '').trim()
-}
-
 function toSafeSource(value = '') {
   const text = toSafeText(value).toLowerCase()
   if (!text || text === 'vertex') {
@@ -102,7 +99,8 @@ function toSafeObject(value = {}) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : {}
 }
 
-function pickFirstText(target = {}, fieldNames = []) {
+// 按字段名顺序取对象里第一个非空文本（与 values.js 的 pickFirstText 不同：入参是对象 + 字段名）。
+function pickFirstField(target = {}, fieldNames = []) {
   const source = toSafeObject(target)
   for (const fieldName of fieldNames) {
     const text = toSafeText(source[fieldName])
@@ -143,8 +141,8 @@ export function resolveInstallRuleSourceDomain(data = {}, sourceMeta = {}) {
   const meta = toSafeObject(sourceMeta)
   const platform = getInstallRulePlatform(meta.source || target.sourceType || target.source)
   return (
-    pickFirstText(target, platform.domainFieldNames) ||
-    pickFirstText(meta, ['sourceSlug', 'source_slug', 'domainName', 'domain_name']) ||
+    pickFirstField(target, platform.domainFieldNames) ||
+    pickFirstField(meta, ['sourceSlug', 'source_slug', 'domainName', 'domain_name']) ||
     ''
   )
 }
@@ -154,7 +152,7 @@ export function resolveInstallRuleSourceGameId(data = {}, sourceMeta = {}) {
   const meta = toSafeObject(sourceMeta)
   const platform = getInstallRulePlatform(meta.source || target.sourceType || target.source)
   return (
-    Number(pickFirstText(target, platform.sourceGameIdFieldNames) || 0) ||
+    Number(pickFirstField(target, platform.sourceGameIdFieldNames) || 0) ||
     Number(meta.sourceId || meta.source_id || 0) ||
     0
   )

@@ -1,3 +1,4 @@
+import { toNullishFallbackText, toPlainJson } from '../../../../shared/utils/values.js'
 import electron from 'electron'
 import dbInstance from '../../../db/dbInstance.js'
 import {
@@ -20,16 +21,7 @@ export const AGENT_TASK_EVENTS = Object.freeze({
 })
 
 function toSafeText(value = '', fallback = '') {
-  return String(value ?? fallback).trim()
-}
-
-function toPlainJson(value, fallback = {}) {
-  try {
-    const text = JSON.stringify(value ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
+  return toNullishFallbackText(value, fallback)
 }
 
 function getBrowserWindow() {

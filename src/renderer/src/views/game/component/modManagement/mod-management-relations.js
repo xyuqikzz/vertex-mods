@@ -1,3 +1,4 @@
+import { parseThunderstoreDependency as parsePackageDependency } from '../../../../../../shared/sources/thunderstore-identifiers.js'
 import { matchesModMetadataLabel } from './mod-metadata-label.js'
 function toText(value, fallback = '') {
   return String(value ?? fallback).trim()
@@ -34,12 +35,8 @@ function getDisplayInitial(value) {
 }
 
 function parseThunderstoreDependency(value) {
-  const text = toText(value)
-  const match = text.match(/^(.+)-(\d+\.\d+\.\d+(?:[-+][\w.-]+)?)$/)
-  if (!match) {
-    return { identity: text, version: '' }
-  }
-  return { identity: match[1], version: match[2] }
+  const parsed = parsePackageDependency(toText(value), { trimName: false })
+  return { identity: parsed.fullName, version: parsed.requiredVersion }
 }
 
 function getReadableIdentity(identity, source) {

@@ -1,4 +1,12 @@
 <script setup>
+import { useDropdownMenuKeyboard } from '@renderer/composables/useDropdownMenuKeyboard.js'
+
+import { formatDateTime as formatLocalizedDateTime } from '@renderer/utils/format.js'
+
+import { requestSystemConfig } from '@renderer/utils/config-request.js'
+
+import { toSafeNumber } from '../../../../../shared/utils/values.js'
+
 const { t: uiText } = useI18n()
 import { uiMessage } from '../../../i18n/message.js'
 
@@ -14,7 +22,7 @@ import SourceModpackPreviewModal from '@views/game/sourceModpack/component/Sourc
 import ipcRenderer from '@renderer/common/ipcRenderer.js'
 import { useAsyncAction } from '@renderer/composables/useAsyncAction.js'
 import { $message } from '@renderer/common/message.js'
-import { requestSystemConfigSettings } from '@renderer/utils/config-request.js'
+
 import { useI18n } from 'vue-i18n'
 import {
   DELETE_SOURCE_MODPACK,
@@ -426,11 +434,6 @@ const canInstallPreviewAsNewCopy = computed(() => {
   )
 })
 
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
-
 function normalizeText(value = '') {
   return String(value || '').trim()
 }
@@ -531,13 +534,10 @@ function formatShortDate(value) {
 }
 
 function formatDate(value) {
-  const text = normalizeText(value)
-  if (!text) return '--'
-  const date = new Date(text)
-  if (Number.isNaN(date.getTime())) return text
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(
-    date.getDate()
-  ).padStart(2, '0')}`
+  return formatLocalizedDateTime(normalizeText(value), {
+    kind: 'date',
+    invalid: normalizeText(value)
+  })
 }
 
 // 大于等于 1 万时显示「1.2 万」，与模组列表页一致。
@@ -707,10 +707,6 @@ function buildQueryParams() {
   if (showPlatformFilter.value) params.sourceType = normalizeText(query.value.sourceType)
   if (showSourceIdFilter.value) params.sourceGameId = normalizeText(query.value.sourceGameId)
   return params
-}
-
-function requestSystemConfig() {
-  return requestSystemConfigSettings({})
 }
 
 function parseInstallRuleJsonPayload(rawRuleJson) {
@@ -1335,26 +1331,10 @@ function handleMenuEntry(entry = {}) {
   else if (entry.key === 'go-local') changeTab('local')
 }
 
-function handleMenuKeydown(event) {
-  if (event.key === 'Escape') {
-    event.preventDefault()
-    closeMenu(true)
-  } else if (event.key === 'Tab') {
-    closeMenu(true)
-  } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
-    event.preventDefault()
-    const entries = [...(menuRef.value?.querySelectorAll('button:not(:disabled)') || [])]
-    if (!entries.length) return
-    const index = entries.indexOf(document.activeElement)
-    const next =
-      event.key === 'Home'
-        ? 0
-        : event.key === 'End'
-          ? entries.length - 1
-          : (index + (event.key === 'ArrowDown' ? 1 : -1) + entries.length) % entries.length
-    entries[next].focus()
-  }
-}
+const handleMenuKeydown = useDropdownMenuKeyboard({
+  menuRef,
+  close: (restoreFocus) => closeMenu(restoreFocus)
+})
 
 function handleOutsidePointer(event) {
   if (!menuState.value.pack) return

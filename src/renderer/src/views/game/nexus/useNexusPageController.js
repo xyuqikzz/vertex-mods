@@ -1,3 +1,10 @@
+import { normalizeSourceSystemConfig } from '@renderer/composables/useSystemConfig.js'
+import { requestSystemConfig } from '@renderer/utils/config-request.js'
+import ipcRenderer, { invokeSafe as invokeIpc } from '@renderer/common/ipcRenderer.js'
+import { useSourceModTranslation, useSourceTranslationActions } from '@renderer/composables/useSourceModTranslation.js'
+import { useModSourceProfileFiles } from '@renderer/hooks/useModSourceProfileFiles.js'
+import { useModSourceProfileActions } from '@renderer/hooks/useModSourceProfileActions.js'
+import { toSafeNumber } from '../../../../../shared/utils/values.js'
 import { clientI18n } from '../../../i18n/index.js'
 const uiText = (key, params) => clientI18n.i18n.global.t(key, params)
 import { uiMessage } from '../../../i18n/message.js'
@@ -19,11 +26,19 @@ import {
 } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Modal } from 'ant-design-vue'
-import ipcRenderer from '@renderer/common/ipcRenderer.js'
-import storage from '@renderer/common/storage.js'
+import { openLocalModsWithGameRootCheck } from '@renderer/views/game/source/local-mod-binding.js'
+import {
+  navigateToModManagement,
+  openSourceModpackUpdate
+} from '@renderer/views/game/source/source-list-navigation.js'
+import {
+  createProfileSnapshotStorage,
+  normalizeProfileSnapshot
+} from '@renderer/views/game/source/install-config-rule-utils.js'
+
 import { $message } from '@renderer/common/message.js'
 import { sanitizeIpcPayload } from '@renderer/utils/ipc-payload.js'
-import { requestSystemConfigSettings } from '@renderer/utils/config-request.js'
+
 import { resolveGameNameFromDict } from '@renderer/utils/game-name-dict.js'
 import { useMenuName } from '@renderer/hooks/useMenuName.js'
 import { useGameStore } from '@renderer/store/gameStore.js'
@@ -32,14 +47,8 @@ import {
   GET_SHARED_INSTALL_RULE,
 } from '@renderer/api/modules/game.js'
 import { normalizeNexusApiConfig } from '@renderer/utils/nexus-api-config.js'
-import {
-  isAiTranslationAvailable,
-  queryCachedTextBatch as queryCachedTextBatchService,
-  resolveAiTranslationConfig,
-  translateTextBatch as translateTextBatchService,
-  translateTextBatchByEdge
-} from '@renderer/utils/ai-translation.js'
-import { waitForUiRender } from '@renderer/utils/ui-render.js'
+import { isAiTranslationAvailable, resolveAiTranslationConfig } from '@renderer/utils/ai-translation.js'
+
 import {
   createSourceInstallTaskRefreshScheduler,
   createSourceInstallTaskSubscriptions,
@@ -61,7 +70,7 @@ import {
 import { requestSourceModpackInspectionConfirmation } from '@renderer/utils/source-modpack-import-ui.js'
 import { useModSourceProfiles } from '@renderer/hooks/useModSourceProfiles.js'
 import { useAiPageContextProvider } from '@renderer/composables/ai-page-context-overrides.js'
-import { buildCsmPayload, signCsmPayload } from '@renderer/utils/cross-source-modpack-schema.js'
+
 import {
   openOfflinePackExportDialog,
   openOfflinePackImportDialog,
@@ -96,11 +105,6 @@ export function useNexusPageController() {
   const userStore = useUserStore()
 
   const { setMenuName: setPageMenuName } = useMenuName()
-
-  const ACTIVE_INSTALL_CONFIG_PROFILE_STORAGE_PREFIX = 'active-install-config-profile'
-
-  const LEGACY_NEXUS_ACTIVE_INSTALL_CONFIG_PROFILE_STORAGE_PREFIX =
-    'nexus-active-install-config-profile'
 
   const nexusProfileState = useModSourceProfiles({
     sourceKey: 'nexus',
@@ -139,127 +143,35 @@ export function useNexusPageController() {
     profileConfigModal.value.open = false
   }
 
-  function openCreateProfileModal() {
-    createProfileModal.value = { open: true, confirmLoading: false, name: '' }
-  }
+  const {
+    openCreateProfileModal,
+    confirmCreateProfileModal,
+    handleProfileRename,
+    handleProfileSwitch,
+    handleProfileDelete
+  } = useModSourceProfileActions({
+    profileState: nexusProfileState,
+    resolveTarget: () => ({
+      source: 'nexus',
+      appId: resolvedNexusAppId.value,
+      sourceId: resolveCurrentNexusDomainName()
+    }),
+    refreshInstalled: () => refreshInstalledNexusMods(),
+    message: $message,
+    confirm: (options) => Modal.confirm(options),
+    profileSwitching,
+    profileSwitchProgress,
+    createProfileModal
+  })
 
   function closeCreateProfileModal() {
     if (createProfileModal.value.confirmLoading) return
     createProfileModal.value = { open: false, confirmLoading: false, name: '' }
   }
 
-  async function confirmCreateProfileModal() {
-    const validation = nexusProfileState.validateNewProfileName(createProfileModal.value.name)
-    if (!validation.ok) {
-      $message.warning(validation.reason)
-      return
-    }
-    createProfileModal.value.confirmLoading = true
-    try {
-      nexusProfileState.ensureProfile(validation.name, { select: false })
-      $message.success(uiMessage('ui.profileCreatedValue', { value1: (validation.name) }))
-      createProfileModal.value = { open: false, confirmLoading: false, name: '' }
-    } catch (error) {
-      console.error('新增 Nexus 配置失败', error)
-      createProfileModal.value = { ...createProfileModal.value, confirmLoading: false }
-      $message.error(uiMessage('ui.couldNotCreateProfileValue', { value1: (error?.message || uiText('tools.unknownError')) }))
-    }
-  }
-
   async function handleInlineCreateProfile(name = '') {
     createProfileModal.value = { ...createProfileModal.value, name, confirmLoading: false }
     await confirmCreateProfileModal()
-  }
-
-  async function handleProfileRename(payload = {}) {
-    if (profileSwitching.value) return
-    const currentName = nexusProfileState.resolveProfileNameInList(payload?.profileName)
-    const validation = nexusProfileState.validateProfileRename(currentName, payload?.name)
-    if (!validation.ok) {
-      $message.warning(validation.reason)
-      return
-    }
-    try {
-      const result = await ipcRenderer.invoke('sourceProfile:rename', {
-        appId: resolvedNexusAppId.value,
-        source: 'nexus',
-        sourceId: resolveCurrentNexusDomainName(),
-        previousProfile: currentName,
-        nextProfile: validation.name,
-        endpointType: 0
-      })
-      if (!result?.success) throw new Error(result?.message || uiText('ui.couldNotRenameProfile'))
-      nexusProfileState.renameProfile(currentName, validation.name)
-      await refreshInstalledNexusMods()
-      $message.success(result.message || uiText('ui.renamedToValue', { value1: (validation.name) }))
-    } catch (error) {
-      console.error('重命名 Nexus 配置失败', error)
-      $message.error(uiMessage('ui.couldNotRenameValue', { value1: (error?.message || uiText('tools.unknownError')) }))
-    }
-  }
-
-  async function handleProfileSwitch(name) {
-    if (profileSwitching.value) return
-    profileSwitching.value = true
-
-    // 初始化切换进度弹窗
-    profileSwitchProgress.value = {
-      open: true,
-      stage: 'start',
-      targetProfile: name,
-      fromProfile: nexusProfileState.activeProfileName.value,
-      current: 0,
-      total: 0,
-      modName: '',
-      disabledCount: 0,
-      enabledCount: 0
-    }
-
-    const onProgress = (_event, data) => {
-      if (data.stage === 'start') {
-        profileSwitchProgress.value.total = data.totalSteps || 0
-      } else if (data.stage === 'disabling' || data.stage === 'enabling') {
-        profileSwitchProgress.value.stage = data.stage
-        profileSwitchProgress.value.current = data.current || 0
-        profileSwitchProgress.value.total = data.total || 0
-        profileSwitchProgress.value.modName = data.modName || ''
-      } else if (data.stage === 'done') {
-        profileSwitchProgress.value.stage = 'done'
-        profileSwitchProgress.value.disabledCount = data.disabledCount || 0
-        profileSwitchProgress.value.enabledCount = data.enabledCount || 0
-      }
-    }
-    ipcRenderer.on('sourceProfile:switchProgress', onProgress)
-
-    try {
-      const result = await ipcRenderer.invoke('sourceProfile:switch', {
-        appId: resolvedNexusAppId.value,
-        source: 'nexus',
-        sourceId: resolveCurrentNexusDomainName(),
-        targetProfile: name,
-        currentProfile: nexusProfileState.activeProfileName.value,
-        endpointType: 0
-      })
-      if (!result?.success) {
-        throw new Error(result?.message || uiText('ui.someOperationsFailedWhileSwitchingProfiles'))
-      }
-      nexusProfileState.setSelectedProfile(name)
-      // 后端已经按 profile 维度拼好分组文案（已激活 X / 已停用「B」Y / 附带清理孤儿 Z），
-      // 直接用 result.message，避免前端再用 disabled/enabled 两个总数误导用户。
-      $message.success(result.message || uiText('ui.switchedToProfileValue', { value1: (nexusProfileState.activeProfileName.value) }))
-      // 刷新已安装模组列表
-      await refreshInstalledNexusMods()
-    } catch (error) {
-      console.error('切换配置方案失败', error)
-      $message.error(uiMessage('ui.couldNotSwitchValue', { value1: (error?.message || uiText('tools.unknownError')) }))
-    } finally {
-      ipcRenderer.removeListener('sourceProfile:switchProgress', onProgress)
-      profileSwitching.value = false
-      // 短暂延迟后关闭弹窗，让用户看到完成状态
-      setTimeout(() => {
-        profileSwitchProgress.value.open = false
-      }, 600)
-    }
   }
 
   async function prepareNexusImportProfile(profileName = '') {
@@ -285,60 +197,12 @@ export function useNexusPageController() {
     }
   }
 
-  function handleProfileDelete(name) {
-    const resolvedName = nexusProfileState.resolveProfileNameInList(name)
-    if (resolvedName === nexusProfileState.defaultProfileName.value) return
-    if (
-      String(resolvedName || '').toLowerCase() ===
-      String(nexusProfileState.activeProfileName.value || '').toLowerCase()
-    ) {
-      $message.warning(uiMessage('ui.theCurrentProfileIsInUseAndCannotBeDeleted'))
-      return
-    }
-    Modal.confirm({
-      get title() { return uiText('ui.deleteThisProfile') },
-      content: uiText('ui.deletingProfileValueDisablesAndUninstallsAllItsModsAnd', { value1: (resolvedName) }),
-      get okText() { return uiText('ui.deleteProfile') },
-      get cancelText() { return uiText('ui.cancel') },
-      okButtonProps: { danger: true },
-      async onOk() {
-        const targetName = nexusProfileState.resolveProfileNameInList(name)
-        if (
-          String(targetName || '').toLowerCase() ===
-          String(nexusProfileState.activeProfileName.value || '').toLowerCase()
-        ) {
-          $message.warning(uiMessage('ui.theCurrentProfileIsInUseAndCannotBeDeleted'))
-          return
-        }
-        const deleteResult = await ipcRenderer.invoke('sourceProfile:delete', {
-          appId: resolvedNexusAppId.value,
-          source: 'nexus',
-          sourceId: resolveCurrentNexusDomainName(),
-          targetProfile: targetName,
-          isDefault: targetName === nexusProfileState.defaultProfileName.value,
-          endpointType: 0
-        })
-        if (!deleteResult?.success) {
-          throw new Error(deleteResult?.message || uiText('ui.couldNotDeleteProfile'))
-        }
-        nexusProfileState.removeProfile(targetName)
-        await refreshInstalledNexusMods()
-        // 后端 message 已包含「清理 N 个模组及其源文件」之类的详情，直接透传
-        $message.success(deleteResult.message || uiText('ui.profileDeletedValue', { value1: (resolvedName) }))
-      }
-    })
-  }
-
-  async function handleExportToFile() {
-    try {
-      await refreshInstalledNexusMods()
-      const items = buildNexusSourceModpackShareItems()
-      if (!items.length) {
-        $message.warning(uiMessage('ui.noInstalledNexusModsAreAvailableToExport'))
-        return
-      }
-      const domainName = String(gameBaseInfo.value.domainName || '').trim()
-      const csm = buildCsmPayload({
+  async function prepareProfileFileExport() {
+    await refreshInstalledNexusMods()
+    const items = buildNexusSourceModpackShareItems()
+    const domainName = String(gameBaseInfo.value.domainName || '').trim()
+    return {
+      manifest: {
         name: `${gameDisplayName.value || domainName} - ${nexusProfileState.activeProfileName.value}`,
         description: `Nexus Profile：${nexusProfileState.activeProfileName.value}`,
         cover: String(gameBaseInfo.value.coverImage || '').trim(),
@@ -350,50 +214,31 @@ export function useNexusPageController() {
           sourceGameName: gameDisplayName.value || domainName
         },
         items
-      })
-      csm.checksum = await signCsmPayload(csm)
-      openOfflinePackExportDialog({
-        profilePayload: csm,
+      },
+      options: {
         exportItems: items,
         gameName: gameDisplayName.value || domainName,
         sourcePlatform: 'nexus',
         sourceGameId: String(currentNexusRule.value?.nexusGameId || '').trim(),
         sourceGameSlug: domainName,
         profileName: nexusProfileState.activeProfileName.value
-      })
-    } catch (error) {
-      console.error('导出离线安装包失败', error)
-      $message.error(uiMessage('ui.exportFailedValue', { value1: (error?.message || uiText('tools.unknownError')) }))
+      }
     }
   }
 
-  async function handleImportFromFile() {
-    try {
-      const result = await pickOfflinePackImportFile()
-      if (result?.canceled) return
-      if (!result?.success) {
-        $message.error(result?.message || '导入失败')
-        return
-      }
-      if (result.kind !== 'offline-pack') {
-        $message.error(uiMessage('ui.chooseAV2OfflinePackageVxpack'))
-        return
-      }
-      openOfflinePackImportDialog(result.packagePath || result.filePath)
-    } catch (error) {
-      console.error('导入离线安装包失败', error)
-      $message.error(uiMessage('ui.importFailedValue', { value1: (error?.message || uiText('tools.unknownError')) }))
-    }
-  }
+const { handleExportToFile, handleImportFromFile } = useModSourceProfileFiles({
+  prepareExport: prepareProfileFileExport,
+  emptyMessage: () => uiMessage('ui.noInstalledNexusModsAreAvailableToExport'),
+  pickImport: pickOfflinePackImportFile,
+  openImport: openOfflinePackImportDialog,
+  openExport: openOfflinePackExportDialog,
+  message: $message
+})
 
   function getIpcFallback(payload) {
     if (Array.isArray(payload)) return []
     if (payload && typeof payload === 'object') return {}
     return payload
-  }
-
-  function invokeIpc(channel, payload, fallback = getIpcFallback(payload)) {
-    return ipcRenderer.invoke(channel, sanitizeIpcPayload(payload, fallback))
   }
 
   function sendIpc(channel, payload, fallback = getIpcFallback(payload)) {
@@ -1160,26 +1005,11 @@ export function useNexusPageController() {
   }
 
   function normalizeSystemConfig(data) {
-    const target = data && typeof data === 'object' ? data : {}
-    const nexusApi = target.nexusApi && typeof target.nexusApi === 'object' ? target.nexusApi : {}
-    return {
-      ...target,
-      nexusApi: normalizeNexusApiConfig(nexusApi),
-      aiTranslation: normalizeAiTranslationConfig(target.aiTranslation)
-    }
+    return normalizeSourceSystemConfig(data, { nexus: true, modio: false, translation: true })
   }
 
   function getNexusApiConfig() {
     return normalizeNexusApiConfig(systemConfig.value?.nexusApi)
-  }
-
-  function requestSystemConfig() {
-    return requestSystemConfigSettings({})
-  }
-
-  function toSafeNumber(value, defaultValue = 0) {
-    const result = Number(value)
-    return Number.isFinite(result) ? result : defaultValue
   }
 
   function toSafeText(value, fallback = '') {
@@ -1197,35 +1027,6 @@ export function useNexusPageController() {
 
   function buildNexusFileTranslationKey(fileId = 0) {
     return `file:${toSafeNumber(fileId, 0)}:name`
-  }
-
-  function mergeTranslationResultMap(resultMap = new Map(), textStateRef, resolvedStateRef) {
-    if (!(resultMap instanceof Map) || resultMap.size <= 0) {
-      return 0
-    }
-
-    const nextTextState = {
-      ...(textStateRef?.value || {})
-    }
-    const nextResolvedState = {
-      ...(resolvedStateRef?.value || {})
-    }
-    let updatedCount = 0
-
-    resultMap.forEach((text, key) => {
-      const safeKey = String(key || '').trim()
-      if (!safeKey) {
-        return
-      }
-
-      nextTextState[safeKey] = String(text || '')
-      nextResolvedState[safeKey] = true
-      updatedCount += 1
-    })
-
-    textStateRef.value = nextTextState
-    resolvedStateRef.value = nextResolvedState
-    return updatedCount
   }
 
   function isModTranslationKeyResolved(cacheKey = '') {
@@ -1315,78 +1116,35 @@ export function useNexusPageController() {
     return requiredKeys.length <= 0 || requiredKeys.every((key) => isModTranslationKeyResolved(key))
   }
 
-  async function hydrateVisibleNexusModTranslations(list = pageMods.value) {
-    const safeList = Array.isArray(list) ? list : []
-    modTranslationToken += 1
-    const currentToken = modTranslationToken
-
-    if (!canUseNexusAiTranslation.value || !safeList.length) {
-      return
-    }
-
-    const requestItems = buildModTranslationRequestItems(safeList)
-    if (!requestItems.length) {
-      return
-    }
-
-    try {
-      const translatedMap = await queryCachedTextBatchService({
-        systemConfig: systemConfig.value,
-        source: 'nexus',
-        scene: 'mod_list_card',
-        items: requestItems
-      })
-
-      if (currentToken !== modTranslationToken || !translatedMap.size) {
-        return
-      }
-
-      mergeTranslationResultMap(translatedMap, modTranslationMap, modTranslationResolvedMap)
-    } catch (error) {
-      console.warn('[NEXUS] 当前页模组缓存读取失败', error)
-    }
-  }
-
-  async function translateVisibleNexusMods(list = pageMods.value, options = {}) {
-    const onProgress = typeof options?.onProgress === 'function' ? options.onProgress : null
-    const edgeOnly = options?.edgeOnly === true
-    const shouldApplyResult =
-      typeof options?.shouldApplyResult === 'function' ? options.shouldApplyResult : () => true
-    const requestItems = buildModTranslationRequestItems(list, {
-      unresolvedOnly: true
-    })
-
-    if ((!edgeOnly && !canUseNexusAiTranslation.value) || !requestItems.length) {
-      return 0
-    }
-
-    const translateService = edgeOnly ? translateTextBatchByEdge : translateTextBatchService
-    const translatedMap = await translateService({
-      systemConfig: systemConfig.value,
-      source: 'nexus',
-      scene: 'mod_list_card',
-      items: requestItems,
-      onChunkSettled: onProgress
-        ? ({ chunkResultMap }) => {
-            if (!shouldApplyResult()) {
-              return
-            }
-            mergeTranslationResultMap(chunkResultMap, modTranslationMap, modTranslationResolvedMap)
-            onProgress()
-          }
-        : null
-    })
-
-    if (onProgress) {
-      return 0
-    }
-
-    if (!shouldApplyResult()) {
-      return 0
-    }
-
-    return mergeTranslationResultMap(translatedMap, modTranslationMap, modTranslationResolvedMap)
-  }
+  const sourceModTranslation = useSourceModTranslation({
+    source: 'nexus',
+    systemConfig: () => systemConfig.value,
+    enabled: () => canUseNexusAiTranslation.value,
+    getItems: () => pageMods.value,
+    buildItems: (list, _context, options) => buildModTranslationRequestItems(list, options),
+    buildSignature: buildNexusAutoTranslationSignature,
+    textState: modTranslationMap,
+    resolvedState: modTranslationResolvedMap,
+    getToken: () => modTranslationToken,
+    advanceToken: () => ++modTranslationToken,
+    inFlightSignature: nexusAutoTranslationInFlightSignature,
+    completedSignature: nexusAutoTranslationCompletedSignature
+  })
+const sourceTranslationActions = useSourceTranslationActions({
+  translation: sourceModTranslation,
+  getItems: () => pageMods.value,
+  buildItems: buildModTranslationRequestItems,
+  countUntranslated: countUntranslatedNexusMods,
+  updateProgress: updateModPageTranslationProgress,
+  resetProgress: resetModPageTranslationProgress,
+  pageLoading: modPageTranslationLoading,
+  itemLoading: modItemTranslationLoadingMap,
+  itemKey: (item) => Math.max(toSafeNumber(item?.modId || item?.id, 0), 0),
+  message: $message
+})
+async function hydrateVisibleNexusModTranslations(list = pageMods.value) {
+  return sourceModTranslation.hydrate(list)
+}
 
   function buildNexusAutoTranslationSignature(list = pageMods.value) {
     return [
@@ -1400,39 +1158,7 @@ export function useNexusPageController() {
   }
 
   async function autoTranslateVisibleNexusMods(list = pageMods.value) {
-    const signature = buildNexusAutoTranslationSignature(list)
-    if (
-      !signature ||
-      nexusAutoTranslationCompletedSignature.value === signature ||
-      nexusAutoTranslationInFlightSignature.value === signature
-    ) {
-      return
-    }
-
-    const requestItems = buildModTranslationRequestItems(list, {
-      unresolvedOnly: true
-    })
-    if (!requestItems.length) {
-      nexusAutoTranslationCompletedSignature.value = signature
-      return
-    }
-
-    nexusAutoTranslationInFlightSignature.value = signature
-    try {
-      const translatedCount = await translateVisibleNexusMods(list, {
-        edgeOnly: true,
-        shouldApplyResult: () => nexusAutoTranslationInFlightSignature.value === signature
-      })
-      if (translatedCount > 0 && nexusAutoTranslationInFlightSignature.value === signature) {
-        nexusAutoTranslationCompletedSignature.value = signature
-      }
-    } catch (error) {
-      console.warn('[NEXUS] 当前页模组自动翻译失败', error)
-    } finally {
-      if (nexusAutoTranslationInFlightSignature.value === signature) {
-        nexusAutoTranslationInFlightSignature.value = ''
-      }
-    }
+    return sourceModTranslation.autoTranslate(list)
   }
 
   function resetModPageTranslationProgress() {
@@ -1475,72 +1201,28 @@ export function useNexusPageController() {
       .filter(Boolean)
   }
 
-  async function hydrateNexusFileTranslations(list = [], mod = {}) {
-    const safeList = Array.isArray(list) ? list : []
-    nexusFileTranslationToken += 1
-    const currentToken = nexusFileTranslationToken
-
-    if (!canUseNexusAiTranslation.value || !safeList.length) {
-      return
-    }
-
-    const requestItems = buildNexusFileTranslationRequestItems(safeList, mod)
-    if (!requestItems.length) {
-      return
-    }
-
-    try {
-      const translatedMap = await queryCachedTextBatchService({
-        systemConfig: systemConfig.value,
-        source: 'nexus',
-        scene: 'file_list',
-        items: requestItems
-      })
-
-      if (currentToken !== nexusFileTranslationToken || !translatedMap.size) {
-        return
-      }
-
-      mergeTranslationResultMap(
-        translatedMap,
-        nexusFileTranslationMap,
-        nexusFileTranslationResolvedMap
-      )
-    } catch (error) {
-      console.warn('[NEXUS] 文件列表缓存读取失败', error)
-    }
-  }
+  const sourceFileTranslation = useSourceModTranslation({
+    source: 'nexus',
+    scene: 'file_list',
+    systemConfig: () => systemConfig.value,
+    enabled: () => canUseNexusAiTranslation.value,
+    getItems: () => [],
+    buildItems: buildNexusFileTranslationRequestItems,
+    buildSignature: buildNexusFileAutoTranslationSignature,
+    textState: nexusFileTranslationMap,
+    resolvedState: nexusFileTranslationResolvedMap,
+    getToken: () => nexusFileTranslationToken,
+    advanceToken: () => ++nexusFileTranslationToken,
+    inFlightSignature: nexusFileAutoTranslationInFlightSignature,
+    completedSignature: nexusFileAutoTranslationCompletedSignature,
+    loading: nexusFileTranslationLoading
+  })
+async function hydrateNexusFileTranslations(list = [], mod = {}) {
+  return sourceFileTranslation.hydrate(list, mod)
+}
 
   async function translateNexusFileList(list = [], mod = {}, options = {}) {
-    const currentToken = nexusFileTranslationToken
-    const edgeOnly = options?.edgeOnly === true
-    const shouldApplyResult =
-      typeof options?.shouldApplyResult === 'function' ? options.shouldApplyResult : () => true
-    const requestItems = buildNexusFileTranslationRequestItems(list, mod, {
-      unresolvedOnly: true
-    })
-
-    if ((!edgeOnly && !canUseNexusAiTranslation.value) || !requestItems.length) {
-      return 0
-    }
-
-    const translateService = edgeOnly ? translateTextBatchByEdge : translateTextBatchService
-    const translatedMap = await translateService({
-      systemConfig: systemConfig.value,
-      source: 'nexus',
-      scene: 'file_list',
-      items: requestItems
-    })
-
-    if (currentToken !== nexusFileTranslationToken || !shouldApplyResult()) {
-      return 0
-    }
-
-    return mergeTranslationResultMap(
-      translatedMap,
-      nexusFileTranslationMap,
-      nexusFileTranslationResolvedMap
-    )
+    return sourceFileTranslation.translate(list, mod, options)
   }
 
   function buildNexusFileAutoTranslationSignature(list = [], mod = {}) {
@@ -1553,43 +1235,7 @@ export function useNexusPageController() {
   }
 
   async function autoTranslateNexusFileList(list = [], mod = {}) {
-    const signature = buildNexusFileAutoTranslationSignature(list, mod)
-    if (
-      !signature ||
-      nexusFileAutoTranslationCompletedSignature.value === signature ||
-      nexusFileAutoTranslationInFlightSignature.value === signature
-    ) {
-      return
-    }
-
-    const requestItems = buildNexusFileTranslationRequestItems(list, mod, {
-      unresolvedOnly: true
-    })
-    if (!requestItems.length) {
-      nexusFileAutoTranslationCompletedSignature.value = signature
-      return
-    }
-
-    nexusFileAutoTranslationInFlightSignature.value = signature
-    const currentToken = nexusFileTranslationToken
-    nexusFileTranslationLoading.value = true
-    try {
-      const translatedCount = await translateNexusFileList(list, mod, {
-        edgeOnly: true,
-        shouldApplyResult: () => nexusFileAutoTranslationInFlightSignature.value === signature
-      })
-      if (translatedCount > 0 && nexusFileAutoTranslationInFlightSignature.value === signature &&
-          !buildNexusFileTranslationRequestItems(list, mod, { unresolvedOnly: true }).length) {
-        nexusFileAutoTranslationCompletedSignature.value = signature
-      }
-    } catch (error) {
-      console.warn('[NEXUS] 文件列表自动翻译失败', error)
-    } finally {
-      if (currentToken === nexusFileTranslationToken && nexusFileAutoTranslationInFlightSignature.value === signature) {
-        nexusFileAutoTranslationInFlightSignature.value = ''
-      }
-      if (currentToken === nexusFileTranslationToken) nexusFileTranslationLoading.value = false
-    }
+    return sourceFileTranslation.autoTranslate(list, mod)
   }
 
   function buildNexusGameTileCoverUrl(nexusGameId = 0) {
@@ -1684,13 +1330,11 @@ export function useNexusPageController() {
     return text
   }
 
-  function resolveNexusInstallConfigProfileStorageKey(context = {}) {
-    const source = context && typeof context === 'object' ? context : {}
-    const sourcePlatform =
-      String(
-        source?.sourcePlatform || nexusConfigGameContext.value?.sourcePlatform || 'nexus'
-      ).trim() || 'nexus'
-    const gameKey =
+  // 与规则配置页共用同一存储键；旧版本的 nexus-active-install-config-profile 前缀只读回退。
+  const installConfigProfileStorage = createProfileSnapshotStorage({
+    sourcePlatform: 'nexus',
+    legacyPrefix: 'nexus-active-install-config-profile',
+    resolveGameKey: (source) =>
       String(source?.gameKey || nexusConfigGameContext.value?.gameKey || '').trim() ||
       String(source?.domainName || '')
         .trim()
@@ -1702,79 +1346,18 @@ export function useNexusPageController() {
       (toSafeNumber(source?.gameId || resolveCurrentNexusBackendGameId(), 0) > 0
         ? `gameId:${toSafeNumber(source?.gameId || resolveCurrentNexusBackendGameId(), 0)}`
         : '')
-
-    if (!gameKey) {
-      return ''
-    }
-
-    return `${ACTIVE_INSTALL_CONFIG_PROFILE_STORAGE_PREFIX}:${sourcePlatform}:${gameKey}`
-  }
-
-  function resolveLegacyNexusInstallConfigProfileStorageKey(context = {}) {
-    const storageKey = resolveNexusInstallConfigProfileStorageKey(context)
-    return storageKey
-      ? storageKey.replace(
-          ACTIVE_INSTALL_CONFIG_PROFILE_STORAGE_PREFIX,
-          LEGACY_NEXUS_ACTIVE_INSTALL_CONFIG_PROFILE_STORAGE_PREFIX
-        )
-      : ''
-  }
-
-  function normalizeInstallConfigProfileSnapshot(snapshot = null) {
-    if (!snapshot || typeof snapshot !== 'object') {
-      return null
-    }
-
-    const configName = String(snapshot?.configName || '').trim()
-    const configScope = String(snapshot?.configScope || '').trim()
-    const sourceType = String(snapshot?.sourceType || '').trim()
-    if (!configName && !configScope && !sourceType) {
-      return null
-    }
-
-    return {
-      id: Number(snapshot?.id || 0) || null,
-      profileKey: String(snapshot?.profileKey || '').trim(),
-      configName,
-      configScope,
-      ownerDisplayName: String(snapshot?.ownerDisplayName || '').trim(),
-      ruleVersion: toSafeNumber(snapshot?.ruleVersion, 0),
-      sourceType
-    }
-  }
+  })
 
   function loadStoredInstallConfigProfileSnapshot(context = {}) {
-    const storageKey = resolveNexusInstallConfigProfileStorageKey(context)
-    if (!storageKey) {
-      return null
-    }
-    return (
-      normalizeInstallConfigProfileSnapshot(storage.local.get(storageKey)) ||
-      normalizeInstallConfigProfileSnapshot(
-        storage.local.get(resolveLegacyNexusInstallConfigProfileStorageKey(context))
-      )
-    )
+    return installConfigProfileStorage.load(context)
   }
 
   function persistInstallConfigProfileSnapshot(snapshot = null, context = {}) {
-    const storageKey = resolveNexusInstallConfigProfileStorageKey(context)
-    if (!storageKey) {
-      activeInstallConfigProfileSnapshot.value = normalizeInstallConfigProfileSnapshot(snapshot)
-      return activeInstallConfigProfileSnapshot.value
-    }
-
-    const normalizedSnapshot = normalizeInstallConfigProfileSnapshot(snapshot)
-    activeInstallConfigProfileSnapshot.value = normalizedSnapshot
-    if (normalizedSnapshot) {
-      storage.local.set(storageKey, normalizedSnapshot)
-    } else {
-      storage.local.remove(storageKey)
-    }
-    return normalizedSnapshot
-  }
-
-  function buildInstallConfigProfileSnapshot(snapshot = {}) {
-    return normalizeInstallConfigProfileSnapshot(snapshot)
+    activeInstallConfigProfileSnapshot.value = installConfigProfileStorage.persist(
+      snapshot,
+      context
+    )
+    return activeInstallConfigProfileSnapshot.value
   }
 
   function buildCloudOfficialProfileSnapshot(cloudRule = cloudNexusRule.value) {
@@ -1788,7 +1371,7 @@ export function useNexusPageController() {
       ).trim() ||
       `nexus:${resolveCurrentNexusGameId() || resolveCurrentNexusBackendGameId() || 'unknown'}`
 
-    return buildInstallConfigProfileSnapshot({
+    return normalizeProfileSnapshot({
       id: null,
       profileKey: `legacy:official:${gameKey}`,
       configName: `${gameDisplayName.value} 官方配置`,
@@ -1952,7 +1535,7 @@ export function useNexusPageController() {
     const nexusGameId = resolveCurrentNexusGameId()
     return {
       sourcePlatform: 'nexus',
-      gameKey: route.query?.gameKey ||  nexusGameId > 0 ? `nexus:${nexusGameId}` : '',
+      gameKey: route.query?.gameKey || (nexusGameId > 0 ? `nexus:${nexusGameId}` : ''),
       gameId: resolveCurrentNexusBackendGameId() || null,
       nexusGameId: nexusGameId || null,
       domainName: resolveCurrentNexusDomainName(),
@@ -3033,18 +2616,13 @@ export function useNexusPageController() {
     }
   }
 
-  async function updateNexusSourceModpack() {
-    if (sourceModpackSharing.value) return
-    sourceModpackSharing.value = true
-    try {
-      const snapshot = await prepareNexusSourceModpackSnapshot()
-      sourceModpackUpdateModal.value = { open: true, snapshot }
-    } catch (error) {
-      console.error('准备 Nexus 分享更新失败', error)
-      $message.error(uiMessage('ui.couldNotUpdateShareValue', { value1: (String(error?.message || uiText('tools.unknownError'))) }))
-    } finally {
-      sourceModpackSharing.value = false
-    }
+  function updateNexusSourceModpack() {
+    return openSourceModpackUpdate({
+      busyFlags: [sourceModpackSharing],
+      prepareSnapshot: prepareNexusSourceModpackSnapshot,
+      modal: sourceModpackUpdateModal,
+      sourceLabel: 'Nexus'
+    })
   }
 
   function openSourceModpackImportModal() {
@@ -3138,26 +2716,12 @@ export function useNexusPageController() {
   }
 
   function openLocalBindingWithGameRootCheck() {
-    if (detectStatus.value === 'scanning' || manualBindingLoading.value) {
-      return
-    }
-
-    if (canInstallByRule.value) {
-      openInstalledManager({ action: 'manage-local-mod' })
-      return
-    }
-
-    Modal.confirm({
-      get title() { return uiText('ui.noGameDetected') },
-      content: '当前还未识别游戏目录，是否先绑定游戏根目录？绑定完成后才能管理本地模组。',
-      get okText() { return uiText('ui.chooseFolder') },
-      get cancelText() { return uiText('ui.cancel') },
-      async onOk() {
-        await handleManualBindGame()
-        if (canInstallByRule.value) {
-          openInstalledManager({ action: 'manage-local-mod' })
-        }
-      }
+    openLocalModsWithGameRootCheck({
+      isBusy: () => detectStatus.value === 'scanning' || manualBindingLoading.value,
+      isGameReady: () => canInstallByRule.value,
+      openManager: openInstalledManager,
+      bindGameRoot: handleManualBindGame,
+      shouldOpenAfterBind: () => canInstallByRule.value
     })
   }
 
@@ -3236,24 +2800,21 @@ export function useNexusPageController() {
       return
     }
 
-    gameStore.setCurrentManagedGame({
+    navigateToModManagement({
+      router,
+      gameStore,
+      source: 'nexus',
       sourceId,
-      steamAppId,
-      chineseTitle: gameDisplayName.value,
-      is_server_installed: 0,
-      server_install_mod_type: 0,
-      gId: backendGameId,
-      sourceType: 'nexus',
-      sourceGameId: backendGameId,
-      sourceDomainName: domainName,
-      sourceNexusGameId: nexusGameId,
-      sourceProfile: activeProfileName
-    })
-
-    const query = Object.fromEntries(
-      Object.entries({
-        source: 'nexus',
-        sourceId,
+      managedGame: {
+        steamAppId,
+        chineseTitle: gameDisplayName.value,
+        gId: backendGameId,
+        sourceGameId: backendGameId,
+        sourceDomainName: domainName,
+        sourceNexusGameId: nexusGameId,
+        sourceProfile: activeProfileName
+      },
+      query: {
         name: gameDisplayName.value,
         profile: activeProfileName,
         gameId: String(backendGameId || ''),
@@ -3273,16 +2834,7 @@ export function useNexusPageController() {
         installConfigSourceType: installConfig.installConfigSourceType,
         ruleVersion: String(installConfig.ruleVersion || ''),
         action: options.action
-      }).filter(([, value]) => String(value || '').trim() !== '')
-    )
-
-    router.push({
-      name: 'GameModManagement',
-      params: {
-        source: 'nexus',
-        id: sourceId
-      },
-      query
+      }
     })
   }
 
@@ -3379,90 +2931,11 @@ export function useNexusPageController() {
   }
 
   async function handleTranslateCurrentPage() {
-    if (modPageTranslationLoading.value) {
-      return
-    }
-
-    const requestItems = buildModTranslationRequestItems(pageMods.value, {
-      unresolvedOnly: true
-    })
-    if (!requestItems.length) {
-      $message.info(uiMessage('ui.modsOnThisPageTranslated'))
-      return
-    }
-
-    const totalCount = countUntranslatedNexusMods(pageMods.value)
-    updateModPageTranslationProgress(totalCount)
-    modPageTranslationLoading.value = true
-    try {
-      // 先把悬浮按钮的加载态和进度文案渲染出来，再进入模型加载/翻译流程。
-      await waitForUiRender()
-      await translateVisibleNexusMods(pageMods.value, {
-        onProgress: () => {
-          updateModPageTranslationProgress(totalCount)
-        }
-      })
-      const completedCount = Math.max(totalCount - countUntranslatedNexusMods(pageMods.value), 0)
-      if (completedCount > 0) {
-        $message.success(uiMessage('ui.translatedValueValueModsOnThisPage', { value1: (completedCount), value2: (totalCount) }))
-        return
-      }
-      $message.info(uiMessage('ui.noNewTranslationsForThisPage'))
-    } catch (error) {
-      console.error('[NEXUS] 当前页模组翻译失败', error)
-      $message.error(uiMessage('ui.couldNotTranslateThisPageValue', { value1: (String(error?.message || uiText('tools.unknownError'))) }))
-    } finally {
-      modPageTranslationLoading.value = false
-      resetModPageTranslationProgress()
-    }
+    return sourceTranslationActions.translatePage()
   }
 
   async function handleTranslateSingleMod(card = {}) {
-    const rawItem = card?.raw || card
-    const modId = toSafeNumber(rawItem?.modId || rawItem?.id, 0)
-    if (modId <= 0) {
-      return
-    }
-
-    const requestItems = buildModTranslationRequestItems([rawItem], {
-      unresolvedOnly: true
-    })
-    if (!requestItems.length) {
-      return
-    }
-
-    modItemTranslationLoadingMap.value = {
-      ...modItemTranslationLoadingMap.value,
-      [modId]: true
-    }
-
-    try {
-      const translatedMap = await translateTextBatchService({
-        systemConfig: systemConfig.value,
-        source: 'nexus',
-        scene: 'mod_list_card',
-        items: requestItems
-      })
-
-      const translatedCount = mergeTranslationResultMap(
-        translatedMap,
-        modTranslationMap,
-        modTranslationResolvedMap
-      )
-      if (translatedCount > 0) {
-        $message.success(uiMessage('ui.modTranslationComplete'))
-      } else {
-        $message.info(uiMessage('ui.noNewTranslationsForThisMod'))
-      }
-    } catch (error) {
-      console.error('[NEXUS] 单模组翻译失败', error)
-      $message.error(uiMessage('ui.couldNotTranslateModValue', { value1: (String(error?.message || uiText('tools.unknownError'))) }))
-    } finally {
-      modItemTranslationLoadingMap.value = {
-        ...modItemTranslationLoadingMap.value,
-        [modId]: false
-      }
-    }
+    return sourceTranslationActions.translateItem(card)
   }
 
   function resolveNexusTranslateTargetFiles(payload = {}) {

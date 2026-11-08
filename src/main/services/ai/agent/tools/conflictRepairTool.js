@@ -1,3 +1,4 @@
+import { toSafeText, toSafeNumber, toPlainJson } from '../../../../../shared/utils/values.js'
 import { resolvePreparedRepairAction } from '../repairAuthorization.js'
 import { assertToolExecutionActive } from './toolAbortUtils.js'
 
@@ -15,11 +16,6 @@ const UNIX_PATH_PATTERN = /(^|[\s:：([{（])((?:\/(?:Users|home|var|tmp|mnt|Vol
 const SENSITIVE_TEXT_ASSIGNMENT_PATTERN =
   /((?:api.?key|access.?token|refresh.?token|token|cookie|secret|password|authorization(?!\s*[:=]\s*bearer\b)|auth.?header|session|signature|credential|xf_[a-z0-9_]+)\s*[:=]\s*)[^\s&;；]+/gi
 const BEARER_TOKEN_PATTERN = /(authorization\s*[:=]\s*bearer\s+)[^\s&;；]+/gi
-
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || String(fallback ?? '').trim()
-}
 
 function redactRepairText(value = '', fallback = '') {
   return toSafeText(value, fallback)
@@ -50,20 +46,6 @@ function sanitizeRepairOutput(value, key = '') {
     }
   }
   return result
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
-
-function toPlainJson(value, fallback = {}) {
-  try {
-    const text = JSON.stringify(value ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
 }
 
 function normalizeIdList(value = []) {

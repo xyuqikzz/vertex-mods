@@ -1,7 +1,15 @@
+import {
+  formatDateTime as formatLocalizedDateTime,
+  formatBytes as formatByteSize
+} from '@renderer/utils/format.js'
+
+import { invokeSafe as invokeIpc } from '@renderer/common/ipcRenderer.js'
+import { toSafeNumber } from '../../../../../shared/utils/values.js'
 import { clientI18n } from '../../../i18n/index.js'
+import { normalizeLaunchArgumentList } from '../../../../../shared/installation/launch-arguments.js'
+import { parseJsonArray, parseJsonObject } from '../../../../../shared/utils/json-values.js'
 const uiText = (key, params) => clientI18n.i18n.global.t(key, params)
-import ipcRenderer from '@renderer/common/ipcRenderer.js'
-import { sanitizeIpcPayload } from '@renderer/utils/ipc-payload.js'
+
 import {
   extractInstallRuleMatchedRuleId,
   normalizeInstallRuleLaunchAction,
@@ -33,10 +41,6 @@ import { TtlLruCache } from '../../../../../shared/utils/ttl-lru-cache.js'
 const nexusModInfoCache = new TtlLruCache({ max: 500, ttl: 10 * 60 * 1000 })
 const nexusModInfoRequestCache = new Map()
 const NEXUS_SOURCE_LABEL = resolveSourcePlatformLabel('nexus', 'Nexus')
-
-function invokeIpc(channel, payload = {}, fallback = {}) {
-  return ipcRenderer.invoke(channel, sanitizeIpcPayload(payload, fallback))
-}
 
 function createOperationTimeoutError(label = '操作', timeoutMs = 0) {
   const error = new Error(uiText('ui.valueTimedOut', { value1: (label) }))
@@ -113,11 +117,6 @@ export const NEXUS_REQUIREMENT_DISPLAY_STATUS = Object.freeze({
   INSTALLED: 'installed'
 })
 
-function toSafeNumber(value, defaultValue = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : defaultValue
-}
-
 function toSafeSet(value) {
   if (value instanceof Set) {
     return value
@@ -127,51 +126,6 @@ function toSafeSet(value) {
 
 function toSafeArray(value) {
   return Array.isArray(value) ? value : []
-}
-
-function parseJsonArray(value) {
-  if (Array.isArray(value)) {
-    return value
-  }
-
-  const text = String(value || '').trim()
-  if (!text) {
-    return []
-  }
-
-  try {
-    const parsed = JSON.parse(text)
-    return Array.isArray(parsed) ? parsed : []
-  } catch {
-    return []
-  }
-}
-
-function parseJsonObject(value) {
-  if (value && typeof value === 'object' && !Array.isArray(value)) {
-    return value
-  }
-
-  const text = String(value || '').trim()
-  if (!text) {
-    return {}
-  }
-
-  try {
-    const parsed = JSON.parse(text)
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
-  } catch {
-    return {}
-  }
-}
-
-function normalizeLaunchArgumentList(value = []) {
-  if (Array.isArray(value)) {
-    return value.map((item) => String(item ?? '').trim()).filter(Boolean)
-  }
-
-  const text = String(value ?? '').trim()
-  return text ? [text] : []
 }
 
 function normalizeOptionalBoolean(value) {
@@ -2494,28 +2448,11 @@ export function formatNumber(value) {
 }
 
 export function formatDateTime(value) {
-  if (!value) {
-    return '--'
-  }
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) {
-    return '--'
-  }
-  return date.toLocaleString('zh-CN')
+  return formatLocalizedDateTime(value || '', { seconds: true })
 }
 
-export function formatFileSize(sizeKb = 0) {
-  const size = Number(sizeKb || 0)
-  if (!Number.isFinite(size) || size <= 0) {
-    return '--'
-  }
-  if (size < 1024) {
-    return `${size.toFixed(0)} KB`
-  }
-  if (size < 1024 * 1024) {
-    return `${(size / 1024).toFixed(1)} MB`
-  }
-  return `${(size / (1024 * 1024)).toFixed(2)} GB`
+export function formatFileSize(value = 0) {
+  return formatByteSize(value, { inputUnit: 'KB', minUnit: 'KB', maxUnit: 'GB', empty: '--' })
 }
 
 export function resolveNexusFileCategoryLabel(item = {}) {
@@ -2545,9 +2482,9 @@ export function normalizeNexusModFiles(list = []) {
         .trim()
         .toUpperCase(),
       categoryLabel: resolveNexusFileCategoryLabel(item),
-      sizeText: formatFileSize(item?.size_kb),
+      get sizeText() { return formatFileSize(item?.size_kb) },
       uploadedTimestamp,
-      uploadedText: formatDateTime(uploadedTimestamp ? uploadedTimestamp * 1000 : 0),
+      get uploadedText() { return formatDateTime(uploadedTimestamp ? uploadedTimestamp * 1000 : 0) },
       isPrimary: toSafeNumber(item?.is_primary, 0) === 1,
       raw: item
     }

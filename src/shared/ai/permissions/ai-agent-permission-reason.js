@@ -1,3 +1,4 @@
+import { toSafeText } from '../../utils/values.js'
 export const AI_AGENT_PERMISSION_REASON_MESSAGES = Object.freeze({
   user_confirmed: '用户已确认，本次允许执行',
   permission_grant: '已使用当前会话授权',
@@ -22,11 +23,6 @@ export const AI_AGENT_PERMISSION_ERROR_CODES = Object.freeze({
   semi_auto_destructive_confirmation_required: 'confirmation_required',
   operation_scope_confirmation_required: 'confirmation_required'
 })
-
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || String(fallback ?? '').trim()
-}
 
 export function formatAiAgentPermissionReason(reason = '') {
   const key = toSafeText(reason)

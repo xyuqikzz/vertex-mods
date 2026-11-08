@@ -1,3 +1,4 @@
+import { toTrimmedString as toSafeText, toSafeNumber } from '../../../../../shared/utils/values.js'
 import {
   collectCandidateInstallTargets,
   createConflictAnalysisFromRows
@@ -10,15 +11,6 @@ import {
  */
 
 const MAX_CONFLICT_PATHS = 100
-
-function toSafeText(value = '') {
-  return String(value ?? '').trim()
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
 
 async function resolveDatabase(dependencies = {}) {
   if (dependencies.db) {

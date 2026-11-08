@@ -1,4 +1,6 @@
 <script setup>
+import { formatBytes as formatByteSize } from '@renderer/utils/format.js'
+
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { $message } from '@renderer/common/message.js'
@@ -146,16 +148,7 @@ function formatCount(value) {
 }
 
 function formatFileSize(value = 0) {
-  const size = Number(value || 0)
-  if (!Number.isFinite(size) || size <= 0) return '--'
-  const units = ['B', 'KB', 'MB', 'GB']
-  let nextSize = size
-  let index = 0
-  while (nextSize >= 1024 && index < units.length - 1) {
-    nextSize /= 1024
-    index += 1
-  }
-  return `${nextSize.toFixed(index === 0 ? 0 : 1)} ${units[index]}`
+  return formatByteSize(value, { maxUnit: 'GB', empty: '--' })
 }
 
 function sourceTypeLabel(value = '') {

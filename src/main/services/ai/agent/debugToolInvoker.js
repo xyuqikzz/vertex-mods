@@ -1,3 +1,4 @@
+import { toSafeText, toPlainJson } from '../../../../shared/utils/values.js'
 import { getAgentPermissionMode } from './permissionPolicy.js'
 import { randomUUID } from 'node:crypto'
 
@@ -13,20 +14,6 @@ export function cancelAgentToolInvocation(payload = {}) {
 
 function isPlainObject(value) {
   return !!value && typeof value === 'object' && !Array.isArray(value)
-}
-
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || String(fallback ?? '').trim()
-}
-
-function toPlainJson(value, fallback = {}) {
-  try {
-    const text = JSON.stringify(value ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
 }
 
 function toPlainObject(value, fallback = {}) {

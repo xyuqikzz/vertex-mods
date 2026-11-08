@@ -1,5 +1,11 @@
 // Mod.io 安装参数与来源任务准备。
-import { toSafeNumber, pickFirstText, toSafeText, toPlainJson, parseJsonObject } from '../values.js'
+import {
+  toSafeNumber,
+  pickFirstText,
+  toSafeText,
+  toPlainJson,
+  parseJsonContainer
+} from '../values.js'
 import { buildLogoFields } from '../images.js'
 import { resolveModioVersion } from '../fileMetadata.js'
 import { fetchSharedRule } from '../../../../ipc/game/sharedRuleClient.js'
@@ -297,7 +303,7 @@ export async function resolveModioSourceTask(payload, candidate, context) {
   }
 
   const cachedRule = await getModioLatestRule(modioGameId)
-  const ruleJson = parseJsonObject(cachedRule?.ruleJson, {})
+  const ruleJson = parseJsonContainer(cachedRule?.ruleJson, {})
   const binding =
     getModioBinding({
       modioGameId,

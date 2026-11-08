@@ -1,3 +1,4 @@
+import { toNullishFallbackText, toPlainJson } from '../../../../shared/utils/values.js'
 import crypto from 'crypto'
 
 export const AGENT_TASK_STAGE = Object.freeze({
@@ -55,16 +56,7 @@ function runSchema(database, sql, params = []) {
 }
 
 function toSafeText(value = '', fallback = '') {
-  return String(value ?? fallback).trim()
-}
-
-function toPlainJson(value, fallback = {}) {
-  try {
-    const text = JSON.stringify(value ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
+  return toNullishFallbackText(value, fallback)
 }
 
 function stringifyJson(value, fallback = null) {

@@ -1,3 +1,4 @@
+import { toNullishFallbackText, toSafeNumber } from '../../utils/values.js'
 const SOURCE_JOB_STAGE_TO_AGENT_STAGE = Object.freeze({
   created: 'queued',
   prechecking: 'inspecting',
@@ -30,12 +31,7 @@ const TERMINAL_SOURCE_JOB_STATES = new Set([
 ])
 
 function toSafeText(value = '', fallback = '') {
-  return String(value ?? fallback).trim()
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
+  return toNullishFallbackText(value, fallback)
 }
 
 function clampProgress(value, fallback = 0) {

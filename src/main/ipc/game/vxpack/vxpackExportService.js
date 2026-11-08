@@ -1,3 +1,4 @@
+import { toTextOrFallback as toSafeText, toSafeNumber } from '../../../../shared/utils/values.js'
 import { shell } from 'electron'
 import crypto from 'crypto'
 import fs from 'fs-extra'
@@ -11,16 +12,6 @@ import {
   validateOfflinePackPackageLimits,
   OFFLINE_PACK_ERROR_CODE
 } from '../../../../shared/modpacks/offline-pack-contract.js'
-
-function toSafeText(value, fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || fallback
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
 
 function toSafeObject(value) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : {}

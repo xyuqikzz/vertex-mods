@@ -1,3 +1,4 @@
+import { toTrimmedString as toSafeText, toPlainJson } from '../../shared/utils/values.js'
 import { createHash, randomUUID } from 'node:crypto'
 
 import {
@@ -18,22 +19,9 @@ const sessions = new Map()
 const consumedCallbacks = new Map()
 let ipcRegistered = false
 
-function toSafeText(value = '') {
-  return String(value ?? '').trim()
-}
-
 function toSafeNumber(value = 0) {
   const numberValue = Number(value)
   return Number.isFinite(numberValue) && numberValue > 0 ? numberValue : 0
-}
-
-function toPlainJson(data, fallback = {}) {
-  try {
-    const text = JSON.stringify(data ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
 }
 
 export function normalizeProtocolUrlArg(value = '') {

@@ -1,18 +1,9 @@
+import { toSafeNumber, toTextOrFallback as toSafeText } from '../../../../shared/utils/values.js'
 import path from 'path'
 import {
   compileInstallRuleJson,
   parseInstallRuleJsonText
 } from '../../../../shared/installation/install-rule-compiler.js'
-
-function toSafeNumber(value, defaultValue = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : defaultValue
-}
-
-function toSafeText(value, defaultValue = '') {
-  const text = String(value ?? '').trim()
-  return text || defaultValue
-}
 
 function toArrayValue(value) {
   if (Array.isArray(value)) return value

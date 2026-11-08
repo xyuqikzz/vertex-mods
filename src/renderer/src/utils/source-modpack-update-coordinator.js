@@ -1,3 +1,4 @@
+import { toSafeNumber } from '../../../shared/utils/values.js'
 import { clientI18n } from '../i18n/index.js'
 const uiText = (key, params) => clientI18n.i18n.global.t(key, params)
 const DEFAULT_PAGE_SIZE = 100
@@ -10,11 +11,6 @@ function normalizeText(value = '') {
 
 function normalizeKey(value = '') {
   return normalizeText(value).toLowerCase()
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
 }
 
 function toPlainJson(value, fallback) {

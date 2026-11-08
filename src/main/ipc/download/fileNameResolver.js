@@ -1,3 +1,4 @@
+import { toTrimmedString as toSafeText } from '../../../shared/utils/values.js'
 import path from 'path'
 
 import {
@@ -87,10 +88,6 @@ const FILE_TYPE_EXTENSION_MAP = Object.freeze({
   svg: '.svg',
   ico: '.ico'
 })
-
-function toSafeText(value = '') {
-  return String(value ?? '').trim()
-}
 
 function resolveUrlBasename(url = '') {
   const safeUrl = toSafeText(url)

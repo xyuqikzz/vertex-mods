@@ -1,4 +1,6 @@
 <script setup>
+import { formatBytes as formatByteSize } from '@renderer/utils/format.js'
+
 import { matchesModMetadataLabel } from './mod-metadata-label.js'
 import { useI18n } from 'vue-i18n'
 const { t: uiText } = useI18n()
@@ -89,16 +91,7 @@ const visibleFiles = computed(() =>
   expanded.files ? fileItems.value : fileItems.value.slice(0, LIST_LIMIT)
 )
 function formatSize(value) {
-  let size = Number(value)
-  if (!Number.isFinite(size) || size <= 0) return ''
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  let unit = 0
-  while (size >= 1024 && unit < units.length - 1) {
-    size /= 1024
-    unit++
-  }
-  const text = unit === 0 ? String(Math.round(size)) : size.toFixed(1).replace(/\.0$/, '')
-  return `${text} ${units[unit]}`
+  return formatByteSize(value, { empty: '' })
 }
 const fileSummary = computed(() => {
   const count = Number(fileCount.value)

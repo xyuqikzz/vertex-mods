@@ -1,4 +1,4 @@
-import { computed, ref, watch } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 import {
   CLONE_PLAYER_INSTALL_CONFIG,
   CREATE_PLAYER_INSTALL_CONFIG,
@@ -42,6 +42,11 @@ function createEmptySupportInfo(sourcePlatform = 'nexus') {
 }
 
 export function useNexusConfigProfiles(options = {}) {
+  const sectionErrors = ref({})
+  const loadFailed = computed(() => Object.values(sectionErrors.value).some(Boolean))
+  const serials = {}
+  let disposed = false
+  onScopeDispose(() => { disposed = true })
   const officialLoading = ref(false)
   const officialList = ref([])
   const playerLoading = ref(false)
@@ -67,23 +72,40 @@ export function useNexusConfigProfiles(options = {}) {
   const queryParams = computed(() => buildInstallConfigQueryParams(gameContext.value))
   const querySignature = computed(() => JSON.stringify(queryParams.value))
 
-  async function loadOfficialList() {
-    if (!hasUsableInstallConfigContext(gameContext.value)) {
-      officialList.value = []
-      return []
-    }
-
-    officialLoading.value = true
+  async function readSection(key, loading, request, apply, currentValue) {
+    const serial = (serials[key] || 0) + 1
+    serials[key] = serial
+    const signature = querySignature.value
+    const current = () => !disposed && serials[key] === serial && signature === querySignature.value
+    loading.value = true
+    sectionErrors.value = { ...sectionErrors.value, [key]: false }
     try {
-      const response = await GET_INSTALL_CONFIG_OFFICIAL_LIST(queryParams.value)
+      const response = await request()
+      if (current()) apply(response)
+    } catch {
+      if (current()) sectionErrors.value = { ...sectionErrors.value, [key]: true }
+    } finally {
+      if (current()) loading.value = false
+    }
+    return currentValue()
+  }
+async function loadOfficialList() {
+  if (!hasUsableInstallConfigContext(gameContext.value)) {
+    officialList.value = []
+    return []
+  }
+  return readSection(
+    'official',
+    officialLoading,
+    () => GET_INSTALL_CONFIG_OFFICIAL_LIST(queryParams.value),
+    (response) => {
       officialList.value = Array.isArray(response)
         ? response.map((item) => normalizeInstallConfigProfile(item))
         : []
-      return officialList.value
-    } finally {
-      officialLoading.value = false
-    }
-  }
+    },
+    () => officialList.value
+  )
+}
 
   async function loadPlayerList(page = 1, size = playerPageData.value.size || 10) {
     if (!hasUsableInstallConfigContext(gameContext.value)) {
@@ -95,19 +117,20 @@ export function useNexusConfigProfiles(options = {}) {
       })
       return playerPageData.value
     }
-
-    playerLoading.value = true
-    try {
-      const response = await GET_INSTALL_CONFIG_PLAYER_LIST({
-        ...queryParams.value,
-        page,
-        size
-      })
-      playerPageData.value = normalizeInstallConfigPage(response)
-      return playerPageData.value
-    } finally {
-      playerLoading.value = false
-    }
+    return readSection(
+      'player',
+      playerLoading,
+      () =>
+        GET_INSTALL_CONFIG_PLAYER_LIST({
+          ...queryParams.value,
+          page,
+          size
+        }),
+      (response) => {
+        playerPageData.value = normalizeInstallConfigPage(response)
+      },
+      () => playerPageData.value
+    )
   }
 
   async function loadSupportInfo() {
@@ -115,18 +138,18 @@ export function useNexusConfigProfiles(options = {}) {
       supportInfo.value = createEmptySupportInfo(queryParams.value?.sourcePlatform)
       return supportInfo.value
     }
-
-    supportLoading.value = true
-    try {
-      const response = await GET_INSTALL_CONFIG_SUPPORT_RULES(queryParams.value)
-      supportInfo.value = {
-        ...createEmptySupportInfo(queryParams.value?.sourcePlatform),
-        ...(response && typeof response === 'object' ? response : {})
-      }
-      return supportInfo.value
-    } finally {
-      supportLoading.value = false
-    }
+    return readSection(
+      'support',
+      supportLoading,
+      () => GET_INSTALL_CONFIG_SUPPORT_RULES(queryParams.value),
+      (response) => {
+        supportInfo.value = {
+          ...createEmptySupportInfo(queryParams.value?.sourcePlatform),
+          ...(response && typeof response === 'object' ? response : {})
+        }
+      },
+      () => supportInfo.value
+    )
   }
 
   async function loadMyStatus() {
@@ -136,15 +159,15 @@ export function useNexusConfigProfiles(options = {}) {
       })
       return myStatus.value
     }
-
-    myStatusLoading.value = true
-    try {
-      const response = await GET_MY_INSTALL_CONFIG_STATUS(queryParams.value)
-      myStatus.value = normalizeMyStatus(response)
-      return myStatus.value
-    } finally {
-      myStatusLoading.value = false
-    }
+    return readSection(
+      'mine',
+      myStatusLoading,
+      () => GET_MY_INSTALL_CONFIG_STATUS(queryParams.value),
+      (response) => {
+        myStatus.value = normalizeMyStatus(response)
+      },
+      () => myStatus.value
+    )
   }
 
   async function reloadAll(options = {}) {
@@ -210,6 +233,12 @@ export function useNexusConfigProfiles(options = {}) {
   watch(
     querySignature,
     async () => {
+      officialList.value = []
+      playerPageData.value = normalizeInstallConfigPage()
+      supportInfo.value = createEmptySupportInfo(queryParams.value?.sourcePlatform)
+      myStatus.value = normalizeMyStatus()
+      officialLoading.value = playerLoading.value = supportLoading.value = myStatusLoading.value = false
+      sectionErrors.value = {}
       await reloadAll()
     },
     {
@@ -225,6 +254,7 @@ export function useNexusConfigProfiles(options = {}) {
   )
 
   return {
+    loadFailed,
     officialLoading,
     officialList,
     playerLoading,

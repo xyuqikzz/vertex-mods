@@ -1,3 +1,4 @@
+import { isPathInsideOrEqual } from '../../../utils/path-boundary.js'
 import fs from 'fs'
 import path from 'path'
 import { INSTALL_ENGINE_ERROR_CODES, InstallEngineError } from './installEngineError.js'
@@ -50,13 +51,8 @@ function isWindowsReservedSegment(segment = '') {
   return WINDOWS_RESERVED_NAMES.has(baseName)
 }
 
-export function isPathInside(parentPath = '', childPath = '') {
-  const safeParent = path.resolve(String(parentPath || ''))
-  const safeChild = path.resolve(String(childPath || ''))
-  const compareParent = safeParent.toLowerCase()
-  const compareChild = safeChild.toLowerCase()
-  return compareChild === compareParent || compareChild.startsWith(`${compareParent}${path.sep}`)
-}
+// 安装引擎的边界判断都允许目标就是边界根目录本身。
+export { isPathInsideOrEqual }
 
 /**
  * 解析路径的真实物理位置：对存在的路径用 fs.realpath 解析符号链接 / junction / 8.3 短名；
@@ -91,7 +87,7 @@ function realpathNearestExisting(targetPath = '') {
 }
 
 /**
- * 在解析符号链接 / junction / 8.3 短名后再判断 child 是否仍位于 parent 边界内。
+ * 在解析符号链接 / junction / 8.3 短名后再判断 child 是否仍位于 parent 边界内（与 parent 相同也算在内）。
  * 用于关键落盘点的二次校验，防止 symlink/junction 逃逸（B2）。
  *
  * @param {string} parentPath 边界根目录
@@ -102,10 +98,10 @@ export function isRealPathInside(parentPath = '', childPath = '') {
   try {
     const safeParent = realpathNearestExisting(parentPath)
     const safeChild = realpathNearestExisting(childPath)
-    return isPathInside(safeParent, safeChild)
+    return isPathInsideOrEqual(safeParent, safeChild)
   } catch {
     // realpath 出现意外错误时退回基于字符串的保守判断，避免误放行
-    return isPathInside(parentPath, childPath)
+    return isPathInsideOrEqual(parentPath, childPath)
   }
 }
 
@@ -130,9 +126,9 @@ export function createPlanningPathChecker() {
     return resolvedPaths.get(absolute)
   }
   return async (parent, child) => {
-    if (!isPathInside(parent, child)) return false
+    if (!isPathInsideOrEqual(parent, child)) return false
     const [realParent, realChild] = await Promise.all([resolveExisting(parent), resolveExisting(child)])
-    return isPathInside(realParent, realChild)
+    return isPathInsideOrEqual(realParent, realChild)
   }
 }
 
@@ -176,7 +172,7 @@ export function resolveSafeRelativeChildPath(baseRoot = '', relativePath = '', o
     ...normalizedPath.split('/').filter((item) => item && item !== '.')
   )
 
-  if (!isPathInside(safeBaseRoot, childPath)) {
+  if (!isPathInsideOrEqual(safeBaseRoot, childPath)) {
     throw new InstallEngineError(
       INSTALL_ENGINE_ERROR_CODES.PATH_OUT_OF_BOUNDS,
       String(options?.boundaryErrorMessage || '规则路径越界，已阻止安装')

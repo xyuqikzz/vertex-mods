@@ -1,4 +1,9 @@
 <script setup>
+import {
+  formatDateTime as formatLocalizedDateTime,
+  formatBytes as formatByteSize
+} from '@renderer/utils/format.js'
+
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import appLogo from '@resources/logo.png'
@@ -129,9 +134,8 @@ const statusText = computed(() =>
 )
 const statusTone = computed(() => STATUS_TONES[statusKey.value])
 
-const formatDateTime = (value, options) => {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString(locale.value, options)
+function formatDateTime(value, options) {
+  return formatLocalizedDateTime(value, { locale: locale.value, dateOptions: options, empty: '' })
 }
 const lastCheckedText = computed(() =>
   state.lastCheckedAt
@@ -256,20 +260,8 @@ async function installUpdate() {
 }
 
 // ==================== 下载进度 ====================
-const formatSize = (bytes) => {
-  const units = ['byte', 'kilobyte', 'megabyte', 'gigabyte']
-  let value = Number(bytes) || 0
-  let index = 0
-  while (value >= 1024 && index < units.length - 1) {
-    value /= 1024
-    index += 1
-  }
-  return new Intl.NumberFormat(locale.value, {
-    style: 'unit',
-    unit: units[index],
-    unitDisplay: 'short',
-    maximumFractionDigits: index ? 1 : 0
-  }).format(value)
+function formatSize(value) {
+  return formatByteSize(value, { locale: locale.value, maxUnit: 'GB' })
 }
 const progressPercent = computed(() =>
   new Intl.NumberFormat(locale.value, { style: 'percent', maximumFractionDigits: 0 }).format(

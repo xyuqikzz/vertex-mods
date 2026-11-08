@@ -1,3 +1,8 @@
+import {
+  toNullishFallbackText,
+  toPlainJson,
+  pickFirstText
+} from '../../../../../shared/utils/values.js'
 import { createAiAgentInstallPlanPreview } from '../../agentInstallPlan.js'
 import {
   AGENT_TASK_STAGE,
@@ -16,24 +21,7 @@ import { resolveArchiveEvidence } from './archiveEvidence.js'
 import { previewFingerprint } from '../../../mcp/installGuard.js'
 
 function toSafeText(value = '', fallback = '') {
-  return String(value ?? fallback).trim()
-}
-
-function toPlainJson(value, fallback = {}) {
-  try {
-    const text = JSON.stringify(value ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
-}
-
-function pickFirstText(...values) {
-  for (const value of values) {
-    const text = toSafeText(value)
-    if (text) return text
-  }
-  return ''
+  return toNullishFallbackText(value, fallback)
 }
 
 function resolveCandidateName(candidate = {}) {

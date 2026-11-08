@@ -1,4 +1,6 @@
 <script setup>
+import { toSafeNumber } from '../../../../../../shared/utils/values.js'
+
 import { useI18n } from 'vue-i18n'
 const { t: uiText } = useI18n()
 import { uiMessage } from '../../../../i18n/message.js'
@@ -32,11 +34,6 @@ let loadSerial = 0
 
 function normalizeText(value = '') {
   return String(value ?? '').trim()
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
 }
 
 function getPackId(pack = {}) {

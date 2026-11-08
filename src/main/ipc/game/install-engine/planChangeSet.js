@@ -8,7 +8,7 @@ import {
   toSafeText
 } from './contracts.js'
 import { resolveAdaptiveConcurrency, runWithConcurrencyLimit } from './concurrency.js'
-import { isPathInside } from './pathSafety.js'
+import { isPathInsideOrEqual } from './pathSafety.js'
 import {
   DEFAULT_CONFLICT_POLICY,
   assertExecutableConflictPolicy,
@@ -137,7 +137,7 @@ async function buildChangeSetEntry(operation = {}, targetRoot = '', context = {}
   const relativePath =
     operation.relativePath ||
     normalizeRelativeRulePath(
-      targetRoot && isPathInside(targetRoot, targetPath)
+      targetRoot && isPathInsideOrEqual(targetRoot, targetPath)
         ? path.relative(path.resolve(targetRoot), targetPath)
         : path.basename(targetPath)
     )

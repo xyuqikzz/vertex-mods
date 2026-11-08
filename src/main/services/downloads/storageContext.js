@@ -1,3 +1,8 @@
+import {
+  toTrimmedString as toSafeText,
+  toSafeNumber,
+  pickFirstText
+} from '../../../shared/utils/values.js'
 import fs from 'fs'
 import path from 'path'
 
@@ -31,27 +36,8 @@ const SUPPORTED_VERTEX_TASK_TYPES = new Set([
   'install_task'
 ])
 
-function toSafeText(value = '') {
-  return String(value ?? '').trim()
-}
-
-function toSafeNumber(value, defaultValue = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : defaultValue
-}
-
 function toSafeObject(value = {}) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : {}
-}
-
-function pickFirstText(...valueList) {
-  for (const value of valueList) {
-    const text = toSafeText(value)
-    if (text) {
-      return text
-    }
-  }
-  return ''
 }
 
 export function getSameDriveDownloadCacheScopeRoots(driveRoot = '') {

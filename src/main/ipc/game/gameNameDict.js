@@ -1,3 +1,4 @@
+import { toSafeNumber, toTrimmedString as toSafeText } from '../../../shared/utils/values.js'
 import axios from 'axios'
 import { app } from 'electron'
 import {
@@ -28,15 +29,6 @@ let lastSyncState = {
   snapshotVersion: '',
   changedCount: 0,
   updatedAt: ''
-}
-
-function toSafeNumber(value, defaultValue = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : defaultValue
-}
-
-function toSafeText(value) {
-  return String(value ?? '').trim()
 }
 
 function updateSyncState(patch = {}) {

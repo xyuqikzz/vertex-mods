@@ -1,3 +1,4 @@
+import { toSafeText, toPlainJson } from '../../../../shared/utils/values.js'
 import {
   getAiAgentToolDescriptor,
   listAiAgentToolDescriptors,
@@ -65,20 +66,6 @@ import {
  * 统一调用入口 invokeAgentTool：schema 校验 → 权限裁决 → 执行 → 审计日志。
  * 工具元数据（schema/权限等级/危险标记）定义在 shared/ai/tools/ai-agent-tool-schemas.js。
  */
-
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || String(fallback ?? '').trim()
-}
-
-function toPlainJson(value, fallback = {}) {
-  try {
-    const text = JSON.stringify(value ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
-}
 
 function normalizeListTasksResult(result = {}) {
   const safeResult = toPlainJson(result, {})

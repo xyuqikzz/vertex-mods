@@ -1,4 +1,9 @@
 <script setup>
+import {
+  formatDateTime as formatLocalizedDateTime,
+  formatBytes as formatByteSize
+} from '@renderer/utils/format.js'
+
 import { useI18n } from 'vue-i18n'
 const { t: uiText } = useI18n()
 import { uiMessage } from '../../../i18n/message.js'
@@ -260,21 +265,12 @@ function openFile(item) {
   ipcRenderer.send('openSpecifyPath', filePath)
 }
 
-function formatBytes(bytes) {
-  if (!bytes || bytes === 0) return '0 B'
-  const k = 1024
-  const sizes = ['B', 'KB', 'MB', 'GB', 'TB']
-  const i = Math.floor(Math.log(bytes) / Math.log(k))
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i]
+function formatBytes(value) {
+  return formatByteSize(value, { decimals: 2 })
 }
 
 function formatDateTime(value) {
-  if (!value) return '--'
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return String(value)
-
-  const pad = (number) => String(number).padStart(2, '0')
-  return `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+  return formatLocalizedDateTime(value, { invalid: String(value || '') })
 }
 
 function getSourceGroup(item = {}) {

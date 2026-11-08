@@ -1,3 +1,4 @@
+import { toTextOrFallback as toSafeText } from '../../../shared/utils/values.js'
 import { nativeText } from '../../services/uiLanguage.js'
 import AdmZip from 'adm-zip'
 import { app, dialog } from 'electron'
@@ -12,11 +13,6 @@ const PET_MANIFEST_FILE = 'pet.json'
 const PET_SPRITESHEET_FILE = 'spritesheet.webp'
 const SPRITESHEET_WIDTH = 1536
 const SPRITESHEET_HEIGHT = 1872
-
-function toSafeText(value, fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || fallback
-}
 
 function toZipPath(value = '') {
   return String(value || '')

@@ -1,4 +1,9 @@
 <script setup>
+import {
+  formatDateTime as formatLocalizedDateTime,
+  formatBytes as formatByteSize
+} from '@renderer/utils/format.js'
+
 import { uiMessage } from '../../../i18n/message.js'
 
 import { useI18n } from 'vue-i18n'
@@ -207,11 +212,7 @@ function closeDialog() {
 }
 
 function formatBytes(value = 0) {
-  const size = Number(value) || 0
-  if (size < 1024) return `${size} B`
-  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`
-  if (size < 1024 * 1024 * 1024) return `${(size / 1024 / 1024).toFixed(1)} MB`
-  return `${(size / 1024 / 1024 / 1024).toFixed(2)} GB`
+  return formatByteSize(value, { maxUnit: 'GB' })
 }
 
 function resolveGameLabel() {
@@ -244,11 +245,11 @@ function resolveSourcePlatformLabel() {
 }
 
 function formatDateTime(value = '') {
-  const text = String(value || '').trim()
-  if (!text) return uiText('ui.notRecorded')
-  const date = new Date(text)
-  if (Number.isNaN(date.getTime())) return text
-  return date.toLocaleString('zh-CN', { hour12: false })
+  return formatLocalizedDateTime(String(value || '').trim(), {
+    empty: uiText('ui.notRecorded'),
+    invalid: String(value || '').trim(),
+    seconds: true
+  })
 }
 
 function resolveItemId(item = {}) {

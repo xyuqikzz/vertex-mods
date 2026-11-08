@@ -1,3 +1,4 @@
+import { toTrimmedString as toSafeText } from '../../../utils/values.js'
 // 工具别名、配置展开与模型函数协议适配。
 import { applyAgentToolConfiguration, getAiAgentDefinition } from '../../config/ai-agent-definition.js'
 import { AI_AGENT_TOOL_DESCRIPTORS } from './descriptors.js'
@@ -6,10 +7,6 @@ const AI_AGENT_TOOL_NAME_ALIASES = Object.freeze({
   'vertex.install.rule.reference.docs': 'vertex.install_rule.reference_docs',
   'vertex.install.rule.save.config': 'vertex.install_rule.save_config'
 })
-
-function toSafeText(value = '') {
-  return String(value ?? '').trim()
-}
 
 export function normalizeAiAgentToolName(name = '') {
   const target = toSafeText(name)

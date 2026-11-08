@@ -1,3 +1,4 @@
+import { toNullishFallbackText } from '../../../../../shared/utils/values.js'
 const SENSITIVE_KEY_PATTERN =
   /api.?key|token|cookie|secret|password|authorization|auth.?header|session|credential/i
 const PRIVATE_URL_KEY_PATTERN = /(?:^|[_-])(?:url|uri)$|(?:url|uri)$/i
@@ -11,7 +12,7 @@ const SENSITIVE_TEXT_ASSIGNMENT_PATTERN =
 const BEARER_TOKEN_PATTERN = /(authorization\s*[:=]\s*bearer\s+)[^\s&;；]+/gi
 
 function toSafeText(value = '', fallback = '') {
-  return String(value ?? fallback).trim()
+  return toNullishFallbackText(value, fallback)
 }
 
 function hasConfiguredOutputValue(value) {

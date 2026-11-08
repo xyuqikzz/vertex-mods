@@ -1,13 +1,10 @@
+import { toSafeText, toSafeNumber, pickFirstText } from '../../../../../shared/utils/values.js'
 import {
   assertSourceCapability,
   getSourcePlatformDefinition,
   normalizeSourcePlatform
 } from '../../../../../shared/sources/source-platform-registry.js'
-
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || String(fallback ?? '').trim()
-}
+import { parseJsonObject } from '../../../../../shared/utils/json-values.js'
 
 const URL_PATTERN = /https?:\/\/[^\s"'<>;,，。；、）)\]}]+/g
 const WINDOWS_PATH_PATTERN = /\b[A-Za-z]:[\\/][^\s"'<>]+/g
@@ -23,21 +20,6 @@ function redactModelText(value = '', fallback = '') {
     .replace(UNIX_PATH_PATTERN, '$1[path]')
     .replace(BEARER_TOKEN_PATTERN, '$1[redacted]')
     .replace(SENSITIVE_TEXT_ASSIGNMENT_PATTERN, '$1[redacted]')
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
-
-function parseJsonObject(value) {
-  if (value && typeof value === 'object' && !Array.isArray(value)) return value
-  try {
-    const parsed = JSON.parse(String(value || '{}'))
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
-  } catch {
-    return {}
-  }
 }
 
 function normalizeInstalledModId(args = {}) {
@@ -115,14 +97,6 @@ function summarizeRemoteRecord(record = {}) {
     fullName: redactModelText(record.fullName || record.packageFullName),
     updatedAt: redactModelText(record.updatedAt || record.updated_at)
   }
-}
-
-function pickFirstText(...values) {
-  for (const value of values) {
-    const text = toSafeText(value)
-    if (text) return text
-  }
-  return ''
 }
 
 function resolveLatestVersion(record = {}) {

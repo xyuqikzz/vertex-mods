@@ -1,4 +1,9 @@
 <script setup>
+import {
+  formatDateTime as formatLocalizedDateTime,
+  formatBytes as formatByteSize
+} from '@renderer/utils/format.js'
+
 import { useI18n } from 'vue-i18n'
 const { t: uiText } = useI18n()
 
@@ -355,22 +360,14 @@ const canSave = computed(
 )
 
 // ===== 读取 =====
-function formatFileSize(bytes) {
-  const value = Number(bytes || 0)
-  if (!Number.isFinite(value) || value <= 0) return '0 B'
-  if (value < 1024) return `${value} B`
-  if (value < 1024 * 1024) return `${(value / 1024).toFixed(value >= 10240 ? 0 : 1)} KB`
-  return `${(value / 1024 / 1024).toFixed(1)} MB`
+function formatFileSize(value) {
+  return formatByteSize(value, { maxUnit: 'MB' })
 }
 
 function formatDateTime(value) {
-  const date = new Date(value)
-  if (!value || Number.isNaN(date.getTime())) return uiText('ui.unknownTime')
-  return date.toLocaleString('zh-CN', {
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit'
+  return formatLocalizedDateTime(value || '', {
+    empty: uiText('ui.unknownTime'),
+    dateOptions: { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }
   })
 }
 

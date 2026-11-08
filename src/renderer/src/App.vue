@@ -1,4 +1,6 @@
 <script setup>
+import ipcRenderer, { invokeSafe } from '@renderer/common/ipcRenderer.js'
+
 import { uiMessage } from './i18n/message.js'
 
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref } from 'vue'
@@ -7,7 +9,7 @@ import { buildAntDesignTheme } from './plugins/ant-design-theme.js'
 import I18nProvider from './i18n/I18nProvider.vue'
 import router from './router'
 import storage from '@renderer/common/storage.js'
-import ipcRenderer from '@renderer/common/ipcRenderer.js'
+
 import { useIpc } from '@renderer/hooks/useIpc.js'
 import { $message } from '@renderer/common/message.js'
 import AiAgentMascot from '@renderer/component/ai-agent-mascot.vue'
@@ -252,17 +254,11 @@ useIpc('app-out-clear-data', () => {
 useIpc('ai-assistant-window:request-context', (payload = {}) => {
   if (isAssistantSidecarWindow) return
   const safePayload = sanitizeIpcPayload(payload, {})
-  ipcRenderer.invoke(
-    'ai-assistant-window:sync-context',
-    sanitizeIpcPayload(
-      {
+  invokeSafe('ai-assistant-window:sync-context', {
         requestId: safePayload.requestId || '',
         context: getSnapshot(),
         source: 'main-window'
-      },
-      {}
-    )
-  )
+      }, {})
 })
 
 function applyAssistantStoreSnapshotPayload(payload = {}) {
@@ -300,10 +296,7 @@ async function confirmCancelNexusAuthorizationTask() {
   const jobId = String(nexusAuthorizationPanel.state.jobId || '').trim()
   nexusAuthorizationCancelConfirmOpen.value = false
   if (!jobId) return
-  const result = await ipcRenderer.invoke(
-    'source-install-task:cancel',
-    sanitizeIpcPayload({ jobId }, {})
-  )
+  const result = await invokeSafe('source-install-task:cancel', { jobId }, {})
   if (result?.success === false) {
     $message.error(result?.message || '取消任务失败')
     return

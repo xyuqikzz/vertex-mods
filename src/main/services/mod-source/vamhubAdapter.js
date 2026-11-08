@@ -1,21 +1,9 @@
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || fallback
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
-
-function toPlainJson(value, fallback = {}) {
-  try {
-    const text = JSON.stringify(value ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
-}
+import {
+  toTextOrFallback as toSafeText,
+  toSafeNumber,
+  toPlainJson,
+  pickFirstText
+} from '../../../shared/utils/values.js'
 
 const SENSITIVE_KEY_PATTERN =
   /api.?key|token|cookie|secret|password|authorization|auth.?header|session|credential|xf_[a-z0-9_]+/i
@@ -23,14 +11,6 @@ const SENSITIVE_TEXT_ASSIGNMENT_PATTERN =
   /((?:api.?key|access.?token|refresh.?token|token|cookie|secret|password|authorization|auth.?header|session|credential|xf_[a-z0-9_]+)\s*[:=]\s*)[^\s&;；]+/gi
 const SENSITIVE_URL_PARAM_PATTERN =
   /^(api.?key|access.?token|refresh.?token|token|cookie|secret|password|authorization|auth|session|signature|key|expires|xf_[a-z0-9_]+)$/i
-
-function pickFirstText(...values) {
-  for (const value of values) {
-    const text = toSafeText(value)
-    if (text) return text
-  }
-  return ''
-}
 
 function sanitizeSensitiveText(value = '') {
   return toSafeText(value).replace(SENSITIVE_TEXT_ASSIGNMENT_PATTERN, '$1[redacted]')

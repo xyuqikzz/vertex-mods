@@ -1,15 +1,7 @@
+import { toTrimmedString as toSafeText, toSafeNumber } from '../../../../../shared/utils/values.js'
 import { createConflictRepairPlan } from '../../../../../shared/ai/installation/ai-agent-conflict-repair-plan.js'
 import { detectModConflictsTool } from './conflictDetectorTool.js'
 import { saveRepairPlan } from '../repairAuthorization.js'
-
-function toSafeText(value = '') {
-  return String(value ?? '').trim()
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
 
 export async function createConflictRepairPlanTool(args = {}, ctx = {}, deps = {}) {
   const gameId = toSafeNumber(args.gameId, 0)

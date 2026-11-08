@@ -1,3 +1,4 @@
+import { toSafeText } from '../../../../../shared/utils/values.js'
 import { sanitizeUserSystemConfig, sanitizeUserApiConfig } from '../../../../../shared/account/user-config-policy.js'
 import {
   normalizeModioApiConfig,
@@ -19,11 +20,6 @@ async function resolveStore(deps = {}) {
     defaultStore = (await import('./runtimeStore.js')).getRuntimeStore()
   }
   return defaultStore
-}
-
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || String(fallback ?? '').trim()
 }
 
 function toPlainObject(value, fallback = {}) {

@@ -1,3 +1,4 @@
+import { toTrimmedString as toSafeText } from '../../../shared/utils/values.js'
 import path from 'path'
 
 import { normalizeSourcePlatform } from '../../../shared/sources/source-platform-registry.js'
@@ -8,10 +9,6 @@ import {
 } from './fileNameResolver.js'
 
 const DOWNLOAD_ONLY_PURPOSE = 'download_only'
-
-function toSafeText(value = '') {
-  return String(value ?? '').trim()
-}
 
 export function isDownloadOnlyTask(task = {}) {
   if (!task || typeof task !== 'object') return false

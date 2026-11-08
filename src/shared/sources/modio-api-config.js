@@ -1,13 +1,9 @@
+import { toTextOrFallback as toSafeText } from '../utils/values.js'
 import { sanitizeUserApiConfig } from '../account/user-config-policy.js'
 export const DEFAULT_MODIO_API_BASE_URL = 'https://api.mod.io/v1'
 export const DEFAULT_MODIO_PLATFORM = 'windows'
 
 let modioApiRequestIndex = 0
-
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || fallback
-}
 
 function toSafeArray(value) {
   return Array.isArray(value) ? value : []

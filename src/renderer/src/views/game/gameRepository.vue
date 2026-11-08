@@ -1,10 +1,18 @@
 <script setup>
+import { useDropdownMenuKeyboard } from '@renderer/composables/useDropdownMenuKeyboard.js'
+
+import { toSafeNumber } from '../../../../shared/utils/values.js'
+
 import { useI18n } from 'vue-i18n'
 const { t: uiText } = useI18n()
 import { uiMessage } from '../../i18n/message.js'
 
 import { gamePresentation, contentLocale } from '@renderer/i18n/content.js'
 import { resolveSelectedSourceProfileName } from '@renderer/utils/source-profile-registry.js'
+import {
+  createNexusSteamAppIdResolver,
+  getGameSteamAppId
+} from '@renderer/utils/nexus-steam-app-id.js'
 import { groupGameLibrary, sourceLibraryMeta, sourceLibraryRoute } from '../../../../shared/games/game-library.js'
 import { normalizeSourcePlatform, getSourcePlatformDefinition, SOURCE_PLATFORM_DEFINITIONS, resolveSourcePlatformLabel } from '../../../../shared/sources/source-platform-registry.js'
 import { getRetiredSourceFailure } from '../../../../shared/sources/retired-source-policy.js'
@@ -31,7 +39,6 @@ import ipcRenderer from '@renderer/common/ipcRenderer.js'
 import router from '@renderer/router/index.js'
 import { useGameStore } from '@renderer/store/gameStore.js'
 import { $message } from '@renderer/common/message.js'
-import { GET_GAME_DETAILS } from '@renderer/api/modules/game.js'
 import {
   getQuickLaunchPrimaryActionText,
   startQuickLaunchGame
@@ -107,7 +114,7 @@ const isLibraryLoaded = ref(false)
 const selectedGame = ref(null)
 const sourceFilter = ref(SOURCE_TYPE.ALL)
 const selectedGameSource = ref('')
-const nexusSteamAppIdByGameId = ref({})
+const ensureNexusSteamAppId = createNexusSteamAppIdResolver('[Game Repository]')
 const searchKeyword = ref('')
 const sortKey = ref('mods')
 const failedCovers = reactive({})
@@ -329,11 +336,6 @@ function setMenuName() {
   setPageMenuName('我的游戏', route.path)
 }
 
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
-
 function getInstalledModCount(game = {}) {
   return toSafeNumber(game?.clientModCount ?? game?.modCount, 0)
 }
@@ -468,10 +470,6 @@ function markCoverFailed(game = {}) {
 
 function isSelected(game = {}) {
   return Boolean(selectedGame.value) && selectedGame.value.libraryKey === game.libraryKey
-}
-
-function getGameSteamAppId(game = {}) {
-  return toSafeNumber(game?.steamAppId || game?.app_id || game?.appId || game?.steam_app_id, 0)
 }
 
 function getGameDetailId(game = {}) {
@@ -822,47 +820,6 @@ function buildModManagementQuery(game = {}, sourceType = '', sourceMeta = {}, st
   )
 }
 
-async function ensureNexusSteamAppId(game = {}) {
-  const existingAppId = getGameSteamAppId(game)
-  if (existingAppId > 0) {
-    return existingAppId
-  }
-
-  const sourceType = normalizeSourceType(game?.source || game?.currentSource || game?.sourceType)
-  const backendGameId = toSafeNumber(game?.game_id || game?.sourceMeta?.nexus?.backendGameId, 0)
-  if (sourceType !== SOURCE_TYPE.NEXUS || backendGameId <= 0) {
-    return 0
-  }
-
-  const cachedAppId = toSafeNumber(nexusSteamAppIdByGameId.value[backendGameId], 0)
-  if (cachedAppId > 0) {
-    game.steamAppId = cachedAppId
-    game.app_id = String(cachedAppId)
-    return cachedAppId
-  }
-
-  try {
-    const detail = (await GET_GAME_DETAILS(backendGameId)) || {}
-    const resolvedAppId = toSafeNumber(
-      detail?.steamAppId || detail?.app_id || detail?.appId || detail?.steam_app_id,
-      0
-    )
-    if (resolvedAppId > 0) {
-      nexusSteamAppIdByGameId.value = {
-        ...nexusSteamAppIdByGameId.value,
-        [backendGameId]: resolvedAppId
-      }
-      game.steamAppId = resolvedAppId
-      game.app_id = String(resolvedAppId)
-      return resolvedAppId
-    }
-  } catch (error) {
-    console.warn('[Game Repository] 读取 Nexus 游戏 AppId 失败', error)
-  }
-
-  return 0
-}
-
 async function goToModManagement(options = {}) {
   const game = selectedGame.value
   if (!game) return
@@ -1201,25 +1158,12 @@ function handleOutsidePointer(event) {
   closeMenu()
 }
 
-function handleMenuKeydown(event) {
-  if (event.key === 'Escape' || event.key === 'Tab') {
-    if (event.key === 'Escape') event.preventDefault()
-    closeMenu({ restoreFocus: event.key === 'Escape' })
-    return
-  }
-  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
-  event.preventDefault()
-  const items = getMenuItems()
-  if (!items.length) return
-  const index = items.indexOf(document.activeElement)
-  const nextIndex =
-    event.key === 'Home'
-      ? 0
-      : event.key === 'End'
-        ? items.length - 1
-        : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
-  items[nextIndex]?.focus()
-}
+const handleMenuKeydown = useDropdownMenuKeyboard({
+  menuRef,
+  close: (restoreFocus) => closeMenu({ restoreFocus }),
+  getItems: getMenuItems,
+  restoreOnTab: false
+})
 
 // 游戏列表刷新后，用 libraryKey 重新绑定已展开的详情；游戏不存在时收起面板。
 watch(pageList, (list) => {

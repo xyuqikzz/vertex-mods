@@ -6,7 +6,7 @@ import {
   InstallEngineError,
   normalizeInstallEngineError
 } from './installEngineError.js'
-import { isPathInside, normalizeSafeRelativePath } from './pathSafety.js'
+import { isPathInsideOrEqual, normalizeSafeRelativePath } from './pathSafety.js'
 
 export const SAFE_LIFECYCLE_ACTIONS = Object.freeze([
   'copy_path',
@@ -45,7 +45,7 @@ function resolveActionPath(baseRoot = '', boundaryRoot = '', rawPath = '') {
     relativePath === '.'
       ? path.resolve(baseRoot)
       : path.resolve(baseRoot, ...toPathParts(relativePath))
-  if (!isPathInside(boundaryRoot, fullPath)) {
+  if (!isPathInsideOrEqual(boundaryRoot, fullPath)) {
     throw new InstallEngineError(
       INSTALL_ENGINE_ERROR_CODES.PATH_OUT_OF_BOUNDS,
       '生命周期安全动作路径越界，已拒绝执行'
@@ -57,7 +57,7 @@ function resolveActionPath(baseRoot = '', boundaryRoot = '', rawPath = '') {
 async function findExistingAncestor(targetPath = '', boundaryRoot = '') {
   let currentPath = path.resolve(targetPath)
   const safeBoundaryRoot = path.resolve(boundaryRoot)
-  while (isPathInside(safeBoundaryRoot, currentPath)) {
+  while (isPathInsideOrEqual(safeBoundaryRoot, currentPath)) {
     if (await fs.pathExists(currentPath)) {
       return currentPath
     }
@@ -73,7 +73,7 @@ async function findExistingAncestor(targetPath = '', boundaryRoot = '') {
 async function assertPathStillInsideBoundary(boundaryRoot = '', targetPath = '') {
   const safeBoundaryRoot = path.resolve(toSafeText(boundaryRoot))
   const safeTargetPath = path.resolve(toSafeText(targetPath))
-  if (!isPathInside(safeBoundaryRoot, safeTargetPath)) {
+  if (!isPathInsideOrEqual(safeBoundaryRoot, safeTargetPath)) {
     throw new InstallEngineError(
       INSTALL_ENGINE_ERROR_CODES.PATH_OUT_OF_BOUNDS,
       '生命周期安全动作路径越界，已拒绝执行'
@@ -83,7 +83,7 @@ async function assertPathStillInsideBoundary(boundaryRoot = '', targetPath = '')
   const existingAncestor = await findExistingAncestor(safeTargetPath, safeBoundaryRoot)
   const realBoundaryRoot = await fs.realpath(safeBoundaryRoot).catch(() => safeBoundaryRoot)
   const realAncestor = await fs.realpath(existingAncestor).catch(() => existingAncestor)
-  if (!isPathInside(realBoundaryRoot, realAncestor)) {
+  if (!isPathInsideOrEqual(realBoundaryRoot, realAncestor)) {
     throw new InstallEngineError(
       INSTALL_ENGINE_ERROR_CODES.PATH_OUT_OF_BOUNDS,
       '生命周期安全动作路径越界，已拒绝执行'
@@ -226,7 +226,7 @@ async function ensureLifecycleDirectory(targetPath, runtime) {
       if (error.code !== 'ENOENT') throw error
       missing.push(current)
       const parent = path.dirname(current)
-      if (parent === current || !isPathInside(boundaryRoot, parent)) throw error
+      if (parent === current || !isPathInsideOrEqual(boundaryRoot, parent)) throw error
       current = parent
     }
   }

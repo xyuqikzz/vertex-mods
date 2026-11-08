@@ -1,7 +1,4 @@
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || String(fallback ?? '').trim()
-}
+import { toSafeText } from '../../utils/values.js'
 
 function parseDateTime(value = '') {
   const date = new Date(toSafeText(value))

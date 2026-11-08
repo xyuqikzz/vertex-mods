@@ -1,7 +1,7 @@
 import { clientI18n } from '../../../i18n/index.js'
 const uiText = (key, params) => clientI18n.i18n.global.t(key, params)
 import ipcRenderer from '@renderer/common/ipcRenderer.js'
-import { validateNexusRuleEditorText } from '../nexus/useNexusRuleConfigPage.js'
+import { validateRuleEditorText } from './install-config-rule-utils.js'
 import { useSourceInstallConfigPage } from './useSourceInstallConfigPage.js'
 
 const SAVE_SOURCES = new Set(['nexus', 'modio', 'ficsit', 'vamhub'])
@@ -18,7 +18,7 @@ export function normalizeAiRuleJsonText(text = '') {
 
 export async function validateAiRuleInput(text, invoke = ipcRenderer.invoke.bind(ipcRenderer)) {
   const rawText = normalizeAiRuleJsonText(text)
-  const syntax = validateNexusRuleEditorText(rawText)
+  const syntax = validateRuleEditorText(rawText)
   if (!syntax.valid) return syntax
   const result = await invoke('installRule:validate', { text: rawText })
   if (!result?.valid) return { valid: false, message: result?.message || uiText('ui.ruleValidationFailedPleaseTryAgain') }

@@ -1,19 +1,10 @@
+import { toTextOrFallback as toSafeText, toSafeNumber } from '../../../../shared/utils/values.js'
 import crypto from 'crypto'
 import fs from 'fs-extra'
 import path from 'path'
 import AdmZip from 'adm-zip'
 
 export const ARCHIVE_EXTENSIONS = new Set(['.zip', '.rar', '.7z'])
-
-function toSafeText(value, fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || fallback
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
 
 function normalizeSlash(value = '') {
   return String(value || '').replace(/\\/g, '/').replace(/^\/+/, '')

@@ -1,6 +1,6 @@
 import { clientI18n } from '../../../../i18n/index.js'
 const uiText = (key, params) => clientI18n.i18n.global.t(key, params)
-import { onScopeDispose, ref } from 'vue'
+import { onScopeDispose, ref, watch } from 'vue'
 
 // 确认和统一本地管理弹窗拥有自己的状态；业务变更通过回调交给协调入口。
 export function useModManagementDialogs({ toDisplayText }) {
@@ -16,8 +16,12 @@ export function useModManagementDialogs({ toDisplayText }) {
       description: '',
       tone: 'default',
       toneLabel: '',
-      get confirmText() { return uiText('ui.confirm') },
-      get cancelText() { return uiText('ui.cancel') },
+      get confirmText() {
+        return uiText('ui.confirm')
+      },
+      get cancelText() {
+        return uiText('ui.cancel')
+      },
       showCancel: true,
       closeOnMask: true,
       focusAction: '',
@@ -68,35 +72,54 @@ export function useModManagementDialogs({ toDisplayText }) {
     }
   }
 
-  function openClientConfirmDialog(payload = {}) {
-    if (clientConfirmDialog.value.open) {
-      closeClientConfirmDialog(false)
+  function resolveClientConfirmPayload(input) {
+    const payload = typeof input === 'function' ? input() : input
+    return {
+      ...createClientConfirmDialogState(),
+      open: true,
+      title: toDisplayText(payload.title, uiText('ui.confirmAction')),
+      subtitle: toDisplayText(payload.subtitle, ''),
+      description: toDisplayText(payload.description, ''),
+      tone: String(payload.tone || 'default').trim() || 'default',
+      toneLabel: toDisplayText(payload.toneLabel, ''),
+      confirmText: toDisplayText(payload.confirmText, uiText('ui.confirm')),
+      cancelText: toDisplayText(payload.cancelText, uiText('ui.cancel')),
+      showCancel: payload.showCancel !== false,
+      closeOnMask: payload.closeOnMask !== false,
+      focusAction: toDisplayText(payload.focusAction, ''),
+      disabled: !!payload.disabled,
+      loading: false,
+      details: Array.isArray(payload.details) ? payload.details.filter(Boolean) : [],
+      impacts: Array.isArray(payload.impacts) ? payload.impacts.filter(Boolean) : [],
+      tags: Array.isArray(payload.tags) ? payload.tags.filter(Boolean) : [],
+      onConfirm: typeof payload.onConfirm === 'function' ? payload.onConfirm : null
     }
-
+  }
+  function openClientConfirmDialog(payload = {}) {
+    if (clientConfirmDialog.value.open) closeClientConfirmDialog(false)
     return new Promise((resolve) => {
       clientConfirmDialog.value = {
-        ...createClientConfirmDialogState(),
-        open: true,
-        title: toDisplayText(payload.title, uiText('ui.confirmAction')),
-        subtitle: toDisplayText(payload.subtitle, ''),
-        description: toDisplayText(payload.description, ''),
-        tone: String(payload.tone || 'default').trim() || 'default',
-        toneLabel: toDisplayText(payload.toneLabel, ''),
-        confirmText: toDisplayText(payload.confirmText, uiText('ui.confirm')),
-        cancelText: toDisplayText(payload.cancelText, uiText('ui.cancel')),
-        showCancel: payload.showCancel !== false,
-        closeOnMask: payload.closeOnMask !== false,
-        focusAction: toDisplayText(payload.focusAction, ''),
-        disabled: !!payload.disabled,
-        loading: false,
-        details: Array.isArray(payload.details) ? payload.details.filter(Boolean) : [],
-        impacts: Array.isArray(payload.impacts) ? payload.impacts.filter(Boolean) : [],
-        tags: Array.isArray(payload.tags) ? payload.tags.filter(Boolean) : [],
-        onConfirm: typeof payload.onConfirm === 'function' ? payload.onConfirm : null,
-        resolver: resolve
+        ...resolveClientConfirmPayload(payload),
+        resolver: resolve,
+        payloadFactory: typeof payload === 'function' ? payload : null
       }
     })
   }
+  // 弹窗打开时切换语言，按当前语言重新生成标题和正文。
+  watch(
+    () => clientI18n.i18n.global.locale.value,
+    () => {
+      const dialog = clientConfirmDialog.value
+      if (!dialog.open || !dialog.payloadFactory) return
+      const { loading, error, resolver, payloadFactory } = dialog
+      Object.assign(dialog, resolveClientConfirmPayload(payloadFactory), {
+        loading,
+        error,
+        resolver,
+        payloadFactory
+      })
+    }
+  )
 
   async function handleClientConfirm() {
     if (clientConfirmDialog.value.loading || clientConfirmDialog.value.disabled) {
@@ -114,7 +137,8 @@ export function useModManagementDialogs({ toDisplayText }) {
     clientConfirmDialog.value.error = ''
     try {
       const result = await action()
-      if (result === false || result?.success === false) throw new Error(result?.message || uiText('ui.operationIncomplete'))
+      if (result === false || result?.success === false)
+        throw new Error(result?.message || uiText('ui.operationIncomplete'))
       if (clientConfirmDialog.value === dialog) closeClientConfirmDialog(true)
     } catch (error) {
       console.error('确认弹窗执行失败', error)

@@ -1,3 +1,5 @@
+import { toSafeNumber } from '../../../shared/utils/values.js'
+import { getErrorCode, isRetryableRequestError, runWithRetry, isTlsHandshakeDisconnectError } from '../../../shared/sources/network-retry.js'
 import fs from 'fs-extra'
 import path from 'path'
 import https from 'https'
@@ -16,6 +18,7 @@ import { buildOccupiedFilesMessage, inspectFileOccupancy } from '../../utils/fil
 import { reconcileDeploy } from './deployReconciler.js'
 import { runModTask } from './taskScheduler.js'
 import { STANDARD_METADATA_SCHEMA_VERSION } from './standard/constants.js'
+import { parseJsonObject } from '../../../shared/utils/json-values.js'
 
 const FICSIT_CACHE_ROOT = path.join(userPath, 'ficsit')
 const FICSIT_DOWNLOAD_ROOT = path.join(FICSIT_CACHE_ROOT, 'downloads')
@@ -41,25 +44,7 @@ const FICSIT_DOWNLOAD_SPEED_SAMPLE_MS = 400
 const FICSIT_DOWNLOAD_HTTPS_AGENT = new https.Agent({
   keepAlive: true
 })
-const RETRYABLE_NETWORK_CODES = new Set([
-  'ECONNRESET',
-  'ETIMEDOUT',
-  'ECONNABORTED',
-  'EPIPE',
-  'EAI_AGAIN',
-  'ENOTFOUND',
-  'ECONNREFUSED',
-  'UND_ERR_SOCKET',
-  'UND_ERR_CONNECT_TIMEOUT'
-])
-const RETRYABLE_NETWORK_MESSAGES = [
-  'aborted',
-  'socket hang up',
-  'network error',
-  'timeout',
-  'timed out',
-  'connection reset'
-]
+
 const RETRYABLE_FILE_CODES = new Set(['EPERM', 'EBUSY', 'EACCES'])
 
 const GET_MOD_BY_REFERENCE_QUERY = `
@@ -133,77 +118,8 @@ const RESOLVE_MOD_VERSIONS_QUERY = `
   }
 `
 
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
-
 function safeText(value) {
   return String(value || '').trim()
-}
-
-function getErrorStatusCode(error) {
-  const code = Number(error?.response?.status || error?.status || 0)
-  return Number.isFinite(code) ? code : 0
-}
-
-function getErrorCode(error) {
-  return String(error?.code || '')
-    .trim()
-    .toUpperCase()
-}
-
-function isRetryableStatusCode(status) {
-  const code = Number(status || 0)
-  if (code <= 0) {
-    return false
-  }
-
-  return code === 408 || code === 409 || code === 425 || code === 429 || code >= 500
-}
-
-function isRetryableRequestError(error) {
-  if (!error) {
-    return false
-  }
-
-  if (isRetryableStatusCode(getErrorStatusCode(error))) {
-    return true
-  }
-
-  const code = getErrorCode(error)
-  if (code && RETRYABLE_NETWORK_CODES.has(code)) {
-    return true
-  }
-
-  if (isTlsHandshakeDisconnectError(error)) {
-    return true
-  }
-
-  const message = String(error?.message || '')
-    .trim()
-    .toLowerCase()
-  if (!message) {
-    return false
-  }
-
-  return RETRYABLE_NETWORK_MESSAGES.some((keyword) => message.includes(keyword))
-}
-
-function isTlsHandshakeDisconnectError(error) {
-  const message = String(error?.message || '')
-    .trim()
-    .toLowerCase()
-  if (!message) {
-    return false
-  }
-
-  return (
-    message.includes(
-      'client network socket disconnected before secure tls connection was established'
-    ) ||
-    (message.includes('secure tls connection') && message.includes('disconnected'))
-  )
 }
 
 function resolveFicsitDownloadErrorMessage(error) {
@@ -232,51 +148,6 @@ function isRetryableFileAccessError(error) {
 
 function isRetryableDownloadError(error) {
   return isRetryableRequestError(error) || isRetryableFileAccessError(error)
-}
-
-function waitForMs(delayMs = 0) {
-  return new Promise((resolve) => {
-    setTimeout(resolve, Math.max(toSafeNumber(delayMs, 0), 0))
-  })
-}
-
-async function runWithRetry(task, options = {}) {
-  const retries = Math.max(toSafeNumber(options?.retries, 0), 0)
-  const maxAttempts = retries + 1
-  const baseDelayMs = Math.max(toSafeNumber(options?.baseDelayMs, 0), 0)
-  const shouldRetry = typeof options?.shouldRetry === 'function' ? options.shouldRetry : () => false
-  const onRetry = typeof options?.onRetry === 'function' ? options.onRetry : null
-
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    try {
-      return await task({
-        attempt,
-        maxAttempts
-      })
-    } catch (error) {
-      const canRetry = attempt < maxAttempts && shouldRetry(error)
-      if (!canRetry) {
-        throw error
-      }
-
-      const delayMs = baseDelayMs > 0 ? baseDelayMs * attempt : 0
-      if (onRetry) {
-        onRetry({
-          attempt,
-          nextAttempt: attempt + 1,
-          maxAttempts,
-          delayMs,
-          error
-        })
-      }
-
-      if (delayMs > 0) {
-        await waitForMs(delayMs)
-      }
-    }
-  }
-
-  throw new Error('下载重试失败')
 }
 
 function sanitizeName(value, fallback = 'ficsit-mod') {
@@ -1079,24 +950,6 @@ function parseStringArrayJson(value = []) {
     return Array.isArray(parsed) ? parsed : []
   } catch {
     return []
-  }
-}
-
-function parseJsonObject(value = {}) {
-  if (value && typeof value === 'object' && !Array.isArray(value)) {
-    return value
-  }
-
-  const text = safeText(value)
-  if (!text) {
-    return {}
-  }
-
-  try {
-    const parsed = JSON.parse(text)
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
-  } catch {
-    return {}
   }
 }
 

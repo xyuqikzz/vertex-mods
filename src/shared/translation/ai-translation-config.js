@@ -1,3 +1,4 @@
+import { toSafeNumber } from '../utils/values.js'
 import { sanitizeUserSystemConfig, sanitizeUserApiConfig } from '../account/user-config-policy.js'
 // 以下提示词仅用于识别旧微软缓存的指纹，不再发送给模型。
 export const AI_TRANSLATION_TEMPLATE_VARIABLES = Object.freeze([
@@ -160,11 +161,6 @@ function toSafeBoolean(value, fallback = false) {
   }
 
   return fallback
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
 }
 
 function toConfiguredText(value, fallback = '') {

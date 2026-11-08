@@ -10,6 +10,7 @@ import { VxButton, VxConfirmModal } from '@renderer/component/vertex-ui'
 // 从 index 引入，确保 tool-page.scss（区块标题、状态胶囊、骨架等共用类）已加载。
 import {
   ToolEmpty,
+  ToolNotice,
   ToolIcon,
   ToolIconButton,
   coverMonogram,
@@ -86,6 +87,8 @@ const emit = defineEmits(['require-login', 'apply-profile', 'edit-rules'])
 const appStore = useAppStore()
 
 const {
+  loadFailed,
+  reloadAll,
   officialLoading,
   officialList,
   playerLoading,
@@ -612,6 +615,10 @@ defineExpose({
 
 <template>
   <div class="nexus-config-center" :class="{ 'is-embedded': embedded }">
+    <ToolNotice v-if="loadFailed" tone="warning" role="status" data-testid="rule-list-load-error">
+      {{ $t('sourceRules.listLoadFailed') }}
+      <template #actions><VxButton variant="secondary" :disabled="officialLoading || playerLoading" @click="reloadAll()">{{ $t('common.reload') }}</VxButton></template>
+    </ToolNotice>
     <!-- 组件自带的精简 header（外层页面已有 header 时可传 :show-header="false" 隐藏） -->
     <header v-if="showHeader" class="nexus-config-center__header">
       <span class="nexus-config-center__header-label">{{ $t('ui.currentlyActive') }}</span>

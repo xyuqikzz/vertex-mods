@@ -1,3 +1,5 @@
+import { toTrimmedString as toSafeText, toSafeNumber } from '../../../../../shared/utils/values.js'
+export { toSafeText, toSafeNumber }
 /**
  * contracts/util.js — 安装引擎纯工具
  *
@@ -8,15 +10,6 @@ import crypto from 'crypto'
 
 export function isPlainObject(value) {
   return !!value && typeof value === 'object' && !Array.isArray(value)
-}
-
-export function toSafeText(value = '') {
-  return String(value ?? '').trim()
-}
-
-export function toSafeNumber(value, defaultValue = 0) {
-  const numericValue = Number(value)
-  return Number.isFinite(numericValue) ? numericValue : defaultValue
 }
 
 export function toArrayValue(value) {

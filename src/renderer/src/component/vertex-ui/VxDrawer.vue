@@ -1,4 +1,6 @@
 <script setup>
+import { useModalKeyboard } from '@renderer/composables/useModalKeyboard.js'
+
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   getVxModalZIndex,
@@ -36,14 +38,12 @@ const titleId = computed(() => (props.title || slots.header ? `${drawerId}-title
 const panelStyle = computed(() => ({ width: `min(${props.width}px, 100vw)` }))
 const overlayStyle = computed(() => ({ '--vx-drawer-z-index': String(zIndex.value) }))
 
-function getFocusableElements() {
-  if (!panelRef.value) return []
-  return Array.from(
-    panelRef.value.querySelectorAll(
-      'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
-    )
-  ).filter((element) => element.offsetParent !== null)
-}
+const { handleKeydown } = useModalKeyboard({
+  panelRef,
+  isActive: () => props.modelValue && isRegistered && isTopVxModal(drawerId),
+  onClose: closeDrawer,
+  closeOnEsc: () => props.closeOnEsc
+})
 
 function closeDrawer() {
   if (!isRegistered || !isTopVxModal(drawerId)) return
@@ -53,30 +53,6 @@ function closeDrawer() {
 
 function handleOverlayClick(event) {
   if (props.closeOnOverlay && event.target === event.currentTarget) closeDrawer()
-}
-
-function handleKeydown(event) {
-  if (!props.modelValue || !isRegistered || !isTopVxModal(drawerId)) return
-  if (props.closeOnEsc && event.key === 'Escape') {
-    closeDrawer()
-    return
-  }
-  if (event.key !== 'Tab') return
-  const focusable = getFocusableElements()
-  if (!focusable.length) {
-    event.preventDefault()
-    panelRef.value?.focus()
-    return
-  }
-  const first = focusable[0]
-  const last = focusable[focusable.length - 1]
-  if (event.shiftKey && document.activeElement === first) {
-    event.preventDefault()
-    last.focus()
-  } else if (!event.shiftKey && document.activeElement === last) {
-    event.preventDefault()
-    first.focus()
-  }
 }
 
 function openDrawer() {

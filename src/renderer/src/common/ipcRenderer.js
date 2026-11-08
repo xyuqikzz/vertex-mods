@@ -1,3 +1,23 @@
+import { cloneIpcPayload } from '../utils/ipc-payload.js'
+
+function dispatch(property, channel, args) {
+  const methods = window.api?.capabilities?.[property === 'invoke' ? 'commands' : 'notifications']
+  if (!methods?.[channel]) throw new Error('ipc_channel_disabled')
+  return methods[channel](...args)
+}
+
+export function invokeSafe(channel, payload = {}, fallback = {}) {
+  let value
+  try {
+    value = cloneIpcPayload(payload)
+    if (value === undefined) value = cloneIpcPayload(fallback)
+  } catch (error) {
+    console.error('IPC 参数序列化失败', error)
+    value = cloneIpcPayload(fallback)
+  }
+  return dispatch('invoke', channel, [value])
+}
+
 function getIpcRenderer() {
   const ipcRenderer = globalThis.window?.electron?.ipcRenderer
   if (!ipcRenderer) {
@@ -11,9 +31,7 @@ const ipcRenderer = new Proxy(
   {
     get(_target, property) {
       if (property === 'invoke' || property === 'send') return (channel, ...args) => {
-        const methods = window.api?.capabilities?.[property === 'invoke' ? 'commands' : 'notifications']
-        if (!methods?.[channel]) throw new Error('ipc_channel_disabled')
-        return methods[channel](...args.map(value => value === undefined ? undefined : JSON.parse(JSON.stringify(value))))
+        return dispatch(property, channel, args.map(cloneIpcPayload))
       }
       const target = getIpcRenderer()
       const value = target[property]

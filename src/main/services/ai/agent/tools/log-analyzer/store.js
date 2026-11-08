@@ -1,5 +1,5 @@
 // 安装任务数据读取与依赖注入。
-import { toSafeText, toSafeNumber, parseJsonObject } from './values.js'
+import { toSafeText, toSafeNumber, parseJsonContainer } from './values.js'
 
 const FAILURE_JOB_STATES = Object.freeze([
   'failed',
@@ -69,18 +69,18 @@ function getJobDetailFromDatabase(database, jobId = '') {
     .all(`SELECT * FROM source_install_job_item WHERE job_id = ? ORDER BY id ASC`, [safeJobId])
     .map((item) => ({
       ...item,
-      failure: parseJsonObject(item.failure_json, {}),
-      health: parseJsonObject(item.health_json, {}),
-      conflict: parseJsonObject(item.conflict_json, {}),
-      installPlan: parseJsonObject(item.install_plan_json, {}),
-      changeSet: parseJsonObject(item.change_set_json, {}),
+      failure: parseJsonContainer(item.failure_json, {}),
+      health: parseJsonContainer(item.health_json, {}),
+      conflict: parseJsonContainer(item.conflict_json, {}),
+      installPlan: parseJsonContainer(item.install_plan_json, {}),
+      changeSet: parseJsonContainer(item.change_set_json, {}),
       transaction: {
         transactionId: toSafeText(item.transaction_id),
         status: toSafeText(item.transaction_status || 'none'),
         rollbackStatus: toSafeText(item.rollback_status || 'none'),
         rollbackError: toSafeText(item.rollback_error)
       },
-      metadata: parseJsonObject(item.metadata_json, {})
+      metadata: parseJsonContainer(item.metadata_json, {})
     }))
   const artifactKeys = [
     ...new Set(items.map((item) => toSafeText(item.artifact_key)).filter(Boolean))
@@ -106,22 +106,22 @@ function getJobDetailFromDatabase(database, jobId = '') {
     )
     .map((item) => ({
       ...item,
-      detail: parseJsonObject(item.detail_json, {})
+      detail: parseJsonContainer(item.detail_json, {})
     }))
 
   return {
     ...job,
     job: {
       ...job,
-      payload: parseJsonObject(job.payload_json, {}),
-      precheck: parseJsonObject(job.precheck_json, {}),
-      failure: parseJsonObject(job.failure_json, {}),
-      health: parseJsonObject(job.health_json, {})
+      payload: parseJsonContainer(job.payload_json, {}),
+      precheck: parseJsonContainer(job.precheck_json, {}),
+      failure: parseJsonContainer(job.failure_json, {}),
+      health: parseJsonContainer(job.health_json, {})
     },
-    payload: parseJsonObject(job.payload_json, {}),
-    precheck: parseJsonObject(job.precheck_json, {}),
-    failure: parseJsonObject(job.failure_json, {}),
-    health: parseJsonObject(job.health_json, {}),
+    payload: parseJsonContainer(job.payload_json, {}),
+    precheck: parseJsonContainer(job.precheck_json, {}),
+    failure: parseJsonContainer(job.failure_json, {}),
+    health: parseJsonContainer(job.health_json, {}),
     items,
     artifacts,
     logs

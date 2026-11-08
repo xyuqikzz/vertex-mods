@@ -1,9 +1,6 @@
+import { toTrimmedString as toSafeText } from '../../utils/values.js'
 export const DEFAULT_AI_AGENT_SESSION_TITLE = '新对话'
 export const AI_AGENT_SESSION_TITLE_MAX_LENGTH = 18
-
-function toSafeText(value = '') {
-  return String(value ?? '').trim()
-}
 
 export function isDefaultAiAgentSessionTitle(value = '') {
   const title = toSafeText(value)

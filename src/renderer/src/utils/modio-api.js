@@ -1,3 +1,4 @@
+import { toSafeNumber } from '../../../shared/utils/values.js'
 import { clientI18n } from '../i18n/index.js'
 const uiText = (key, params) => clientI18n.i18n.global.t(key, params)
 import { createMainHttp } from './main-network.js'
@@ -22,11 +23,6 @@ const MODIO_SORT_MAP = Object.freeze({
 })
 
 export { hasModioApiKey, resolveEffectiveModioApiConfig }
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
 
 function resolveSort(sort = '') {
   const key = String(sort || '')

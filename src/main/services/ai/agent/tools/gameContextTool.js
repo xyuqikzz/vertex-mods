@@ -1,17 +1,9 @@
+import { toTrimmedString as toSafeText, toSafeNumber } from '../../../../../shared/utils/values.js'
 /**
  * 游戏上下文只读工具：
  * - vertex.game.list  → getInstalledGamesTool
  * - vertex.game.context → getGameContextTool
  */
-
-function toSafeText(value = '') {
-  return String(value ?? '').trim()
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
 
 async function getDefaultDbInstance() {
   const module = await import('../../../../db/dbInstance.js')

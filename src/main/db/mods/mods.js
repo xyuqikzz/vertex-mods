@@ -1,3 +1,4 @@
+import { toTrimmedString as toSafeText, toSafeNumber } from '../../../shared/utils/values.js'
 import { isLegacySource, listLegacySourceMods } from '../sources/legacySourceRecords.js'
 import dbInstance from '../dbInstance.js'
 import { formatChinaTime } from '../../utils/dateTime.js'
@@ -10,15 +11,6 @@ import {
 } from './modDeployment.js'
 
 const STANDARD_METADATA_SCHEMA_VERSION = 1
-
-function toSafeText(value) {
-  return String(value ?? '').trim()
-}
-
-function toSafeNumber(value, defaultValue = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : defaultValue
-}
 
 function stringifyJson(value, fallback = '[]') {
   try {

@@ -1,9 +1,10 @@
+import { useCompiledSourceRuleActions } from '../source/useCompiledSourceRuleActions.js'
+import { toSafeNumber } from '../../../../../shared/utils/values.js'
 import { clientI18n } from '../../../i18n/index.js'
 const uiText = (key, params) => clientI18n.i18n.global.t(key, params)
 import { describeSharedRuleFailure, sharedRuleError } from '../../../../../shared/installation/shared-install-rule.js'
 import { computed, ref } from 'vue'
 import ipcRenderer from '@renderer/common/ipcRenderer.js'
-import storage from '@renderer/common/storage.js'
 import {
   GET_SHARED_INSTALL_RULE,
 } from '@renderer/api/modules/game.js'
@@ -11,161 +12,36 @@ import {
   compileInstallRuleJson as compileNexusRuleJson,
   parseInstallRuleJsonText as parseNexusRuleJsonText
 } from '../../../../../shared/installation/install-rule-compiler.js'
-import { validateInstallConfigRuleObject } from './nexus-config-profile-utils.js'
+import {
+  buildRuleEditorText,
+  createProfileSnapshotStorage,
+  normalizeRouteIdentifier,
+  stringifyRuleJson,
+  toSerializableJsonValue,
+  validateRuleEditorText
+} from '../source/install-config-rule-utils.js'
 
-const ACTIVE_INSTALL_CONFIG_PROFILE_STORAGE_PREFIX = 'active-install-config-profile'
-const LEGACY_NEXUS_ACTIVE_INSTALL_CONFIG_PROFILE_STORAGE_PREFIX = 'nexus-active-install-config-profile'
-
-function toSafeNumber(value, defaultValue = 0) {
-  const numberValue = Number(value)
-  return Number.isFinite(numberValue) ? numberValue : defaultValue
-}
-
-function normalizeRouteDomainName(routeId = '') {
-  const raw = String(routeId || '').trim()
-  if (!raw) {
-    return ''
-  }
-  try {
-    return decodeURIComponent(raw)
-  } catch {
-    return raw
-  }
-}
-
-function createDefaultNexusRuleJson() {
-  return {
-    schema_version: 5,
-    variables: {},
-    game: {},
-    setup: {
-      default_dependencies: []
-    },
-    default_dependencies: [],
-    game_detect: {
-      select: {
-        strategy: 'highest_confidence'
-      },
-      candidates: []
-    },
-    install_rules: []
-  }
-}
-
-function stringifyNexusRuleJson(ruleJson = {}, defaultValue = '') {
-  if (ruleJson && typeof ruleJson === 'object' && !Array.isArray(ruleJson)) {
-    try {
-      return JSON.stringify(ruleJson)
-    } catch {
-      return defaultValue
-    }
-  }
-
-  const text = String(ruleJson ?? '').trim()
-  if (!text) {
-    return defaultValue
-  }
-
-  try {
-    return JSON.stringify(JSON.parse(text))
-  } catch {
-    return text
-  }
-}
-
-function toSerializableJsonValue(value, fallbackValue = {}) {
-  try {
-    return JSON.parse(JSON.stringify(value ?? fallbackValue))
-  } catch {
-    return fallbackValue
-  }
-}
+// 旧版本把当前方案存在 nexus-active-install-config-profile 前缀下，读取时回退。
+const profileSnapshotStorage = createProfileSnapshotStorage({
+  sourcePlatform: 'nexus',
+  legacyPrefix: 'nexus-active-install-config-profile',
+  resolveGameKey: (source) =>
+    String(source?.gameKey || '').trim() ||
+    String(source?.domainName || '')
+      .trim()
+      .toLowerCase() ||
+    (toSafeNumber(source?.nexusGameId, 0) > 0
+      ? `nexusGameId:${toSafeNumber(source?.nexusGameId, 0)}`
+      : '') ||
+    (toSafeNumber(source?.gameId, 0) > 0 ? `gameId:${toSafeNumber(source?.gameId, 0)}` : '')
+})
 
 function buildNexusRuleSignature(ruleVersion = 0, ruleJson = '') {
-  const text = stringifyNexusRuleJson(ruleJson)
+  const text = stringifyRuleJson(ruleJson)
   if (!text) {
     return ''
   }
   return `${toSafeNumber(ruleVersion, 0)}::${text}`
-}
-
-function normalizeInstallConfigProfileSnapshot(snapshot = null) {
-  if (!snapshot || typeof snapshot !== 'object') {
-    return null
-  }
-
-  const configName = String(snapshot?.configName || '').trim()
-  const configScope = String(snapshot?.configScope || '').trim()
-  const sourceType = String(snapshot?.sourceType || '').trim()
-  if (!configName && !configScope && !sourceType) {
-    return null
-  }
-
-  return {
-    id: Number(snapshot?.id || 0) || null,
-    profileKey: String(snapshot?.profileKey || '').trim(),
-    configName,
-    configScope,
-    ownerDisplayName: String(snapshot?.ownerDisplayName || '').trim(),
-    ruleVersion: toSafeNumber(snapshot?.ruleVersion, 0),
-    sourceType
-  }
-}
-
-function buildInstallConfigProfileSnapshot(snapshot = {}) {
-  return normalizeInstallConfigProfileSnapshot(snapshot)
-}
-
-function resolveInstallConfigProfileStorageKey(context = {}) {
-  const source = context && typeof context === 'object' ? context : {}
-  const sourcePlatform = String(source?.sourcePlatform || 'nexus').trim() || 'nexus'
-  const gameKey =
-    String(source?.gameKey || '').trim() ||
-    String(source?.domainName || '').trim().toLowerCase() ||
-    (toSafeNumber(source?.nexusGameId, 0) > 0 ? `nexusGameId:${toSafeNumber(source?.nexusGameId, 0)}` : '') ||
-    (toSafeNumber(source?.gameId, 0) > 0 ? `gameId:${toSafeNumber(source?.gameId, 0)}` : '')
-
-  if (!gameKey) {
-    return ''
-  }
-
-  return `${ACTIVE_INSTALL_CONFIG_PROFILE_STORAGE_PREFIX}:${sourcePlatform}:${gameKey}`
-}
-
-function resolveLegacyInstallConfigProfileStorageKey(context = {}) {
-  const storageKey = resolveInstallConfigProfileStorageKey(context)
-  return storageKey
-    ? storageKey.replace(
-        ACTIVE_INSTALL_CONFIG_PROFILE_STORAGE_PREFIX,
-        LEGACY_NEXUS_ACTIVE_INSTALL_CONFIG_PROFILE_STORAGE_PREFIX
-      )
-    : ''
-}
-
-function loadStoredInstallConfigProfileSnapshot(context = {}) {
-  const storageKey = resolveInstallConfigProfileStorageKey(context)
-  if (!storageKey) {
-    return null
-  }
-  return (
-    normalizeInstallConfigProfileSnapshot(storage.local.get(storageKey)) ||
-    normalizeInstallConfigProfileSnapshot(storage.local.get(resolveLegacyInstallConfigProfileStorageKey(context)))
-  )
-}
-
-function persistInstallConfigProfileSnapshot(snapshot = null, context = {}) {
-  const storageKey = resolveInstallConfigProfileStorageKey(context)
-  const normalizedSnapshot = normalizeInstallConfigProfileSnapshot(snapshot)
-  if (!storageKey) {
-    return normalizedSnapshot
-  }
-
-  if (normalizedSnapshot) {
-    storage.local.set(storageKey, normalizedSnapshot)
-  } else {
-    storage.local.remove(storageKey)
-  }
-  return normalizedSnapshot
 }
 
 function hasNexusRuleContent(rule = null) {
@@ -174,132 +50,6 @@ function hasNexusRuleContent(rule = null) {
       ? rule.ruleJson
       : null
   return !!ruleJson && Object.keys(ruleJson).length > 0
-}
-
-function buildNexusRuleEditorText(targetRule = null) {
-  const ruleJson =
-    targetRule?.ruleJson && typeof targetRule.ruleJson === 'object' && !Array.isArray(targetRule.ruleJson)
-      ? targetRule.ruleJson
-      : createDefaultNexusRuleJson()
-  return JSON.stringify(ruleJson, null, 2)
-}
-
-function getJsonLineColumnByPosition(sourceText = '', position = 0) {
-  const safeText = String(sourceText || '')
-  const safePosition = Math.max(0, Math.min(Number(position || 0), safeText.length))
-  const beforeText = safeText.slice(0, safePosition)
-  const lines = beforeText.split(/\r?\n/)
-  const currentLine = lines[lines.length - 1] || ''
-
-  return {
-    lineNumber: lines.length,
-    columnNumber: currentLine.length + 1
-  }
-}
-
-function translateJsonErrorReason(message = '') {
-  const sourceMessage = String(message || '').trim()
-  if (!sourceMessage) {
-    return uiText('ui.jSONSyntaxError')
-  }
-
-  if (/Expected double-quoted property name in JSON/i.test(sourceMessage)) {
-    return uiText('ui.objectPropertyNamesMustUseDoubleQuotes')
-  }
-  if (/Expected ',' or '}' after property value in JSON/i.test(sourceMessage)) {
-    return uiText('ui.aCommaOrClosingBraceIsMissingAfterAnObject')
-  }
-  if (/Expected ',' or '\]' after array element in JSON/i.test(sourceMessage)) {
-    return uiText('ui.aCommaOrClosingBracketIsMissingAfterAnArray')
-  }
-  if (/Expected ':' after property name in JSON/i.test(sourceMessage)) {
-    return uiText('ui.aColonIsMissingAfterAnObjectPropertyName')
-  }
-  if (/Unexpected end of JSON input/i.test(sourceMessage)) {
-    return uiText('ui.jSONInputIsIncomplete')
-  }
-  if (/Unexpected non-whitespace character after JSON/i.test(sourceMessage)) {
-    return uiText('ui.extraContentAfterTheEndOfJSON')
-  }
-  if (/No number after minus sign in JSON/i.test(sourceMessage)) {
-    return uiText('ui.aDigitIsMissingAfterTheMinusSign')
-  }
-  if (/Unterminated string in JSON/i.test(sourceMessage)) {
-    return uiText('ui.aClosingQuoteIsMissingFromAString')
-  }
-  if (/Bad control character in string literal in JSON/i.test(sourceMessage)) {
-    return uiText('ui.aStringContainsAnInvalidControlCharacter')
-  }
-  if (/Bad escaped character in JSON/i.test(sourceMessage)) {
-    return uiText('ui.invalidEscapeCharacter')
-  }
-  if (/Bad Unicode escape in JSON/i.test(sourceMessage)) {
-    return uiText('ui.invalidUnicodeEscape')
-  }
-  if (/Unexpected token/i.test(sourceMessage)) {
-    return uiText('ui.aCharacterIsNotValidJSONSyntax')
-  }
-
-  return uiText('ui.jSONSyntaxError')
-}
-
-function buildJsonValidationMessage(error, sourceText = '') {
-  const rawMessage = String(error?.message || 'JSON 解析失败')
-  const reasonText = translateJsonErrorReason(rawMessage)
-  const lineColumnMatch = rawMessage.match(/line\s+(\d+)\s+column\s+(\d+)/i)
-  const positionMatch = rawMessage.match(/position\s+(\d+)/i)
-  let lineNumber = Number(lineColumnMatch?.[1] || 0) || 0
-  let columnNumber = Number(lineColumnMatch?.[2] || 0) || 0
-
-  if ((!lineNumber || !columnNumber) && positionMatch) {
-    const lineColumn = getJsonLineColumnByPosition(sourceText, Number(positionMatch[1] || 0) || 0)
-    lineNumber = lineColumn.lineNumber
-    columnNumber = lineColumn.columnNumber
-  }
-
-  const positionText = lineNumber && columnNumber ? uiText('ui.lineValueColumnValue', { value1: (lineNumber), value2: (columnNumber) }) : ''
-  return uiText('ui.invalidJSONValueValue', { value1: (positionText), value2: (reasonText) })
-}
-
-export function validateNexusRuleEditorText(text = '') {
-  const rawText = String(text || '').trim()
-  if (!rawText) {
-    return {
-      valid: false,
-      message: uiText('ui.configurationCannotBeEmpty')
-    }
-  }
-
-  let parsed = null
-  try {
-    parsed = JSON.parse(rawText)
-  } catch (error) {
-    return {
-      valid: false,
-      message: buildJsonValidationMessage(error, rawText)
-    }
-  }
-
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return {
-      valid: false,
-      message: uiText('ui.theRuleRootMustBeAJSONObject')
-    }
-  }
-
-  const validation = validateInstallConfigRuleObject(parsed)
-  if (!validation.valid) {
-    return {
-      valid: false,
-      message: validation.message || uiText('ui.ruleValidationFailed')
-    }
-  }
-
-  return {
-    valid: true,
-    parsed: validation.parsed || parsed,
-    formattedText: validation.formattedText
-  }
 }
 
 function normalizeNexusGameRulePayload(rawPayload = {}, gameBaseInfo = {}) {
@@ -374,7 +124,7 @@ function normalizeNexusGameRulePayload(rawPayload = {}, gameBaseInfo = {}) {
 }
 
 export function useNexusRuleConfigPage(options = {}) {
-  const routeId = computed(() => normalizeRouteDomainName(options?.routeId))
+  const routeId = computed(() => normalizeRouteIdentifier(options?.routeId))
   const routeQuery = computed(() => {
     return options?.routeQuery && typeof options.routeQuery === 'object' ? options.routeQuery : {}
   })
@@ -391,7 +141,7 @@ export function useNexusRuleConfigPage(options = {}) {
   const gameBaseInfo = computed(() => {
     return {
       domainName: routeId.value,
-      name: String(routeQuery.value?.name || '').trim() || routeId.value || 'Nexus 游戏',
+      name: String(routeQuery.value?.name || '').trim() || routeId.value || uiText('sourceRules.gameFallback', { source: 'Nexus' }),
       coverImage: String(routeQuery.value?.cover || '').trim(),
       nexusGameId: toSafeNumber(routeQuery.value?.nexusGameId, 0),
       backendGameId: toSafeNumber(routeQuery.value?.backendGameId || routeQuery.value?.gameId, 0),
@@ -416,6 +166,7 @@ export function useNexusRuleConfigPage(options = {}) {
       return cloudRuleFailure.value.label
     }
     const snapshot = activeProfileSnapshot.value
+    if (snapshot?.configNameKey || (snapshot?.sourceType === 'local_override' && ['本地配置', '本地规则'].includes(snapshot?.configName))) return uiText(snapshot.configNameKey || 'ui.localRules')
     if (snapshot?.configName) {
       const configScope = String(snapshot?.configScope || '').trim()
       if (configScope === 'player') {
@@ -457,9 +208,9 @@ export function useNexusRuleConfigPage(options = {}) {
       legacyFallback: true,
       configScope: 'official',
       isDefault: true,
-      configName: `${gameBaseInfo.value.name} 官方配置`,
-      configDesc: '这是当前可用的官方规则配置，你可以直接使用。',
-      ownerDisplayName: 'Vertex 官方',
+      configName: uiText('sourceRules.officialName', { game: gameBaseInfo.value.name }),
+      configDesc: uiText('sourceRules.officialDescription', { source: 'Nexus' }),
+      ownerDisplayName: uiText('sourceRules.officialOwner'),
       sourcePlatform: 'nexus',
       gameKey: gameContext.value.gameKey,
       gameId: gameBaseInfo.value.backendGameId || null,
@@ -472,7 +223,7 @@ export function useNexusRuleConfigPage(options = {}) {
       installRuleCount: installRules.length,
       updatedAt: String(cloudRule.value?.updatedAt || '').trim(),
       publishedAt: String(cloudRule.value?.createdAt || '').trim(),
-      ruleJsonText: buildNexusRuleEditorText(cloudRule.value)
+      ruleJsonText: buildRuleEditorText(cloudRule.value)
     }
   })
 
@@ -484,7 +235,7 @@ export function useNexusRuleConfigPage(options = {}) {
     const nexusGameId = gameBaseInfo.value.nexusGameId
     return {
       sourcePlatform: 'nexus',
-      gameKey: routeQuery.value?.gameKey ||  nexusGameId > 0 ? `nexus:${nexusGameId}` : '',
+      gameKey: routeQuery.value?.gameKey || (nexusGameId > 0 ? `nexus:${nexusGameId}` : ''),
       gameId: gameBaseInfo.value.backendGameId || null,
       nexusGameId: nexusGameId || null,
       domainName: routeId.value,
@@ -583,152 +334,94 @@ export function useNexusRuleConfigPage(options = {}) {
 
     localRuleOverride.value = normalizeNexusGameRulePayload(result.override, gameBaseInfo.value)
     applyEffectiveRule()
-    editorText.value = buildNexusRuleEditorText(currentRule.value)
+    editorText.value = buildRuleEditorText(currentRule.value)
     return localRuleOverride.value
   }
 
-  async function initializePage() {
-    pageLoading.value = true
-    try {
-      activeProfileSnapshot.value = loadStoredInstallConfigProfileSnapshot(gameContext.value)
-      const [localRule, remoteRule] = await Promise.all([loadLocalRuleOverride(), loadCloudRule()])
-      localRuleOverride.value = localRule
-      cloudRule.value = remoteRule
-      applyEffectiveRule()
-      editorText.value = buildNexusRuleEditorText(currentRule.value)
-    } finally {
-      pageLoading.value = false
-    }
-  }
-
-  async function saveEditorRule() {
-    if (saveLoading.value) {
-      return
-    }
-
-    const validation = validateNexusRuleEditorText(editorText.value)
-    if (!validation.valid) {
-      throw new Error(validation.message || uiText('ui.fixTheConfigurationFirst'))
-    }
-
+  function buildEditorSavePayload(validation) {
     const cloudRuleSignature = buildNexusRuleSignature(0, cloudRule.value?.ruleJson)
     const editorSignature = buildNexusRuleSignature(0, validation.parsed)
     const existingLocalRule = localRuleOverride.value
     const isSameAsCloudRule = !!cloudRuleSignature && cloudRuleSignature === editorSignature
-
-    saveLoading.value = true
-    try {
-      const savedRule = await saveLocalRuleOverride({
-        ruleVersion: isSameAsCloudRule
-          ? toSafeNumber(cloudRule.value?.ruleVersion, 0)
-          : existingLocalRule
-            ? toSafeNumber(existingLocalRule.ruleVersion, 0)
-            : toSafeNumber(cloudRule.value?.ruleVersion, 0),
-        ruleJson: validation.parsed,
-        baseRuleVersion: isSameAsCloudRule
-          ? toSafeNumber(cloudRule.value?.ruleVersion, 0)
-          : existingLocalRule
-            ? toSafeNumber(existingLocalRule.baseRuleVersion, 0)
-            : toSafeNumber(cloudRule.value?.ruleVersion, 0),
-        baseRuleJson: isSameAsCloudRule
-          ? cloudRule.value?.ruleJson || {}
-          : existingLocalRule
-            ? existingLocalRule.baseRuleJson || ''
-            : cloudRule.value?.ruleJson || {},
-        dismissedRuleVersion: isSameAsCloudRule
-          ? toSafeNumber(cloudRule.value?.ruleVersion, 0)
-          : existingLocalRule
-            ? toSafeNumber(existingLocalRule.dismissedRuleVersion, 0)
-            : toSafeNumber(cloudRule.value?.ruleVersion, 0),
-        dismissedRuleJson: isSameAsCloudRule
-          ? cloudRule.value?.ruleJson || {}
-          : existingLocalRule
-            ? existingLocalRule.dismissedRuleJson || ''
-            : cloudRule.value?.ruleJson || {}
-      })
-
-      activeProfileSnapshot.value = persistInstallConfigProfileSnapshot(
-        buildInstallConfigProfileSnapshot({
-          id: null,
-          profileKey: '',
-          configName: '本地规则',
-          configScope: 'local_override',
-          ownerDisplayName: '',
-          ruleVersion: toSafeNumber(savedRule?.ruleVersion, 0),
-          sourceType: 'local_override'
-        }),
-        gameContext.value
-      )
-      return savedRule
-    } finally {
-      saveLoading.value = false
+    return {
+      ruleVersion: isSameAsCloudRule
+        ? toSafeNumber(cloudRule.value?.ruleVersion, 0)
+        : existingLocalRule
+          ? toSafeNumber(existingLocalRule.ruleVersion, 0)
+          : toSafeNumber(cloudRule.value?.ruleVersion, 0),
+      ruleJson: validation.parsed,
+      baseRuleVersion: isSameAsCloudRule
+        ? toSafeNumber(cloudRule.value?.ruleVersion, 0)
+        : existingLocalRule
+          ? toSafeNumber(existingLocalRule.baseRuleVersion, 0)
+          : toSafeNumber(cloudRule.value?.ruleVersion, 0),
+      baseRuleJson: isSameAsCloudRule
+        ? cloudRule.value?.ruleJson || {}
+        : existingLocalRule
+          ? existingLocalRule.baseRuleJson || ''
+          : cloudRule.value?.ruleJson || {},
+      dismissedRuleVersion: isSameAsCloudRule
+        ? toSafeNumber(cloudRule.value?.ruleVersion, 0)
+        : existingLocalRule
+          ? toSafeNumber(existingLocalRule.dismissedRuleVersion, 0)
+          : toSafeNumber(cloudRule.value?.ruleVersion, 0),
+      dismissedRuleJson: isSameAsCloudRule
+        ? cloudRule.value?.ruleJson || {}
+        : existingLocalRule
+          ? existingLocalRule.dismissedRuleJson || ''
+          : cloudRule.value?.ruleJson || {}
     }
   }
-
-  async function applyInstallConfigProfile(payload = {}) {
-    const profile = payload?.profile && typeof payload.profile === 'object' ? payload.profile : {}
-    const detail = payload?.detail && typeof payload.detail === 'object' ? payload.detail : {}
-    const ruleJsonText = String(detail?.ruleJsonText || '').trim()
-    if (!ruleJsonText) {
-      throw new Error(uiText('ui.theConfigurationIsEmptyAndCannotBeUsed'))
-    }
-
-    const compiledRule = compileNexusRuleJson(parseNexusRuleJsonText(ruleJsonText))
-    const ruleVersion = toSafeNumber(detail?.ruleVersion || profile?.ruleVersion, 0)
-    await saveLocalRuleOverride({
+const { initializePage, saveEditorRule, applyInstallConfigProfile, useOfficialRule } =
+  useCompiledSourceRuleActions({
+    pageLoading,
+    saveLoading,
+    activeProfileSnapshot,
+    editorText,
+    currentRule,
+    cloudRule,
+    gameContext,
+      loadSnapshot: profileSnapshotStorage.load,
+      persistSnapshot: profileSnapshotStorage.persist,
+      buildEditorText: buildRuleEditorText,
+      validateEditorText: validateRuleEditorText,
+    loadRules: async () => {
+      const [localRule, remoteRule] = await Promise.all([loadLocalRuleOverride(), loadCloudRule()])
+      localRuleOverride.value = localRule
+      cloudRule.value = remoteRule
+      applyEffectiveRule()
+    },
+    saveOverride: saveLocalRuleOverride,
+    buildEditorSavePayload,
+    compileProfileRule: (text) => compileNexusRuleJson(parseNexusRuleJsonText(text)),
+    buildProfileSavePayload: ({ ruleVersion, compiledRule }) => ({
       ruleVersion,
       ruleJson: compiledRule,
       baseRuleVersion: ruleVersion,
       baseRuleJson: compiledRule,
       dismissedRuleVersion: ruleVersion,
       dismissedRuleJson: compiledRule
-    })
-
-    activeProfileSnapshot.value = persistInstallConfigProfileSnapshot(
-      buildInstallConfigProfileSnapshot({
-        id: Number(profile?.id || detail?.id || 0) || null,
-        profileKey: String(profile?.profileKey || '').trim(),
-        configName: String(profile?.configName || detail?.configName || '').trim(),
-        configScope: String(profile?.configScope || detail?.configScope || '').trim(),
-        ownerDisplayName: String(profile?.ownerDisplayName || detail?.ownerDisplayName || '').trim(),
-        ruleVersion,
-        sourceType:
-          String(profile?.configScope || detail?.configScope || '').trim() === 'player'
-            ? 'player_profile'
-            : 'official_profile'
-      }),
-      gameContext.value
-    )
-    editorText.value = buildNexusRuleEditorText(currentRule.value)
-  }
-
-  async function useOfficialRule() {
-    if (!cloudRule.value) {
-      throw new Error(uiText('ui.noOfficialRulesAreAvailable'))
-    }
-
-    await saveLocalRuleOverride({
+    }),
+    buildOfficialSavePayload: () => ({
       ruleVersion: toSafeNumber(cloudRule.value?.ruleVersion, 0),
       ruleJson: cloudRule.value?.ruleJson || {},
       baseRuleVersion: toSafeNumber(cloudRule.value?.ruleVersion, 0),
       baseRuleJson: cloudRule.value?.ruleJson || {},
       dismissedRuleVersion: toSafeNumber(cloudRule.value?.ruleVersion, 0),
       dismissedRuleJson: cloudRule.value?.ruleJson || {}
-    })
-
-    activeProfileSnapshot.value = persistInstallConfigProfileSnapshot(
-      buildInstallConfigProfileSnapshot({
-        id: null,
-        profileKey: `legacy:official:${gameContext.value.gameKey}`,
-        configName: `${gameBaseInfo.value.name} 官方配置`,
-        configScope: 'official',
-        ownerDisplayName: 'Vertex 官方',
-        ruleVersion: toSafeNumber(cloudRule.value?.ruleVersion, 0),
-        sourceType: 'official_profile'
-      }),
-      gameContext.value
-    )
-  }
+    }),
+    officialSnapshot: () => ({
+      id: null,
+      profileKey: `legacy:official:${gameContext.value.gameKey}`,
+      configName: uiText('sourceRules.officialName', { game: gameBaseInfo.value.name }),
+      configScope: 'official',
+      ownerDisplayName: uiText('sourceRules.officialOwner'),
+      ruleVersion: toSafeNumber(cloudRule.value?.ruleVersion, 0),
+      sourceType: 'official_profile'
+    }),
+    localNameKey: 'ui.localRules',
+    noOfficialKey: 'ui.noOfficialRulesAreAvailable'
+  })
 
   return {
     pageLoading,
@@ -744,7 +437,7 @@ export function useNexusRuleConfigPage(options = {}) {
     fallbackOfficialProfile,
     hasCloudRule: computed(() => hasNexusRuleContent(cloudRule.value)),
     hasLocalOverride: computed(() => !!localRuleOverride.value),
-    currentRuleJsonText: computed(() => buildNexusRuleEditorText(currentRule.value)),
+    currentRuleJsonText: computed(() => buildRuleEditorText(currentRule.value)),
     initializePage,
     saveEditorRule,
     applyInstallConfigProfile,

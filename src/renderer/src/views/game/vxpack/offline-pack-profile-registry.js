@@ -1,12 +1,8 @@
+import { toTextOrFallback as toSafeText } from '../../../../../shared/utils/values.js'
 import { clientI18n } from '../../../i18n/index.js'
 const uiText = (key, params) => clientI18n.i18n.global.t(key, params)
 import { ensureSourceProfile } from '../../../utils/source-profile-registry.js'
 import { OFFLINE_PACK_ERROR_CODE } from '../../../../../shared/modpacks/offline-pack-contract.js'
-
-function toSafeText(value, fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || fallback
-}
 
 function toSafeObject(value) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : {}

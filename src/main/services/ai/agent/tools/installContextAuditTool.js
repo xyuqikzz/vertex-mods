@@ -1,3 +1,4 @@
+import { toSafeText, toPlainJson, pickFirstText } from '../../../../../shared/utils/values.js'
 import {
   SOURCE_PLATFORM_ERROR_CODES,
   assertSourceCapability,
@@ -23,20 +24,6 @@ const BEARER_TOKEN_PATTERN = /(authorization\s*[:=]\s*bearer\s+)[^\s&;；]+/gi
 const PATH_VALUE_ALLOWLIST = new Set(['installRoot'])
 const SENSITIVE_URL_PARAM_PATTERN =
   /^(api.?key|access.?token|refresh.?token|token|cookie|secret|password|authorization|auth|session|signature|key|expires)$/i
-
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || String(fallback ?? '').trim()
-}
-
-function toPlainJson(value, fallback = {}) {
-  try {
-    const text = JSON.stringify(value ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
-}
 
 function isPlainObject(value) {
   return !!value && typeof value === 'object' && !Array.isArray(value)
@@ -104,14 +91,6 @@ function sanitizeObject(value, key = '') {
     result[key] = sanitizeObject(item, key)
     return result
   }, {})
-}
-
-function pickFirstText(...values) {
-  for (const value of values) {
-    const text = toSafeText(value)
-    if (text) return text
-  }
-  return ''
 }
 
 function normalizeSections(sections = []) {

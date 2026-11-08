@@ -1,6 +1,4 @@
-function toSafeText(value = '') {
-  return String(value ?? '').trim()
-}
+import { toTrimmedString as toSafeText } from '../utils/values.js'
 
 function includesAny(text = '', patternList = []) {
   return patternList.some((pattern) => pattern.test(text))

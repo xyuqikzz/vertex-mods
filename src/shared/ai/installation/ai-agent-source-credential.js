@@ -1,3 +1,4 @@
+import { toSafeText } from '../../utils/values.js'
 import {
   listInstallSources,
   normalizeSourcePlatform,
@@ -75,11 +76,6 @@ export const AI_AGENT_SOURCE_CREDENTIAL_GUIDES = Object.freeze(
     return result
   }, {})
 )
-
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || String(fallback ?? '').trim()
-}
 
 export function normalizeAgentSourceCredentialSource(source = '') {
   const value = normalizeSourcePlatform(toSafeText(source))

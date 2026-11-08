@@ -1,3 +1,5 @@
+import { toNullishFallbackText as toSafeText, toSafeNumber } from '../../../shared/utils/values.js'
+import { isPathInside as isWithinPath } from '../../utils/path-boundary.js'
 import fs from 'fs-extra'
 import crypto from 'crypto'
 import path from 'path'
@@ -41,31 +43,9 @@ import {
   createDeploymentJournal, checkpointDeploymentJournal, listPendingDeploymentJournals, readDeploymentJournalSession,
   DEPLOYMENT_BACKUP_RETENTION_MS
 } from './deploymentJournal.js'
+import { parseJsonObject } from '../../../shared/utils/json-values.js'
 
 const DEPLOY_METHODS = ['hardlink', 'symlink', 'copy']
-
-function toSafeText(value, fallback = '') {
-  return String(value ?? fallback).trim()
-}
-
-function toSafeNumber(value, defaultValue = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : defaultValue
-}
-
-function parseJsonObject(value = {}) {
-  if (value && typeof value === 'object' && !Array.isArray(value)) {
-    return value
-  }
-  const text = toSafeText(value)
-  if (!text) return {}
-  try {
-    const parsed = JSON.parse(text)
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
-  } catch {
-    return {}
-  }
-}
 
 function stringifyJson(value, fallback = '{}') {
   try {
@@ -90,12 +70,7 @@ function normalizePathKey(value = '') {
 }
 
 function isPathInsideOrEqual(parentPath = '', childPath = '') {
-  const safeParentPath = path.resolve(toSafeText(parentPath))
-  const safeChildPath = path.resolve(toSafeText(childPath))
-  if (!safeParentPath || !safeChildPath) return false
-
-  const relativePath = path.relative(safeParentPath, safeChildPath)
-  return !relativePath || (!relativePath.startsWith('..') && !path.isAbsolute(relativePath))
+  return isWithinPath(toSafeText(parentPath), toSafeText(childPath), { allowEqual: true })
 }
 
 function assertPathInsideBoundary(

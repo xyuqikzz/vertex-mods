@@ -1,3 +1,4 @@
+import { toSafeNumber, toTrimmedString as toSafeText } from '../../../shared/utils/values.js'
 import dbInstance from '../dbInstance.js'
 import UPDATE_SQL from './update.sql?raw'
 import { ensureAiTranslationCacheScopeTable } from '../cache/aiTranslationCache.js'
@@ -22,15 +23,6 @@ function loadUpdateStatements() {
     .map((statement) => statement.trim())
     .filter((statement) => statement && !statement.startsWith('--'))
     .map((statement) => `${statement};`)
-}
-
-function toSafeNumber(value, defaultValue = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : defaultValue
-}
-
-function toSafeText(value) {
-  return String(value ?? '').trim()
 }
 
 function parseJsonObjectSafe(value) {

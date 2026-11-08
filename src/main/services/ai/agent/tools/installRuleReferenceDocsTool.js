@@ -1,3 +1,4 @@
+import { toSafeText, toSafeNumber } from '../../../../../shared/utils/values.js'
 import { access, readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -24,16 +25,6 @@ const DOCS = Object.freeze({
 const DEFAULT_DOC_IDS = Object.freeze(['install-rule-reference', 'source-install-rule-user-guide'])
 const DEFAULT_MAX_SECTIONS = 24
 const SECTION_CONTENT_CHUNK_LENGTH = 1800
-
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || String(fallback ?? '').trim()
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
 
 function getCurrentFileDir() {
   return path.dirname(fileURLToPath(import.meta.url))

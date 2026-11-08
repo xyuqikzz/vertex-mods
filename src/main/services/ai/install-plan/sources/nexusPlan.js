@@ -4,7 +4,7 @@ import {
   toSafeNumber,
   toPlainJson,
   pickFirstText,
-  parseJsonObject,
+  parseJsonContainer,
   resolveSourceLabel
 } from '../values.js'
 import {
@@ -153,7 +153,7 @@ export async function resolveNexusSourceTask(payload, candidate, context) {
   }
 
   const cachedRule = nexusGameId ? await getNexusLatestRule(nexusGameId) : null
-  const ruleJson = parseJsonObject(cachedRule?.ruleJson, {})
+  const ruleJson = parseJsonContainer(cachedRule?.ruleJson, {})
   const backendGameId = toSafeNumber(cachedRule?.gameId, 0)
 
   const installMissingFields = []

@@ -39,21 +39,14 @@ import {
   syncDownloadManagerConcurrency
 } from '../download/method.js'
 import { migrateThunderstoreStorage } from '../../services/profiles/thunderstoreStorage.js'
+import { normalizeLaunchArgumentList } from '../../../shared/installation/launch-arguments.js'
+import { resolveDriveDownloadRoot } from '../../utils/download-root.js'
 
 function getDefaultDownloadRootPath(basePath = userPath) {
-  const safeBasePath = String(basePath || '').trim()
-
-  try {
-    const resolvedBasePath = safeBasePath ? path.resolve(safeBasePath) : path.resolve(userPath)
-    const driveRoot = String(path.parse(resolvedBasePath).root || '').trim()
-    if (driveRoot) {
-      return path.join(driveRoot, 'Vertex', 'dow')
-    }
-  } catch (error) {
-    console.log('默认下载路径解析失败，回退到文档目录', error)
-  }
-
-  return path.join(app.getPath('documents'), 'Vertex', 'dow')
+  return (
+    resolveDriveDownloadRoot(basePath, userPath) ||
+    path.join(app.getPath('documents'), 'Vertex', 'dow')
+  )
 }
 import { isProtocolTarget, launchTargetByNodeApi } from '../../api/index.js'
 
@@ -542,15 +535,6 @@ async function getProcessIdsByName(processName) {
       resolve(pids)
     })
   })
-}
-
-function normalizeLaunchArgumentList(value = []) {
-  if (Array.isArray(value)) {
-    return value.map((item) => String(item ?? '').trim()).filter(Boolean)
-  }
-
-  const text = String(value ?? '').trim()
-  return text ? [text] : []
 }
 
 function isWindowsCmdScriptTarget(target = '') {

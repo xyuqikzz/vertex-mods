@@ -27,7 +27,7 @@ import { resolvePackageProfile } from './package-adapters/index.js'
 import { resolveRouteTargetLocation } from './pathMapper.js'
 import { evaluateCondition } from './conditionMatcher.js'
 import { assemblePlan } from './planAssembler.js'
-import { isPathInside, createPlanningPathChecker } from './pathSafety.js'
+import { isPathInsideOrEqual, createPlanningPathChecker } from './pathSafety.js'
 import { cleanupExpiredMaterializedRoots } from './routeMaterializer.js'
 import { buildOperationsForRoute } from './route/routeOperationBuilder.js'
 import { createRoutePlan } from './route/routePlanFactory.js'
@@ -91,7 +91,7 @@ export async function buildMultiRoutePlan(rule = {}, snapshot, context = {}, met
     materializedContainerRoot,
     createInstallPlanId('materialized')
   )
-  if (!isPathInside(materializedContainerRoot, materializedRoot)) {
+  if (!isPathInsideOrEqual(materializedContainerRoot, materializedRoot)) {
     throw new InstallEngineError(
       INSTALL_ENGINE_ERROR_CODES.PATH_UNSAFE,
       '安装计划物化目录越界，已阻止安装'

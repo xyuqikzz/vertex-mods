@@ -34,7 +34,7 @@ export const LIFECYCLE_PASSTHROUGH_FIELDS = Object.freeze([
   'createIfMissing'
 ])
 
-// 路径类字段：需模板展开 + 边界校验（isPathInside）。
+// 路径类字段：需模板展开 + 边界校验（isPathInsideOrEqual）。
 export const LIFECYCLE_PATH_LIKE_FIELDS = Object.freeze([
   'from',
   'source',

@@ -1,7 +1,4 @@
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || String(fallback ?? '').trim()
-}
+import { toSafeText } from '../../utils/values.js'
 
 export function resolveAgentTaskStatusTaskId(payload = {}) {
   if (typeof payload === 'string' || typeof payload === 'number') {

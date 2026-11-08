@@ -1,3 +1,4 @@
+import { toSafeNumber } from '../../../shared/utils/values.js'
 import { clientI18n } from '../i18n/index.js'
 const uiText = (key, params) => clientI18n.i18n.global.t(key, params)
 import { uiMessage } from '../i18n/message.js'
@@ -11,11 +12,6 @@ import { resolveSelectedSourceProfileName } from '@renderer/utils/source-profile
 const SOURCE_TYPE = Object.freeze({
   THUNDERSTORE: 'thunderstore'
 })
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
 
 function toPlainStringList(input) {
   if (!Array.isArray(input)) {

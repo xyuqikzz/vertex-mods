@@ -1,3 +1,14 @@
+import {
+  normalizeCommunityIdentifier,
+  parseThunderstorePackageFullName
+} from '../../../shared/sources/thunderstore-identifiers.js'
+import { parseNexusModPageLink as parseNexusLink } from '../../../shared/sources/nexus-identifiers.js'
+import {
+  toTextOrFallback as toSafeText,
+  toSafeNumber,
+  toPlainJson,
+  pickFirstText
+} from '../../../shared/utils/values.js'
 import { assertSourceCapability } from '../../../shared/sources/source-platform-registry.js'
 import { classifyAiAgentError } from '../../../shared/ai/conversation/ai-agent-error.js'
 import axios from 'axios'
@@ -73,31 +84,12 @@ const THUNDERSTORE_ORDERING_MAP = Object.freeze({
   newest: 'newest'
 })
 
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || fallback
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
-
 // 保留 HTTP 状态和来源，错误分类才能区分认证失败、权限不足和服务不可用。
 function createSourceHttpError(message = '', status = 0, source = '') {
   return Object.assign(new Error(message), {
     status: Number(status) || 0,
     vertexErrorSource: source
   })
-}
-
-function toPlainJson(value, fallback = {}) {
-  try {
-    const text = JSON.stringify(value ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
 }
 
 function getEnvValue(key = '') {
@@ -111,14 +103,6 @@ function normalizeSource(value = '') {
 
 function resolveSourceLabel(source = '') {
   return resolveSourcePlatformLabel(source, '未知来源')
-}
-
-function pickFirstText(...values) {
-  for (const value of values) {
-    const text = toSafeText(value)
-    if (text) return text
-  }
-  return ''
 }
 
 function resolveSearchSource(payload = {}) {
@@ -196,53 +180,7 @@ function normalizeGameDomainName(value = '') {
 }
 
 function parseNexusModPageLink(value = '') {
-  const rawUrl = toSafeText(value)
-  if (!rawUrl) {
-    return {
-      isNexusModLink: false,
-      domainName: '',
-      modId: 0,
-      fileId: 0
-    }
-  }
-
-  try {
-    const url = new URL(rawUrl)
-    const hostname = toSafeText(url.hostname).toLowerCase()
-    const isNexusHost =
-      hostname === 'nexusmods.com' ||
-      hostname === 'www.nexusmods.com' ||
-      hostname === 'next.nexusmods.com'
-    const pathMatch = url.pathname.match(/^\/([^/]+)\/mods\/(\d+)(?:\/|$)/i)
-
-    if (!isNexusHost || !pathMatch) {
-      return {
-        isNexusModLink: false,
-        domainName: '',
-        modId: 0,
-        fileId: 0
-      }
-    }
-
-    const fileId = toSafeNumber(
-      url.searchParams.get('file_id') || url.searchParams.get('fileId'),
-      0
-    )
-
-    return {
-      isNexusModLink: true,
-      domainName: normalizeGameDomainName(pathMatch[1]),
-      modId: toSafeNumber(pathMatch[2], 0),
-      fileId: fileId > 0 ? fileId : 0
-    }
-  } catch {
-    return {
-      isNexusModLink: false,
-      domainName: '',
-      modId: 0,
-      fileId: 0
-    }
-  }
+  return parseNexusLink(value, { normalizeDomain: normalizeGameDomainName })
 }
 
 function isUsableNexusFile(file = {}) {
@@ -896,40 +834,6 @@ async function searchFicsitMods(payload = {}) {
   })
 }
 
-function normalizeCommunityIdentifier(community = '') {
-  const raw = toSafeText(community)
-  if (!raw) return ''
-
-  if (/^https?:\/\//i.test(raw)) {
-    try {
-      const url = new URL(raw)
-      const parts = url.pathname.split('/').filter(Boolean)
-      const cIndex = parts.findIndex((part) => part.toLowerCase() === 'c')
-      if (cIndex >= 0 && parts[cIndex + 1]) {
-        return decodeURIComponent(parts[cIndex + 1])
-          .trim()
-          .toLowerCase()
-      }
-      return decodeURIComponent(parts[0] || '')
-        .trim()
-        .toLowerCase()
-    } catch {
-      return ''
-    }
-  }
-
-  const segments = raw
-    .replace(/^\/+|\/+$/g, '')
-    .split('/')
-    .filter(Boolean)
-  if (segments.length >= 2 && segments[0].toLowerCase() === 'c') {
-    return decodeURIComponent(segments[1]).trim().toLowerCase()
-  }
-  return decodeURIComponent(segments[segments.length - 1] || '')
-    .trim()
-    .toLowerCase()
-}
-
 function resolveThunderstoreBaseUrl() {
   return pickFirstText(getEnvValue('VITE_THUNDERSTORE_BASE_URL'), THUNDERSTORE_BASE_URL).replace(
     /\/+$/,
@@ -970,32 +874,6 @@ async function thunderstoreGet(endpoint, options = {}) {
       return response?.data && typeof response.data === 'object' ? response.data : {}
     }
   )
-}
-
-function parseThunderstorePackageFullName(fullName = '') {
-  const raw = toSafeText(fullName)
-  if (!raw) {
-    return {
-      namespace: '',
-      packageName: '',
-      fullName: ''
-    }
-  }
-
-  const matched = raw.match(/^([^-\s]+)-(.+)$/)
-  if (!matched) {
-    return {
-      namespace: '',
-      packageName: raw,
-      fullName: raw
-    }
-  }
-
-  return {
-    namespace: toSafeText(matched[1]),
-    packageName: toSafeText(matched[2]),
-    fullName: raw
-  }
 }
 
 async function searchThunderstoreMods(payload = {}) {

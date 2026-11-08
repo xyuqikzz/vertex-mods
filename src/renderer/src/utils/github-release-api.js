@@ -1,3 +1,4 @@
+import { toTextOrFallback as toSafeText, toSafeNumber } from '../../../shared/utils/values.js'
 import { clientI18n } from '../i18n/index.js'
 const uiText = (key, params) => clientI18n.i18n.global.t(key, params)
 import { createMainHttp } from './main-network.js'
@@ -6,16 +7,6 @@ const axios = createMainHttp('github')
 
 const GITHUB_API_BASE_URL = 'https://api.github.com'
 const REQUEST_TIMEOUT = 60000
-
-function toSafeText(value, defaultValue = '') {
-  const text = String(value ?? '').trim()
-  return text || defaultValue
-}
-
-function toSafeNumber(value, defaultValue = 0) {
-  const result = Number(value)
-  return Number.isFinite(result) ? result : defaultValue
-}
 
 function normalizeGithubReleaseAsset(asset = {}) {
   const target = asset && typeof asset === 'object' ? asset : {}

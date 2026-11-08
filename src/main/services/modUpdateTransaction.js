@@ -2,7 +2,7 @@ import fs from 'fs-extra'
 import os from 'node:os'
 import path from 'node:path'
 import { collectDirectorySnapshot } from '../ipc/game/install-engine/fsSnapshot.js'
-import { isPathInside, isRealPathInside } from '../ipc/game/install-engine/pathSafety.js'
+import { isPathInsideOrEqual, isRealPathInside } from '../ipc/game/install-engine/pathSafety.js'
 import { withDeploymentScopeMutationLocks } from '../ipc/game/deploymentScopeMutationLock.js'
 
 function metadataOf(mod) {
@@ -11,7 +11,7 @@ function metadataOf(mod) {
 
 function assertTarget(root, target) {
   // 落盘和恢复时重新解析，不复用规划缓存。
-  if (!isPathInside(root, target) || !isRealPathInside(root, target)) {
+  if (!isPathInsideOrEqual(root, target) || !isRealPathInside(root, target)) {
     throw new Error('更新目标真实路径越界，已停止操作')
   }
 }
@@ -78,7 +78,7 @@ export async function runModUpdateTransaction(options, apply, deps) {
     if (wasActive && (!oldSource || !oldTarget || !(await fs.pathExists(oldSource)))) {
       throw new Error('旧版本暂存文件缺失，无法保证更新失败后的恢复，更新已中止')
     }
-    if (oldSource && (isPathInside(oldSource, sourceRoot) || isPathInside(sourceRoot, oldSource) ||
+    if (oldSource && (isPathInsideOrEqual(oldSource, sourceRoot) || isPathInsideOrEqual(sourceRoot, oldSource) ||
       isRealPathInside(oldSource, sourceRoot) || isRealPathInside(sourceRoot, oldSource))) {
       throw new Error('新旧版本暂存目录重叠，更新已中止')
     }
@@ -115,7 +115,7 @@ export async function runModUpdateTransaction(options, apply, deps) {
       }
       // 清理只针对已验证互不重叠的旧暂存；失败不能把成功更新改报为失败。
       if (oldSource && ![oldTarget, targetRoot].filter(Boolean).some((target) =>
-        isPathInside(oldSource, target) || isPathInside(target, oldSource) ||
+        isPathInsideOrEqual(oldSource, target) || isPathInsideOrEqual(target, oldSource) ||
         isRealPathInside(oldSource, target) || isRealPathInside(target, oldSource))) {
         try {
           await deps.cleanupStaging(oldSource)

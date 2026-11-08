@@ -1,4 +1,6 @@
 <script setup>
+import { resolveJsonErrorMessageKey } from '../../../../../../shared/installation/json-error-message.js'
+
 import { useI18n } from 'vue-i18n'
 const { t: uiText } = useI18n()
 
@@ -79,49 +81,7 @@ function getLineColumnByPosition(sourceText = '', position = 0) {
 }
 
 function translateJsonErrorReason(message = '') {
-  const sourceMessage = String(message || '').trim()
-  if (!sourceMessage) {
-    return uiText('ui.jSONSyntaxError')
-  }
-
-  if (/Expected double-quoted property name in JSON/i.test(sourceMessage)) {
-    return uiText('ui.objectPropertyNamesMustUseDoubleQuotes')
-  }
-  if (/Expected ',' or '}' after property value in JSON/i.test(sourceMessage)) {
-    return uiText('ui.aCommaOrClosingBraceIsMissingAfterAnObject')
-  }
-  if (/Expected ',' or '\]' after array element in JSON/i.test(sourceMessage)) {
-    return uiText('ui.aCommaOrClosingBracketIsMissingAfterAnArray')
-  }
-  if (/Expected ':' after property name in JSON/i.test(sourceMessage)) {
-    return uiText('ui.aColonIsMissingAfterAnObjectPropertyName')
-  }
-  if (/Unexpected end of JSON input/i.test(sourceMessage)) {
-    return uiText('ui.jSONInputIsIncomplete')
-  }
-  if (/Unexpected non-whitespace character after JSON/i.test(sourceMessage)) {
-    return uiText('ui.extraContentAfterTheEndOfJSON')
-  }
-  if (/No number after minus sign in JSON/i.test(sourceMessage)) {
-    return uiText('ui.aDigitIsMissingAfterTheMinusSign')
-  }
-  if (/Unterminated string in JSON/i.test(sourceMessage)) {
-    return uiText('ui.aClosingQuoteIsMissingFromAString')
-  }
-  if (/Bad control character in string literal in JSON/i.test(sourceMessage)) {
-    return uiText('ui.aStringContainsAnInvalidControlCharacter')
-  }
-  if (/Bad escaped character in JSON/i.test(sourceMessage)) {
-    return uiText('ui.invalidEscapeCharacter')
-  }
-  if (/Bad Unicode escape in JSON/i.test(sourceMessage)) {
-    return uiText('ui.invalidUnicodeEscape')
-  }
-  if (/Unexpected token/i.test(sourceMessage)) {
-    return uiText('ui.aCharacterIsNotValidJSONSyntax')
-  }
-
-  return uiText('ui.jSONSyntaxError')
+  return uiText(resolveJsonErrorMessageKey(message))
 }
 
 function resolveJsonErrorDetail(error, sourceText = '') {

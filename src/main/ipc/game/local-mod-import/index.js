@@ -1,3 +1,4 @@
+import { toTextOrFallback as toSafeText } from '../../../../shared/utils/values.js'
 import { nativeText } from '../../../services/uiLanguage.js'
 import { dialog, shell } from 'electron'
 import { ipcMain } from '../../../security/ipc.js'
@@ -14,11 +15,6 @@ import {
   listLibrary,
   updateLibraryMeta
 } from './commitService.js'
-
-function toSafeText(value, fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || fallback
-}
 
 function normalizePickMode(value = '') {
   const mode = toSafeText(value, 'archive').toLowerCase()

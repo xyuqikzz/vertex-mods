@@ -1,31 +1,14 @@
+import { toSafeText, toPlainJson } from '../../../../../shared/utils/values.js'
+import { normalizeDependencyList } from './dependencyReference.js'
 import { resolveFicsitDependencies } from './adapters/ficsitAdapter.js'
 import { resolveModioDependencies } from './adapters/modioAdapter.js'
 import { resolveNexusDependencies } from './adapters/nexusAdapter.js'
 import { resolveThunderstoreDependencies } from './adapters/thunderstoreAdapter.js'
 import { resolveVamHubDependencies } from './adapters/vamhubAdapter.js'
-import { assertSourceCapability, resolveSourcePlatformLabel } from '../../../../../shared/sources/source-platform-registry.js'
-
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || String(fallback ?? '').trim()
-}
-
-function toPlainJson(value, fallback = {}) {
-  try {
-    const text = JSON.stringify(value ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
-}
-
-function pickFirstText(...values) {
-  for (const value of values) {
-    const text = toSafeText(value)
-    if (text) return text
-  }
-  return ''
-}
+import {
+  assertSourceCapability,
+  resolveSourcePlatformLabel
+} from '../../../../../shared/sources/source-platform-registry.js'
 
 function normalizeSource(value = '') {
   const source = toSafeText(value).toLowerCase()
@@ -47,64 +30,6 @@ function resolveSource(args = {}, candidate = {}, context = {}) {
 
 function resolveSourceLabel(source = '') {
   return resolveSourcePlatformLabel(source, '未知来源')
-}
-
-function normalizeDependencyReference(dependency = {}, options = {}) {
-  if (typeof dependency === 'string') {
-    const text = toSafeText(dependency)
-    if (!text) return null
-    return {
-      source: options.source || '',
-      id: text,
-      name: text,
-      version: '',
-      optional: false,
-      installState: options.installState || 'metadata_only',
-      raw: text
-    }
-  }
-
-  if (!dependency || typeof dependency !== 'object') {
-    return null
-  }
-
-  const id = pickFirstText(
-    dependency.id,
-    dependency.modId,
-    dependency.mod_id,
-    dependency.modReference,
-    dependency.mod_reference,
-    dependency.packageFullName,
-    dependency.fullName,
-    dependency.full_name,
-    dependency.name
-  )
-  if (!id) return null
-
-  return {
-    source: options.source || '',
-    id,
-    modId: pickFirstText(dependency.modId, dependency.mod_id),
-    modReference: pickFirstText(dependency.modReference, dependency.mod_reference),
-    packageFullName: pickFirstText(
-      dependency.packageFullName,
-      dependency.fullName,
-      dependency.full_name
-    ),
-    name: pickFirstText(dependency.name, dependency.displayName, dependency.modReference, id),
-    version: pickFirstText(dependency.version, dependency.version_number, dependency.versionId),
-    condition: toSafeText(dependency.condition),
-    optional: dependency.optional === true,
-    installState: options.installState || toSafeText(dependency.installState, 'metadata_only'),
-    dependencyRole: pickFirstText(dependency.dependencyRole, dependency.dependency_role),
-    raw: toPlainJson(dependency, {})
-  }
-}
-
-function normalizeDependencyList(list = [], options = {}) {
-  return (Array.isArray(list) ? list : [])
-    .map((item) => normalizeDependencyReference(item, options))
-    .filter(Boolean)
 }
 
 function createUnsupportedResult(source = '', dependencies = [], message = '') {

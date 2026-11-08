@@ -1,5 +1,6 @@
 // 来源文件名、大小与版本解析。
 import { pickFirstText, toSafeText } from './values.js'
+import { parseNumericVamPackage } from '../../../../shared/sources/vamhub-identifiers.js'
 
 export function resolveNexusVersion(planItem = {}) {
   const files = Array.isArray(planItem?.files) ? planItem.files : []
@@ -72,34 +73,6 @@ function normalizeVamHubFileName(value = '') {
   return text.toLowerCase().endsWith('.var') ? text : `${text}.var`
 }
 
-export function parseVamHubPackage(value = '', fallbackVersion = 1) {
-  const base = toSafeText(value).replace(/\.var$/i, '')
-  const parts = base.split('.').filter(Boolean)
-  if (parts.length < 2) {
-    return {
-      creator: '',
-      name: base,
-      version: Number(fallbackVersion || 1),
-      sourceModKey: base,
-      id: base
-    }
-  }
-
-  const creator = parts[0]
-  const last = parts[parts.length - 1]
-  const hasVersion = /^\d+$/.test(last) || last.toLowerCase() === 'latest'
-  const version = /^\d+$/.test(last) ? Number(last) : Number(fallbackVersion || 1)
-  const name = (hasVersion ? parts.slice(1, -1) : parts.slice(1)).join('.')
-  const sourceModKey = [creator, name || parts.slice(1).join('.')].filter(Boolean).join('.')
-  return {
-    creator,
-    name: name || parts.slice(1).join('.'),
-    version: version || 1,
-    sourceModKey,
-    id: [sourceModKey, version || 1].filter(Boolean).join('.')
-  }
-}
-
 export function parseVamHubFileSize(value = '') {
   if (typeof value === 'number') return Number.isFinite(value) ? value : 0
   const text = toSafeText(value)
@@ -137,7 +110,7 @@ export function resolveVamHubFileName(planItem = {}) {
 
 function resolveVamHubVersion(planItem = {}) {
   const fileName = resolveVamHubFileName(planItem)
-  const parsed = parseVamHubPackage(fileName || planItem?.packageName || planItem?.id)
+  const parsed = parseNumericVamPackage(fileName || planItem?.packageName || planItem?.id)
   return pickFirstText(
     planItem?.version,
     planItem?.version_string,

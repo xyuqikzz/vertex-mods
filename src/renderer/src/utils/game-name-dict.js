@@ -1,9 +1,5 @@
-import ipcRenderer from '@renderer/common/ipcRenderer.js'
-import { sanitizeIpcPayload } from '@renderer/utils/ipc-payload.js'
-
-function toSafeText(value) {
-  return String(value ?? '').trim()
-}
+import { invokeSafe } from '@renderer/common/ipcRenderer.js'
+import { toTrimmedString as toSafeText } from '../../../shared/utils/values.js'
 
 function normalizeSourcePlatform(value = '') {
   const text = toSafeText(value)
@@ -50,9 +46,10 @@ export async function resolveGameNameDictBatch(items = []) {
   })
 
   if (pendingItems.length) {
-    const response = await ipcRenderer.invoke(
+    const response = await invokeSafe(
       'gameNameDictResolveBatch',
-      sanitizeIpcPayload({ items: pendingItems }, { items: [] })
+      { items: pendingItems },
+      { items: [] }
     )
     const resolvedList = Array.isArray(response) ? response : []
     resolvedList.forEach((item, index) => {
@@ -138,9 +135,10 @@ export async function resolveGameNameSearchNameFromDict(input = {}) {
     return localSearchNameCache.get(keyword)
   }
 
-  const response = await ipcRenderer.invoke(
+  const response = await invokeSafe(
     'gameNameDictResolveSearchNameBatch',
-    sanitizeIpcPayload({ items: [{ keyword }] }, { items: [] })
+    { items: [{ keyword }] },
+    { items: [] }
   )
   const resolved = Array.isArray(response) && response[0] ? response[0] : null
   const result = {

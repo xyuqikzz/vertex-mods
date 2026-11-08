@@ -1,3 +1,4 @@
+import { toSafeNumber } from '../../../../shared/utils/values.js'
 import crypto from 'crypto'
 import fs from 'fs-extra'
 import { openOfflinePackArchive } from './offlinePackStreaming.js'
@@ -12,11 +13,6 @@ import {
 } from '../../../../shared/modpacks/offline-pack-contract.js'
 
 export const CHECKSUMS_PATH = 'checksums.json'
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
 
 export function sha256OfflinePackBuffer(buffer) {
   return crypto.createHash('sha256').update(buffer).digest('hex')

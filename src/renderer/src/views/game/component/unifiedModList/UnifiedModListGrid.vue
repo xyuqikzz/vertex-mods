@@ -1,4 +1,6 @@
 <script setup>
+import { useDropdownMenuKeyboard } from '@renderer/composables/useDropdownMenuKeyboard.js'
+
 const { t: uiText } = useI18n()
 
 import { computed, nextTick, onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue'
@@ -385,26 +387,10 @@ function handleMenuEntry(entry = {}) {
   else if (entry.action) emit('item-action', { item, action: entry.action })
 }
 
-function handleMenuKeydown(event) {
-  if (event.key === 'Escape') {
-    event.preventDefault()
-    closeMenu(true)
-  } else if (event.key === 'Tab') {
-    closeMenu(true)
-  } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
-    event.preventDefault()
-    const entries = [...(menuRef.value?.querySelectorAll('button:not(:disabled)') || [])]
-    if (!entries.length) return
-    const index = entries.indexOf(document.activeElement)
-    const next =
-      event.key === 'Home'
-        ? 0
-        : event.key === 'End'
-          ? entries.length - 1
-          : (index + (event.key === 'ArrowDown' ? 1 : -1) + entries.length) % entries.length
-    entries[next].focus()
-  }
-}
+const handleMenuKeydown = useDropdownMenuKeyboard({
+  menuRef,
+  close: (restoreFocus) => closeMenu(restoreFocus)
+})
 
 function handleOutsidePointer(event) {
   if (!menuState.value.item) return

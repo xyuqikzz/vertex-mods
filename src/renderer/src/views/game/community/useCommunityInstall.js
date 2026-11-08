@@ -1,15 +1,16 @@
+import ipcRenderer, { invokeSafe } from '@renderer/common/ipcRenderer.js'
 import { clientI18n } from '../../../i18n/index.js'
 const uiText = (key, params) => clientI18n.i18n.global.t(key, params)
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import ipcRenderer from '@renderer/common/ipcRenderer.js'
+
 import { $message } from '@renderer/common/message.js'
 import { sanitizeIpcPayload } from '@renderer/utils/ipc-payload.js'
 import { useModSourceProfiles } from '@renderer/hooks/useModSourceProfiles.js'
 
 export function useCommunityInstall(identity) {
   const { t } = useI18n()
-  const invoke = (channel, payload) => ipcRenderer.invoke(channel, sanitizeIpcPayload(payload))
+  const invoke = (channel, payload) => invokeSafe(channel, payload)
   const detailRequests = new Set()
   const context = ref({ state: 'loading' })
   const contextBusy = ref(false)

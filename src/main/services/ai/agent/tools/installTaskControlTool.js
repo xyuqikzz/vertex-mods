@@ -1,9 +1,5 @@
+import { toSafeText } from '../../../../../shared/utils/values.js'
 import { assertToolExecutionActive } from './toolAbortUtils.js'
-
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || String(fallback ?? '').trim()
-}
 
 const SENSITIVE_KEY_PATTERN =
   /api.?key|token|cookie|secret|password|authorization|auth.?header|session|credential/i

@@ -1,12 +1,9 @@
+import { toTextOrFallback as toSafeText } from '../../../../shared/utils/values.js'
+import { isPathInside } from '../../../utils/path-boundary.js'
 import fs from 'fs-extra'
 import os from 'os'
 import path from 'path'
 import { LOCAL_MOD_MANAGER_ERROR_CODE } from './localModManagerResult.js'
-
-function toSafeText(value, fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || fallback
-}
 
 function isSamePath(left = '', right = '') {
   if (!left || !right) return false
@@ -116,12 +113,7 @@ export function collectBatchDuplicatePaths(paths = []) {
   return duplicates
 }
 
-export function isPathInside(parentPath = '', childPath = '') {
-  const parent = path.resolve(parentPath)
-  const child = path.resolve(childPath)
-  const relative = path.relative(parent, child)
-  return !!relative && !relative.startsWith('..') && !path.isAbsolute(relative)
-}
+export { isPathInside }
 
 export function toGameRelativePath(gameRoot = '', targetPath = '') {
   if (!gameRoot || !targetPath || !isPathInside(gameRoot, targetPath)) {

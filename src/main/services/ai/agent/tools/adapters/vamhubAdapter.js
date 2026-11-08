@@ -1,3 +1,11 @@
+import { parseNumericVamPackage as parseVamPackage } from '../../../../../../shared/sources/vamhub-identifiers.js'
+import {
+  toSafeText,
+  toSafeNumber,
+  toPlainJson,
+  pickFirstText
+} from '../../../../../../shared/utils/values.js'
+import { redactToolText } from '../toolTextPrivacy.js'
 import { resolveSourcePlatformLabel } from '../../../../../../shared/sources/source-platform-registry.js'
 
 const DEFAULT_MAX_DEPTH = 3
@@ -8,53 +16,11 @@ const PRIVATE_URL_KEY_PATTERN =
   /(^|_)(url|download.?url|latest.?url|url.?hosted|request.?url|page.?url)$/i
 const PRIVATE_PATH_KEY_PATTERN =
   /(^|_)(path|paths|file.?path|folder.?path|game.?root|root.?path|install.?root)$/i
-const URL_PATTERN = /https?:\/\/[^\s"'<>;,，。；、）)\]}]+/g
-const WINDOWS_PATH_PATTERN = /\b[A-Za-z]:[\\/][^\s"'<>]+/g
-const UNIX_PATH_PATTERN = /(^|[\s:：([{（])((?:\/(?:Users|home|var|tmp|mnt|Volumes))\/[^\s"'<>]+)/g
-const SENSITIVE_TEXT_ASSIGNMENT_PATTERN =
-  /((?:api.?key|access.?token|refresh.?token|token|cookie|secret|password|authorization(?!\s*[:=]\s*bearer\b)|auth.?header|session|signature|credential|xf_[a-z0-9_]+)\s*[:=]\s*)[^\s&;；]+/gi
-const BEARER_TOKEN_PATTERN = /(authorization\s*[:=]\s*bearer\s+)[^\s&;；]+/gi
-
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || String(fallback ?? '').trim()
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
-
-function toPlainJson(value, fallback = {}) {
-  try {
-    const text = JSON.stringify(value ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
-}
-
-function pickFirstText(...values) {
-  for (const value of values) {
-    const text = toSafeText(value)
-    if (text) return text
-  }
-  return ''
-}
 
 function normalizeVamFileName(value = '') {
   const text = toSafeText(value)
   if (!text) return ''
   return text.toLowerCase().endsWith('.var') ? text : `${text}.var`
-}
-
-function redactText(value = '') {
-  return toSafeText(value)
-    .replace(URL_PATTERN, '[url]')
-    .replace(WINDOWS_PATH_PATTERN, '[path]')
-    .replace(UNIX_PATH_PATTERN, '$1[path]')
-    .replace(BEARER_TOKEN_PATTERN, '$1[redacted]')
-    .replace(SENSITIVE_TEXT_ASSIGNMENT_PATTERN, '$1[redacted]')
 }
 
 function hasConfiguredValue(value) {
@@ -83,7 +49,7 @@ function sanitizeVamHubRawValue(value, key = '') {
       .filter((item) => typeof item !== 'undefined')
   }
   if (!value || typeof value !== 'object') {
-    return typeof value === 'string' ? redactText(value) : value
+    return typeof value === 'string' ? redactToolText(value) : value
   }
   const result = {}
   for (const [entryKey, entryValue] of Object.entries(value)) {
@@ -93,33 +59,6 @@ function sanitizeVamHubRawValue(value, key = '') {
     }
   }
   return result
-}
-
-function parseVamPackage(value = '', fallbackVersion = 1) {
-  const base = toSafeText(value).replace(/\.var$/i, '')
-  const parts = base.split('.').filter(Boolean)
-  if (parts.length < 2) {
-    return {
-      creator: '',
-      name: base,
-      version: Number(fallbackVersion || 1),
-      sourceModKey: base,
-      id: base
-    }
-  }
-  const creator = parts[0]
-  const last = parts[parts.length - 1]
-  const hasVersion = /^\d+$/.test(last) || last.toLowerCase() === 'latest'
-  const version = /^\d+$/.test(last) ? Number(last) : Number(fallbackVersion || 1)
-  const name = (hasVersion ? parts.slice(1, -1) : parts.slice(1)).join('.')
-  const sourceModKey = [creator, name || parts.slice(1).join('.')].filter(Boolean).join('.')
-  return {
-    creator,
-    name: name || parts.slice(1).join('.'),
-    version: version || 1,
-    sourceModKey,
-    id: [sourceModKey, version || 1].filter(Boolean).join('.')
-  }
 }
 
 function normalizeInstallState(status = '') {

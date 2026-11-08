@@ -1,3 +1,4 @@
+import { toTextOrFallback as toSafeText, toSafeNumber, toPlainJson } from '../../../../shared/utils/values.js'
 import { nativeText } from '../../../services/uiLanguage.js'
 import { dialog } from 'electron'
 import crypto from 'crypto'
@@ -52,26 +53,8 @@ import {
   buildOfflinePackSourceTaskPayload
 } from './offlinePackTaskPayload.js'
 
-function toSafeText(value, fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || fallback
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
-
 function toSafeObject(value) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : {}
-}
-
-function toPlainJson(value, fallback = {}) {
-  try {
-    return JSON.parse(JSON.stringify(value ?? fallback))
-  } catch {
-    return fallback
-  }
 }
 
 

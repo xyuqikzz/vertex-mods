@@ -1,11 +1,8 @@
+import { toNullishFallbackText as toSafeText } from '../../../shared/utils/values.js'
 import crypto from 'crypto'
 import { INSTALL_FLOW_CONFIG } from '../../../shared/installation/install-flow-config.js'
 
 const taskMap = new Map()
-
-function toSafeText(value, fallback = '') {
-  return String(value ?? fallback).trim()
-}
 
 function createTaskId(type = 'task') {
   return `${toSafeText(type, 'task')}:${crypto.randomUUID()}`

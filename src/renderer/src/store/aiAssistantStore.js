@@ -1,3 +1,4 @@
+import ipcRenderer, { invokeSafe } from '@renderer/common/ipcRenderer.js'
 import { clientI18n } from '../i18n/index.js'
 const uiText = (key, params) => clientI18n.i18n.global.t(key, params)
 import { uiMessage } from '../i18n/message.js'
@@ -8,7 +9,7 @@ import { resolveAiAgentOutcome } from '../../../shared/ai/conversation/ai-agent-
 import { rebaseAssistantSnapshot } from '../../../shared/ai/conversation/ai-assistant-snapshot.js'
 import { defineStore } from 'pinia'
 import router from '@renderer/router/index.js'
-import ipcRenderer from '@renderer/common/ipcRenderer.js'
+
 import { $message } from '@renderer/common/message.js'
 import { sanitizeIpcPayload } from '@renderer/utils/ipc-payload.js'
 import { requestSystemConfigSettings } from '@renderer/utils/config-request.js'
@@ -725,13 +726,25 @@ export const useAiAssistantStore = defineStore(
           snapshotDirty = false
           const base = synchronizedSnapshot
           const snapshot = createAssistantStoreSnapshot()
-          const response = await ipcRenderer.invoke('ai-assistant-window:sync-store-snapshot', sanitizeIpcPayload({
-            snapshot, baseRevision: Number(base.revision || 0), allowEmpty: true
-          }, {}))
-          if (!response?.snapshot) throw new Error(uiText('ui.conversationSyncIsTemporarilyUnavailablePleaseTryAgain'))
+          const response = await invokeSafe(
+            'ai-assistant-window:sync-store-snapshot',
+            {
+              snapshot,
+              baseRevision: Number(base.revision || 0),
+              allowEmpty: true
+            },
+            {}
+          )
+          if (!response?.snapshot)
+            throw new Error(uiText('ui.conversationSyncIsTemporarilyUnavailablePleaseTryAgain'))
           if (response.conflict) {
-            if (++conflicts > 3) throw new Error(uiText('ui.thisConversationIsBeingUpdatedInAnotherWindowTryAgain'))
-            const rebased = rebaseAssistantSnapshot(base, createAssistantStoreSnapshot(), response.snapshot)
+            if (++conflicts > 3)
+              throw new Error(uiText('ui.thisConversationIsBeingUpdatedInAnotherWindowTryAgain'))
+            const rebased = rebaseAssistantSnapshot(
+              base,
+              createAssistantStoreSnapshot(),
+              response.snapshot
+            )
             synchronizedSnapshot = response.snapshot
             applyAssistantStoreSnapshot(rebased, { persist: false, rebased: true })
             snapshotDirty = true
@@ -740,7 +753,9 @@ export const useAiAssistantStore = defineStore(
           }
         }
         return synchronizedSnapshot
-      })().finally(() => { snapshotSync = null })
+      })().finally(() => {
+        snapshotSync = null
+      })
       return snapshotSync
     }
 
@@ -1020,15 +1035,13 @@ export const useAiAssistantStore = defineStore(
         agentTaskLoading.value = true
       }
       try {
-        const result = await ipcRenderer.invoke(
+        const result = await invokeSafe(
           'agent-task:list',
-          sanitizeIpcPayload(
-            {
-              sessionId: currentSessionId.value,
-              limit: 10
-            },
-            {}
-          )
+          {
+            sessionId: currentSessionId.value,
+            limit: 10
+          },
+          {}
         )
         if (requestSerial !== agentTaskRequestSerial) return false
         agentTasks.value = normalizeAgentTaskList(result)
@@ -1210,16 +1223,18 @@ export const useAiAssistantStore = defineStore(
 
       agentTaskActionBusyTaskId.value = taskId
       try {
-        const response = await ipcRenderer.invoke(
+        const response = await invokeSafe(
           `agent-task:${actionName}`,
-          sanitizeIpcPayload(
-            {
-              taskId
-            },
-            {}
-          )
+          {
+            taskId
+          },
+          {}
         )
-        if (currentSessionId.value !== operationSessionId || deletedSessionIds.value.includes(operationSessionId)) return false
+        if (
+          currentSessionId.value !== operationSessionId ||
+          deletedSessionIds.value.includes(operationSessionId)
+        )
+          return false
         const result = sanitizeIpcPayload(response, {})
         if (result.success) {
           applyAgentTaskRetryResult(result, actionName)
@@ -1229,7 +1244,8 @@ export const useAiAssistantStore = defineStore(
           return true
         }
 
-        appendOperationMessage(operationSessionId,
+        appendOperationMessage(
+          operationSessionId,
           createMessage('assistant', result.message || 'Agent 任务操作失败。', {
             type: 'warning'
           })
@@ -1238,10 +1254,13 @@ export const useAiAssistantStore = defineStore(
         persistCurrentSession()
         return false
       } catch (error) {
-        appendOperationMessage(operationSessionId,
+        appendOperationMessage(
+          operationSessionId,
           createMessage(
             'assistant',
-            uiText('ui.agentTaskOperationFailedValue', { value1: (String(error?.message || uiText('tools.unknownError'))) }),
+            uiText('ui.agentTaskOperationFailedValue', {
+              value1: String(error?.message || uiText('tools.unknownError'))
+            }),
             {
               type: 'warning'
             }
@@ -1640,16 +1659,14 @@ export const useAiAssistantStore = defineStore(
       }
 
       try {
-        const response = await ipcRenderer.invoke(
+        const response = await invokeSafe(
           AI_AGENT_SESSION_TITLE_CHANNEL,
-          sanitizeIpcPayload(
-            {
-              message: content,
-              assistantMessage,
-              model: effectiveSelectedModel.value
-            },
-            {}
-          )
+          {
+            message: content,
+            assistantMessage,
+            model: effectiveSelectedModel.value
+          },
+          {}
         )
         if (expectedSessionId !== currentSessionId.value) {
           return false
@@ -1764,17 +1781,19 @@ export const useAiAssistantStore = defineStore(
     async function refreshCurrentPageContext(options = {}) {
       const operationSessionId = currentSessionId.value
       try {
-        const response = await ipcRenderer.invoke(
+        const response = await invokeSafe(
           'ai-assistant-window:sync-context',
-          sanitizeIpcPayload(
-            {
-              requestId: createId('context'),
-              reason: options?.reason || 'send-message'
-            },
-            {}
-          )
+          {
+            requestId: createId('context'),
+            reason: options?.reason || 'send-message'
+          },
+          {}
         )
-        if (currentSessionId.value !== operationSessionId || deletedSessionIds.value.includes(operationSessionId)) return false
+        if (
+          currentSessionId.value !== operationSessionId ||
+          deletedSessionIds.value.includes(operationSessionId)
+        )
+          return false
         if (response?.success !== true) return false
 
         const context = sanitizeIpcPayload(response.context, null)
@@ -1965,7 +1984,7 @@ export const useAiAssistantStore = defineStore(
     }
 
     async function openAiSettings(error = {}) {
-      await ipcRenderer.invoke('ai-assistant-window:open-settings', sanitizeIpcPayload({ section: error?.settingsTarget }, {}))
+      await invokeSafe('ai-assistant-window:open-settings', { section: error?.settingsTarget }, {})
     }
 
     async function createInstallPlan(candidate = {}, options = {}) {
@@ -2210,20 +2229,23 @@ export const useAiAssistantStore = defineStore(
 
       startProcessing(['正在读取模组详情', '正在整理依赖与版本'])
       try {
-        const response = await ipcRenderer.invoke(
+        const response = await invokeSafe(
           'mod-source:detail',
-          sanitizeIpcPayload(
-            {
-              ...candidate,
-              context: currentContextSnapshot.value
-            },
-            {}
-          )
+          {
+            ...candidate,
+            context: currentContextSnapshot.value
+          },
+          {}
         )
-        if (currentSessionId.value !== operationSessionId || deletedSessionIds.value.includes(operationSessionId)) return false
+        if (
+          currentSessionId.value !== operationSessionId ||
+          deletedSessionIds.value.includes(operationSessionId)
+        )
+          return false
         const result = sanitizeIpcPayload(response, {})
         if (!result.success || !result.record) {
-          appendOperationMessage(operationSessionId,
+          appendOperationMessage(
+            operationSessionId,
             createMessage('assistant', result.message || '模组详情暂不可用。', {
               type: 'warning'
             })
@@ -2242,10 +2264,17 @@ export const useAiAssistantStore = defineStore(
             : item
         )
       } catch (error) {
-        appendOperationMessage(operationSessionId,
-          createMessage('assistant', uiText('ui.couldNotReadDetailsValue', { value1: (String(error?.message || uiText('tools.unknownError'))) }), {
-            type: 'error'
-          })
+        appendOperationMessage(
+          operationSessionId,
+          createMessage(
+            'assistant',
+            uiText('ui.couldNotReadDetailsValue', {
+              value1: String(error?.message || uiText('tools.unknownError'))
+            }),
+            {
+              type: 'error'
+            }
+          )
         )
       } finally {
         stopProcessing()
@@ -2260,17 +2289,19 @@ export const useAiAssistantStore = defineStore(
 
       submittingPlan.value = true
       try {
-        const response = await ipcRenderer.invoke(
+        const response = await invokeSafe(
           'ai-agent:confirm-tool',
-          sanitizeIpcPayload(
-            {
-              confirmationId: targetPlan.confirmationId,
-              sessionId: currentSessionId.value
-            },
-            {}
-          )
+          {
+            confirmationId: targetPlan.confirmationId,
+            sessionId: currentSessionId.value
+          },
+          {}
         )
-        if (currentSessionId.value !== operationSessionId || deletedSessionIds.value.includes(operationSessionId)) return false
+        if (
+          currentSessionId.value !== operationSessionId ||
+          deletedSessionIds.value.includes(operationSessionId)
+        )
+          return false
         const result = sanitizeIpcPayload(response, {})
         if (result.success) {
           const linkedJobId = result.jobId || targetPlan.linkedJobId || ''
@@ -2286,7 +2317,8 @@ export const useAiAssistantStore = defineStore(
           await refreshInstallTaskSnapshot()
           await refreshAgentTasks({ silent: true })
           $message.success(uiMessage('modBrowser.queued'))
-          appendOperationMessage(operationSessionId,
+          appendOperationMessage(
+            operationSessionId,
             createMessage(
               'assistant',
               linkedJobId
@@ -2297,7 +2329,8 @@ export const useAiAssistantStore = defineStore(
           return true
         }
 
-        appendOperationMessage(operationSessionId,
+        appendOperationMessage(
+          operationSessionId,
           createMessage('assistant', result.message || '安装任务数据尚未生成，暂不能提交。', {
             type: 'warning'
           })
@@ -2321,18 +2354,16 @@ export const useAiAssistantStore = defineStore(
       })
 
       try {
-        const response = await ipcRenderer.invoke(
+        const response = await invokeSafe(
           'ai-agent:confirm-tool',
-          sanitizeIpcPayload(
-            {
-              confirmationId,
-              grantScope: targetConfirmation.grantScope,
-              sessionId: currentSessionId.value,
-              executionId: targetConfirmation.executionId || currentExecutionId.value,
-              secretInput
-            },
-            {}
-          )
+          {
+            confirmationId,
+            grantScope: targetConfirmation.grantScope,
+            sessionId: currentSessionId.value,
+            executionId: targetConfirmation.executionId || currentExecutionId.value,
+            secretInput
+          },
+          {}
         )
         const result = sanitizeIpcPayload(response, {})
         if (result.success) {
@@ -2359,7 +2390,9 @@ export const useAiAssistantStore = defineStore(
         persistCurrentSession()
         return false
       } catch (error) {
-        const message = uiText('ui.couldNotSaveSourceAPIKeyValue', { value1: (String(error?.message || uiText('tools.unknownError'))) })
+        const message = uiText('ui.couldNotSaveSourceAPIKeyValue', {
+          value1: String(error?.message || uiText('tools.unknownError'))
+        })
         updateConfirmationStatus(confirmationId, {
           status: 'failed',
           message
@@ -2390,7 +2423,8 @@ export const useAiAssistantStore = defineStore(
           status: 'failed',
           message: uiText('ui.theAuthorizationRequestHasNoToolNameExecutionCannotContinue')
         })
-        appendOperationMessage(operationSessionId,
+        appendOperationMessage(
+          operationSessionId,
           createMessage('assistant', '授权请求缺少工具名，无法继续执行。', {
             type: 'warning'
           })
@@ -2410,37 +2444,48 @@ export const useAiAssistantStore = defineStore(
         startProcessing(['正在运行脚本'])
       }
       try {
-        const response = await ipcRenderer.invoke(
+        const response = await invokeSafe(
           'ai-agent:confirm-tool',
-          sanitizeIpcPayload(
-            {
-              confirmationId,
-              grantScope: targetConfirmation.grantScope,
-              sessionId: currentSessionId.value,
-              executionId: scriptExecutionId || targetConfirmation.executionId || currentExecutionId.value,
-            },
-            {}
-          )
+          {
+            confirmationId,
+            grantScope: targetConfirmation.grantScope,
+            sessionId: currentSessionId.value,
+            executionId: scriptExecutionId || targetConfirmation.executionId || currentExecutionId.value
+          },
+          {}
         )
-        if (currentSessionId.value !== operationSessionId || deletedSessionIds.value.includes(operationSessionId)) return false
+        if (
+          currentSessionId.value !== operationSessionId ||
+          deletedSessionIds.value.includes(operationSessionId)
+        )
+          return false
         const result = sanitizeIpcPayload(response, {})
-        const toolCalls = [{
-          name: toolName,
-          arguments: buildAiAgentToolResultSummary(targetConfirmation.args),
-          success: result.success === true,
-          errorCode: result.errorCode,
-          message: result.message,
-          resultSummary: buildAiAgentToolResultSummary(result)
-        }]
+        const toolCalls = [
+          {
+            name: toolName,
+            arguments: buildAiAgentToolResultSummary(targetConfirmation.args),
+            success: result.success === true,
+            errorCode: result.errorCode,
+            message: result.message,
+            resultSummary: buildAiAgentToolResultSummary(result)
+          }
+        ]
         if (isScript) {
           updateConfirmationStatus(confirmationId, {
-            status: result.success ? 'completed' : result.errorCode === 'cancelled' ? 'cancelled' : 'failed',
+            status: result.success
+              ? 'completed'
+              : result.errorCode === 'cancelled'
+                ? 'cancelled'
+                : 'failed',
             message: result.message
           })
-          appendOperationMessage(operationSessionId, createMessage('assistant', formatAgentScriptResult(result), {
-            type: result.success ? undefined : 'warning',
-            toolCalls
-          }))
+          appendOperationMessage(
+            operationSessionId,
+            createMessage('assistant', formatAgentScriptResult(result), {
+              type: result.success ? undefined : 'warning',
+              toolCalls
+            })
+          )
           persistCurrentSession()
           resumeAgentAfterConfirmation(confirmationId, result, operationSessionId)
           return result.success === true
@@ -2449,7 +2494,10 @@ export const useAiAssistantStore = defineStore(
           await refreshAgentTasks({ silent: true })
           const grantResult = result.grantResult || null
           if (grantResult?.success === false) {
-            appendOperationMessage(operationSessionId, createMessage('assistant', grantResult.message, { type: 'warning' }))
+            appendOperationMessage(
+              operationSessionId,
+              createMessage('assistant', grantResult.message, { type: 'warning' })
+            )
           }
           if (grantResult?.success) {
             updateConfirmationStatus(confirmationId, {
@@ -2457,7 +2505,8 @@ export const useAiAssistantStore = defineStore(
               grantScope: targetConfirmation.grantScope || ''
             })
           }
-          appendOperationMessage(operationSessionId,
+          appendOperationMessage(
+            operationSessionId,
             createMessage('assistant', result.message || '已执行确认的操作。', {
               toolCalls
             })
@@ -2471,7 +2520,8 @@ export const useAiAssistantStore = defineStore(
           status: 'failed',
           message: result.message || uiText('ui.theConfirmedOperationFailed')
         })
-        appendOperationMessage(operationSessionId,
+        appendOperationMessage(
+          operationSessionId,
           createMessage('assistant', result.message || '确认的操作执行失败。', {
             type: 'warning',
             toolCalls
@@ -2481,12 +2531,17 @@ export const useAiAssistantStore = defineStore(
         resumeAgentAfterConfirmation(confirmationId, result, operationSessionId)
         return false
       } catch (error) {
-        const message = uiText('ui.confirmedOperationFailedValue', { value1: (String(error?.message || uiText('tools.unknownError'))) })
+        const message = uiText('ui.confirmedOperationFailedValue', {
+          value1: String(error?.message || uiText('tools.unknownError'))
+        })
         updateConfirmationStatus(confirmationId, {
           status: 'failed',
           message
         })
-        appendOperationMessage(operationSessionId, createMessage('assistant', message, { type: 'warning' }))
+        appendOperationMessage(
+          operationSessionId,
+          createMessage('assistant', message, { type: 'warning' })
+        )
         persistCurrentSession()
         return false
       } finally {
@@ -2508,18 +2563,21 @@ export const useAiAssistantStore = defineStore(
 
       const executionId = String(targetConfirmation.executionId || '').trim()
       try {
-        await ipcRenderer.invoke('ai-agent:confirm-tool', sanitizeIpcPayload({
-          confirmationId, sessionId: currentSessionId.value, cancel: true
-        }, {}))
+        await invokeSafe(
+          'ai-agent:confirm-tool',
+          {
+            confirmationId,
+            sessionId: currentSessionId.value,
+            cancel: true
+          },
+          {}
+        )
       } catch (error) {
         console.warn('[AI Assistant] 确认撤销通知失败：', error?.message || error)
       }
       if (executionId) {
         try {
-          await ipcRenderer.invoke(
-            'ai-agent:cancel',
-            sanitizeIpcPayload({ executionId, reason: 'confirmation_rejected' }, {})
-          )
+          await invokeSafe('ai-agent:cancel', { executionId, reason: 'confirmation_rejected' }, {})
         } catch (error) {
           console.warn('[AI Assistant] 拒绝确认时通知主进程取消失败：', error?.message || error)
         }
@@ -2529,15 +2587,17 @@ export const useAiAssistantStore = defineStore(
     async function cancelCurrentExecution() {
       const run = activeConversation
       if (run?.actionStarted) return
-      const targetExecutionId = run?.executionId || remoteExecution.value?.executionId || currentExecutionId.value
+      const targetExecutionId =
+        run?.executionId || remoteExecution.value?.executionId || currentExecutionId.value
       if (!targetExecutionId || isCancelling.value) return
       isCancelling.value = true
       if (run) run.cancelRequested = true
       processingPhase.value = '正在停止'
       if (run && !run.sent) return
       try {
-        const result = await ipcRenderer.invoke('ai-agent:cancel', sanitizeIpcPayload({ executionId: targetExecutionId }, {}))
-        if (result?.success === false) throw new Error(result.message || uiText('ui.theStopRequestWasNotAccepted'))
+        const result = await invokeSafe('ai-agent:cancel', { executionId: targetExecutionId }, {})
+        if (result?.success === false)
+          throw new Error(result.message || uiText('ui.theStopRequestWasNotAccepted'))
         // The chat promise/final execution event owns the transition to stopped.
       } catch {
         processingPhase.value = '尚未确认停止，可再次尝试'

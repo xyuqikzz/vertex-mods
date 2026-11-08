@@ -1,3 +1,5 @@
+import { parseThunderstorePackageFullName as parsePackageFullName } from '../../../shared/sources/thunderstore-identifiers.js'
+import { toSafeNumber } from '../../../shared/utils/values.js'
 import { clientI18n } from '../i18n/index.js'
 const uiText = (key, params) => clientI18n.i18n.global.t(key, params)
 import { getFicsitModVersions } from '@renderer/utils/ficsit-api.js'
@@ -125,11 +127,6 @@ function parseMetadataJson(value) {
   }
 }
 
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
-
 function resolveItemSortIndex(item = {}, fallback = 0) {
   const metadata = getItemMetadata(item)
   return toSafeNumber(
@@ -194,21 +191,7 @@ function normalizeFicsitDownloadUrl(rawUrl) {
 }
 
 function parseThunderstorePackageFullName(fullName = '') {
-  const raw = String(fullName || '').trim()
-  const match = raw.match(/^([^-]+)-(.+)$/)
-  if (!match) {
-    return {
-      namespace: '',
-      packageName: '',
-      fullName: raw
-    }
-  }
-
-  return {
-    namespace: String(match[1] || '').trim(),
-    packageName: String(match[2] || '').trim(),
-    fullName: raw
-  }
+  return parsePackageFullName(String(fullName || ''), { strictNamespace: false, fallbackToInput: false })
 }
 
 function resolveThunderstoreFullName(item = {}) {

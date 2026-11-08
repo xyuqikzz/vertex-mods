@@ -1,4 +1,6 @@
 <script setup>
+import { toTrimmedString as toSafeText } from '../../../../../../shared/utils/values.js'
+
 import { useI18n } from 'vue-i18n'
 const { t: uiText } = useI18n()
 import { uiMessage } from '../../../../i18n/message.js'
@@ -237,10 +239,6 @@ const validationError = computed(() => {
   )
   return validation.valid ? '' : validation.message
 })
-
-function toSafeText(value = '') {
-  return String(value ?? '').trim()
-}
 
 function pickFirstSafeText(...values) {
   for (const value of values) {

@@ -389,76 +389,6 @@ export function useModManagementUpdates({
     }
   }
 
-  async function resolveNexusUpdateTarget(item = {}) {
-    if (item?.hasUpdate && item?.updateInfo && !item?.updateError) {
-      return item
-    }
-    await checkNexusUpdates(false)
-    return (
-      nexusInstalledList.value.find((record) => toSafeId(record?.id) === toSafeId(item?.id)) || item
-    )
-  }
-
-  async function updateNexusMod(item = {}) {
-    const target = await resolveNexusUpdateTarget(item)
-    if (!target?.hasUpdate || !target?.updateInfo) {
-      $message.warning(uiMessage('ui.noNewerVersionIsAvailableForThisNexusMod'))
-      return
-    }
-
-    return openClientConfirmDialog({
-      tone: 'default',
-      toneLabel: 'Nexus 更新',
-      get title() { return uiText('ui.updateThisNexusMod') },
-      subtitle: resolveModDisplayName(target),
-      get description() { return uiText('ui.theNexusDownloadAndInstallationRuleFlowWillUpdateThe') },
-      get confirmText() { return uiText('ui.updateMod') },
-      get cancelText() { return uiText('ui.cancel') },
-      tags: [
-        buildConfirmTag('Nexus', 'default'),
-        buildConfirmTag(`v${target.latestVersion}`, 'success')
-      ],
-      details: [
-        buildConfirmDetail('当前版本', target?.version),
-        buildConfirmDetail('目标版本', target?.latestVersion),
-        buildConfirmDetail('目标文件', target?.updateInfo?.latestFileId)
-      ],
-      impacts: [
-        buildConfirmImpact('未命中安装规则时，会保留下载记录并保持旧版本不变。', 'warning')
-      ],
-      onConfirm() {
-        return startNexusUpdateBatch([target])
-      }
-    })
-  }
-
-  function updateNexusAll() {
-    const targetList = nexusInstalledList.value.filter((item) => !!item?.hasUpdate && !item?.updateError)
-    if (!targetList.length) {
-      $message.warning(uiMessage('ui.noNexusModsAreAvailableToUpdate'))
-      return
-    }
-
-    return openClientConfirmDialog({
-      tone: 'default',
-      toneLabel: 'Nexus 批量更新',
-      title: uiText('ui.updateValueNexusMods', { value1: (targetList.length) }),
-      get subtitle() { return uiText('ui.batchUpdate') },
-      get description() { return uiText('ui.nexusDownloadTasksWillBeCreatedInBulkEachCompleted') },
-      get confirmText() { return uiText('ui.updateAll') },
-      get cancelText() { return uiText('ui.cancel') },
-      tags: [
-        buildConfirmTag('Nexus', 'default'),
-        buildConfirmTag(uiText('ui.valueItems', { value1: (targetList.length) }), 'success')
-      ],
-      details: [buildConfirmDetail('可更新模组', uiText('ui.valueItems', { value1: (targetList.length) }))],
-      impacts: [buildConfirmImpact('批量更新会在下载完成后串行安装。')],
-      onConfirm() {
-        return startNexusUpdateBatch(targetList)
-      }
-    })
-  }
-
   function selectPreferredModioUpdateFile(files = []) {
     const usableFiles = (Array.isArray(files) ? files : []).filter((file) => toSafeId(file?.fileId))
     if (!usableFiles.length) {
@@ -546,75 +476,126 @@ export function useModManagementUpdates({
     }
   }
 
-  async function resolveModioUpdateTarget(item = {}) {
-    if (item?.hasUpdate && item?.updateInfo && !item?.updateError) {
-      return item
-    }
-    await checkModioUpdates(false)
-    return (
-      modioInstalledList.value.find((record) => toSafeId(record?.id) === toSafeId(item?.id)) || item
-    )
-  }
-
-  async function updateModioMod(item = {}) {
-    const target = await resolveModioUpdateTarget(item)
-    if (!target?.hasUpdate || !target?.updateInfo) {
-      $message.warning(uiMessage('ui.noNewerVersionIsAvailableForThisModIoMod'))
-      return
-    }
-
-    return openClientConfirmDialog({
-      tone: 'default',
-      toneLabel: 'Mod.io 更新',
-      get title() { return uiText('ui.updateThisModIoMod') },
-      subtitle: resolveModDisplayName(target),
-      get description() { return uiText('ui.theModIoDownloadAndInstallationRuleFlowWillUpdate') },
-      get confirmText() { return uiText('ui.updateMod') },
-      get cancelText() { return uiText('ui.cancel') },
-      tags: [
-        buildConfirmTag('Mod.io', 'default'),
-        buildConfirmTag(`v${target.latestVersion}`, 'success')
-      ],
-      details: [
-        buildConfirmDetail('当前版本', target?.version),
-        buildConfirmDetail('目标版本', target?.latestVersion),
-        buildConfirmDetail('目标文件', target?.updateInfo?.latestFileId)
-      ],
-      impacts: [
-        buildConfirmImpact('未命中安装规则时，会保留下载记录并保持旧版本不变。', 'warning')
-      ],
-      onConfirm() {
-        return startModioUpdateBatch([target])
+  // Nexus / Mod.io 的单个更新与批量更新确认：只有来源名称、文案键、已装列表、检测和提交函数不同。
+  function createSourceUpdateActions({ label, installedList, checkUpdates, startBatch, keys }) {
+    async function resolveUpdateTarget(item = {}) {
+      if (item?.hasUpdate && item?.updateInfo && !item?.updateError) {
+        return item
       }
-    })
-  }
-
-  function updateModioAll() {
-    const targetList = modioInstalledList.value.filter((item) => !!item?.hasUpdate && !item?.updateError)
-    if (!targetList.length) {
-      $message.warning(uiMessage('ui.noModIoModsAreAvailableToUpdate'))
-      return
+      await checkUpdates(false)
+      return (
+        installedList.value.find((record) => toSafeId(record?.id) === toSafeId(item?.id)) || item
+      )
     }
 
-    return openClientConfirmDialog({
-      tone: 'default',
-      toneLabel: 'Mod.io 批量更新',
-      title: uiText('ui.updateValueModIoMods', { value1: (targetList.length) }),
-      get subtitle() { return uiText('ui.batchUpdate') },
-      get description() { return uiText('ui.modIoDownloadTasksWillBeCreatedInBulkEach') },
-      get confirmText() { return uiText('ui.updateAll') },
-      get cancelText() { return uiText('ui.cancel') },
-      tags: [
-        buildConfirmTag('Mod.io', 'default'),
-        buildConfirmTag(uiText('ui.valueItems', { value1: (targetList.length) }), 'success')
-      ],
-      details: [buildConfirmDetail('可更新模组', uiText('ui.valueItems', { value1: (targetList.length) }))],
-      impacts: [buildConfirmImpact('批量更新会在下载完成后串行安装。')],
-      onConfirm() {
-        return startModioUpdateBatch(targetList)
+    async function updateOne(item = {}) {
+      const target = await resolveUpdateTarget(item)
+      if (!target?.hasUpdate || !target?.updateInfo) {
+        $message.warning(uiMessage(keys.noNewerVersion))
+        return
       }
-    })
+
+      return openClientConfirmDialog({
+        tone: 'default',
+        toneLabel: `${label} 更新`,
+        get title() {
+          return uiText(keys.updateOneTitle)
+        },
+        subtitle: resolveModDisplayName(target),
+        get description() {
+          return uiText(keys.updateOneDescription)
+        },
+        get confirmText() {
+          return uiText('ui.updateMod')
+        },
+        get cancelText() {
+          return uiText('ui.cancel')
+        },
+        tags: [
+          buildConfirmTag(label, 'default'),
+          buildConfirmTag(`v${target.latestVersion}`, 'success')
+        ],
+        details: [
+          buildConfirmDetail('当前版本', target?.version),
+          buildConfirmDetail('目标版本', target?.latestVersion),
+          buildConfirmDetail('目标文件', target?.updateInfo?.latestFileId)
+        ],
+        impacts: [
+          buildConfirmImpact('未命中安装规则时，会保留下载记录并保持旧版本不变。', 'warning')
+        ],
+        onConfirm() {
+          return startBatch([target])
+        }
+      })
+    }
+
+    function updateAll() {
+      const targetList = installedList.value.filter(
+        (item) => !!item?.hasUpdate && !item?.updateError
+      )
+      if (!targetList.length) {
+        $message.warning(uiMessage(keys.noneToUpdate))
+        return
+      }
+
+      const countText = uiText('ui.valueItems', { value1: targetList.length })
+      return openClientConfirmDialog({
+        tone: 'default',
+        toneLabel: `${label} 批量更新`,
+        title: uiText(keys.updateAllTitle, { value1: targetList.length }),
+        get subtitle() {
+          return uiText('ui.batchUpdate')
+        },
+        get description() {
+          return uiText(keys.updateAllDescription)
+        },
+        get confirmText() {
+          return uiText('ui.updateAll')
+        },
+        get cancelText() {
+          return uiText('ui.cancel')
+        },
+        tags: [buildConfirmTag(label, 'default'), buildConfirmTag(countText, 'success')],
+        details: [buildConfirmDetail('可更新模组', countText)],
+        impacts: [buildConfirmImpact('批量更新会在下载完成后串行安装。')],
+        onConfirm() {
+          return startBatch(targetList)
+        }
+      })
+    }
+
+    return { updateOne, updateAll }
   }
+
+  const nexusUpdateActions = createSourceUpdateActions({
+    label: 'Nexus',
+    installedList: nexusInstalledList,
+    checkUpdates: checkNexusUpdates,
+    startBatch: startNexusUpdateBatch,
+    keys: {
+      noNewerVersion: 'ui.noNewerVersionIsAvailableForThisNexusMod',
+      updateOneTitle: 'ui.updateThisNexusMod',
+      updateOneDescription: 'ui.theNexusDownloadAndInstallationRuleFlowWillUpdateThe',
+      noneToUpdate: 'ui.noNexusModsAreAvailableToUpdate',
+      updateAllTitle: 'ui.updateValueNexusMods',
+      updateAllDescription: 'ui.nexusDownloadTasksWillBeCreatedInBulkEachCompleted'
+    }
+  })
+
+  const modioUpdateActions = createSourceUpdateActions({
+    label: 'Mod.io',
+    installedList: modioInstalledList,
+    checkUpdates: checkModioUpdates,
+    startBatch: startModioUpdateBatch,
+    keys: {
+      noNewerVersion: 'ui.noNewerVersionIsAvailableForThisModIoMod',
+      updateOneTitle: 'ui.updateThisModIoMod',
+      updateOneDescription: 'ui.theModIoDownloadAndInstallationRuleFlowWillUpdate',
+      noneToUpdate: 'ui.noModIoModsAreAvailableToUpdate',
+      updateAllTitle: 'ui.updateValueModIoMods',
+      updateAllDescription: 'ui.modIoDownloadTasksWillBeCreatedInBulkEach'
+    }
+  })
 
   return {
     thunderstoreUpdateRecords,
@@ -624,9 +605,9 @@ export function useModManagementUpdates({
     checkCurrentSourceUpdates,
     updateVertexAll,
     updateMod,
-    updateNexusMod,
-    updateNexusAll,
-    updateModioMod,
-    updateModioAll
+    updateNexusMod: nexusUpdateActions.updateOne,
+    updateNexusAll: nexusUpdateActions.updateAll,
+    updateModioMod: modioUpdateActions.updateOne,
+    updateModioAll: modioUpdateActions.updateAll
   }
 }

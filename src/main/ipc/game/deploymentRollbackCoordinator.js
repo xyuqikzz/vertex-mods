@@ -1,3 +1,4 @@
+import { toSafeText, toSafeNumber } from '../../../shared/utils/values.js'
 import fs from 'fs-extra'
 import {
   getDeploymentScopeMutationKey,
@@ -18,16 +19,6 @@ export const DEPLOYMENT_ROLLBACK_STAGE = Object.freeze({
   ARCHIVED: 'archived',
   REPAIR_REQUIRED: 'repair_required'
 })
-
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || String(fallback ?? '').trim()
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
 
 function toPlainJson(value, fallback = {}) {
   try {

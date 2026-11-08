@@ -1,3 +1,4 @@
+import { toTrimmedString as toSafeText, toPlainJson } from '../../../shared/utils/values.js'
 import { attachInstallPlanConfirmation, confirmAgentTool } from './agent/confirmationService.js'
 import { statSync } from 'node:fs'
 import store from '../../storage/store/index.js'
@@ -50,19 +51,6 @@ const REAL_DIRECTORY_ROOT_ENV_KEYS = Object.freeze([
   'VERTEX_REAL_DESTRUCTIVE_REPAIR_ROLLBACK_ROOT'
 ])
 const REAL_DIRECTORY_SMOKE_MARKER_FILE = '.vertex-real-smoke-ok'
-
-function toSafeText(value = '') {
-  return String(value ?? '').trim()
-}
-
-function toPlainJson(value, fallback = {}) {
-  try {
-    const text = JSON.stringify(value ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
-}
 
 function parseEnvListText(value = '') {
   return String(value || '')

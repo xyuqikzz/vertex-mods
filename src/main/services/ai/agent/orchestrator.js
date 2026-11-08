@@ -1,3 +1,4 @@
+import { toTrimmedString as toSafeText, toPlainJson } from '../../../../shared/utils/values.js'
 import { attachInstallPlanConfirmation, readAgentConfirmationOutcome } from './confirmationService.js'
 import { fitAgentContext } from './contextBudget.js'
 import { classifyAiAgentError } from '../../../../shared/ai/conversation/ai-agent-error.js'
@@ -62,19 +63,6 @@ const historyFoldingModels = new Set()
 const activeExecutions = new Map()
 const activeExecutionTaskIndex = new Map()
 let latestExecutionId = ''
-
-function toSafeText(value = '') {
-  return String(value ?? '').trim()
-}
-
-function toPlainJson(value, fallback = {}) {
-  try {
-    const text = JSON.stringify(value ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
-}
 
 function createExecutionId() {
   return `ai-agent-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`

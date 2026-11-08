@@ -1,15 +1,6 @@
+import { toTextOrFallback as toSafeText, toSafeNumber } from '../../../shared/utils/values.js'
 import dbInstance from '../dbInstance.js'
 import { formatChinaTime } from '../../utils/dateTime.js'
-
-function toSafeText(value, fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || fallback
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
 
 function stringifyJson(value, fallback = '[]') {
   try {

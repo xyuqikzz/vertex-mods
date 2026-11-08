@@ -9,7 +9,8 @@ import {
 } from '../values.js'
 import { fetchSharedRule } from '../../../../ipc/game/sharedRuleClient.js'
 import { compileInstallRuleForAi } from '../rules.js'
-import { resolveVamHubFileName, parseVamHubPackage, parseVamHubFileSize } from '../fileMetadata.js'
+import { resolveVamHubFileName, parseVamHubFileSize } from '../fileMetadata.js'
+import { parseNumericVamPackage } from '../../../../../shared/sources/vamhub-identifiers.js'
 import { buildLogoFields } from '../images.js'
 
 function resolveVamHubSourceGameId(candidate = {}, context = {}) {
@@ -147,7 +148,7 @@ function buildVamHubSourceInstallPayload(planItem = {}, context = {}, options = 
   const gameId = toSafeNumber(options?.gameId, 0)
   const gameRoot = toSafeText(options?.gameRoot)
   const fileName = resolveVamHubFileName(planItem)
-  const parsed = parseVamHubPackage(
+  const parsed = parseNumericVamPackage(
     fileName || resolveVamHubPackageName(planItem),
     planItem?.version
   )

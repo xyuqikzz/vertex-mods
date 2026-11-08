@@ -10,7 +10,12 @@ import {
 import { collectDirectorySnapshot, ensureDirectory } from './fsSnapshot.js'
 import { matchGlobPattern } from './globMatcher.js'
 import { INSTALL_ENGINE_ERROR_CODES, InstallEngineError } from './installEngineError.js'
-import { isPathInside, isRealPathInside, createPlanningPathChecker, resolveSafeRelativeChildPath } from './pathSafety.js'
+import {
+  isPathInsideOrEqual,
+  isRealPathInside,
+  createPlanningPathChecker,
+  resolveSafeRelativeChildPath
+} from './pathSafety.js'
 import { resolveAdaptiveConcurrency, runWithConcurrencyLimit } from './concurrency.js'
 import { normalizeRuleSource } from './sourceResolver.js'
 import { normalizeInstallFolderName, resolveSingleRoot } from './targetResolver.js'
@@ -194,7 +199,12 @@ async function resolveFolderContainingMarker(stagingPath = '', sourceRule = {}, 
   if (uniqueEntries.length > 1 && sourceRule.selection !== 'all') {
     throw new InstallEngineError(INSTALL_ENGINE_ERROR_CODES.RULE_SOURCE_AMBIGUOUS, '找到多个安装单元，规则必须声明 source.selection 为 all 或进一步限定 marker_pattern', { candidates: uniqueEntries.map((entry) => entry.candidateRelativePath) })
   }
-  if (uniqueEntries.length > 128 || uniqueEntries.some((a, i) => uniqueEntries.some((b, j) => i !== j && isPathInside(a.sourceRoot, b.sourceRoot)))) {
+  if (
+    uniqueEntries.length > 128 ||
+    uniqueEntries.some((a, i) =>
+      uniqueEntries.some((b, j) => i !== j && isPathInsideOrEqual(a.sourceRoot, b.sourceRoot))
+    )
+  ) {
     throw new InstallEngineError(INSTALL_ENGINE_ERROR_CODES.RULE_SOURCE_AMBIGUOUS, '安装单元数量过多或目录互相嵌套，无法确定独立归属')
   }
   return uniqueEntries
@@ -262,7 +272,7 @@ export async function resolveRuleSourceSelection(rule = {}, context = {}) {
 
   const wrapped = sourceUnits.length ? { sourceRoot, wrappedRootName: '', unwrapped: false } : await resolveSingleRoot(sourceRoot, sourceRule)
   sourceRoot = wrapped.sourceRoot
-  if (!isPathInside(stagingPath, sourceRoot) || !isRealPathInside(stagingPath, sourceRoot)) {
+  if (!isPathInsideOrEqual(stagingPath, sourceRoot) || !isRealPathInside(stagingPath, sourceRoot)) {
     throw new InstallEngineError(
       INSTALL_ENGINE_ERROR_CODES.PATH_UNSAFE,
       '识别到不安全的安装源路径，已阻止安装'

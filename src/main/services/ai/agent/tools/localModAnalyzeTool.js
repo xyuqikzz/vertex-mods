@@ -1,4 +1,5 @@
-import crypto from 'node:crypto'
+import { toSafeText, toSafeNumber, toPlainJson } from '../../../../../shared/utils/values.js'
+import { hashLocalPath, hashToolText, redactToolText } from './toolTextPrivacy.js'
 import path from 'node:path'
 
 const MAX_PATHS = 20
@@ -6,49 +7,6 @@ const MAX_ITEMS = 20
 const SENSITIVE_KEY_PATTERN =
   /api.?key|token|cookie|secret|password|authorization|auth.?header|session/i
 const PRIVATE_PATH_KEY_PATTERN = /(^|_)(path|paths|filePath|folderPath|sourcePath|targetPath|gameRoot|rootPath|gamePath)$/i
-const URL_PATTERN = /https?:\/\/[^\s"'<>;,，。；、）)\]}]+/g
-const WINDOWS_PATH_PATTERN = /\b[A-Za-z]:[\\/][^\s"'<>]+/g
-const UNIX_PATH_PATTERN = /(^|[\s:：([{（])((?:\/(?:Users|home|var|tmp|mnt|Volumes))\/[^\s"'<>]+)/g
-const SENSITIVE_TEXT_ASSIGNMENT_PATTERN =
-  /((?:api.?key|access.?token|refresh.?token|token|cookie|secret|password|authorization(?!\s*[:=]\s*bearer\b)|auth.?header|session|signature|credential|xf_[a-z0-9_]+)\s*[:=]\s*)[^\s&;；]+/gi
-const BEARER_TOKEN_PATTERN = /(authorization\s*[:=]\s*bearer\s+)[^\s&;；]+/gi
-
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || String(fallback ?? '').trim()
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
-
-function toPlainJson(value, fallback = {}) {
-  try {
-    const text = JSON.stringify(value ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
-}
-
-function hashText(value = '') {
-  return crypto.createHash('sha1').update(String(value || '')).digest('hex').slice(0, 12)
-}
-
-function truncateText(value = '', maxLength = 500) {
-  const text = toSafeText(value)
-  return text.length > maxLength ? `${text.slice(0, maxLength)}...` : text
-}
-
-function redactText(value = '', maxLength = 500) {
-  return truncateText(value, maxLength)
-    .replace(URL_PATTERN, '[url]')
-    .replace(WINDOWS_PATH_PATTERN, '[path]')
-    .replace(UNIX_PATH_PATTERN, '$1[path]')
-    .replace(BEARER_TOKEN_PATTERN, '$1[redacted]')
-    .replace(SENSITIVE_TEXT_ASSIGNMENT_PATTERN, '$1[redacted]')
-}
 
 function normalizePathItem(item) {
   const rawPath = typeof item === 'string' ? item : item?.path
@@ -57,7 +15,7 @@ function normalizePathItem(item) {
   const basename = path.basename(safePath)
   return {
     path: safePath,
-    pathHash: hashText(path.resolve(safePath).toLowerCase()),
+    pathHash: hashLocalPath(safePath),
     pathBasename: basename,
     extension: path.extname(basename).toLowerCase(),
     pathConfigured: true
@@ -85,7 +43,7 @@ function sanitizePrivateValue(value, key = '') {
     return {
       configured: true,
       basename: path.basename(safeText),
-      pathHash: hashText(path.resolve(safeText).toLowerCase())
+      pathHash: hashLocalPath(safeText)
     }
   }
   if (Array.isArray(value)) {
@@ -94,7 +52,7 @@ function sanitizePrivateValue(value, key = '') {
       .filter((item) => typeof item !== 'undefined')
   }
   if (!value || typeof value !== 'object') {
-    return typeof value === 'string' ? redactText(value) : value
+    return typeof value === 'string' ? redactToolText(value, 500) : value
   }
   const result = {}
   for (const [entryKey, entryValue] of Object.entries(value)) {
@@ -113,7 +71,7 @@ function normalizeRiskReasons(value = []) {
   return (Array.isArray(value) ? value : [])
     .map((item) => ({
       code: toSafeText(item.code),
-      message: redactText(item.message),
+      message: redactToolText(item.message, 500),
       pathConfigured: Boolean(toSafeText(item.path))
     }))
     .filter((item) => item.code || item.message)
@@ -137,12 +95,12 @@ function normalizeAnalysisItem(item = {}, requestItem = {}, index = 0) {
     index,
     success: item.success !== false,
     code: toSafeText(item.code),
-    message: redactText(item.message),
-    displayName: redactText(displayName, 200),
+    message: redactToolText(item.message, 500),
+    displayName: redactToolText(displayName, 200),
     fileName: path.basename(toSafeText(item.fileName || requestItem.pathBasename)),
     pathConfigured: Boolean(toSafeText(item.path) || requestItem.pathConfigured),
     pathBasename: path.basename(toSafeText(item.path) || requestItem.pathBasename),
-    pathHash: requestItem.pathHash || hashText(toSafeText(item.path)),
+    pathHash: requestItem.pathHash || hashToolText(toSafeText(item.path)),
     extension: toSafeText(item.extension || requestItem.extension),
     sourceType,
     recommendedMode: toSafeText(item.recommendedMode),

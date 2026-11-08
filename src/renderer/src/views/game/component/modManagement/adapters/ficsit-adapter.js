@@ -1,3 +1,4 @@
+import { formatDateTime as formatLocalizedDateTime } from '@renderer/utils/format.js'
 import { clientI18n } from '../../../../../i18n/index.js'
 const uiText = (key, params) => clientI18n.i18n.global.t(key, params)
 import { createModManageProtocolV1 } from '../mod-manage-protocol.js'
@@ -28,15 +29,7 @@ function getDisplayInitial(text) {
 }
 
 function formatDateTime(value) {
-  const text = toText(value)
-  if (!text) {
-    return '--'
-  }
-  const date = new Date(text)
-  if (Number.isNaN(date.getTime())) {
-    return '--'
-  }
-  return date.toLocaleString('zh-CN')
+  return formatLocalizedDateTime(toText(value), { seconds: true })
 }
 
 function toSafeList(value) {

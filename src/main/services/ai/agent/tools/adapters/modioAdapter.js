@@ -1,35 +1,14 @@
+import {
+  toSafeText,
+  toSafeNumber,
+  toPlainJson,
+  pickFirstText
+} from '../../../../../../shared/utils/values.js'
 import { resolveSourcePlatformLabel } from '../../../../../../shared/sources/source-platform-registry.js'
 
 const DEFAULT_MAX_DEPTH = 3
 const DEFAULT_MAX_NODES = 50
 const MODIO_SOURCE_LABEL = resolveSourcePlatformLabel('modio', 'Mod.io')
-
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || String(fallback ?? '').trim()
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
-
-function toPlainJson(value, fallback = {}) {
-  try {
-    const text = JSON.stringify(value ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
-}
-
-function pickFirstText(...values) {
-  for (const value of values) {
-    const text = toSafeText(value)
-    if (text) return text
-  }
-  return ''
-}
 
 function pickFirstIdentityText(...values) {
   for (const value of values) {

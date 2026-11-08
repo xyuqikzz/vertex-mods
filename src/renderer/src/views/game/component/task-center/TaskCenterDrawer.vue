@@ -1,4 +1,6 @@
 <script setup>
+import { useModalKeyboard } from '@renderer/composables/useModalKeyboard.js'
+
 import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   isTopVxModal,
@@ -21,14 +23,11 @@ const panelRef = ref(null)
 let previousFocusedElement = null
 let isRegistered = false
 
-function getFocusableElements() {
-  if (!panelRef.value) return []
-  return Array.from(
-    panelRef.value.querySelectorAll(
-      'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
-    )
-  ).filter((element) => element.offsetParent !== null)
-}
+const { handleKeydown } = useModalKeyboard({
+  panelRef,
+  isActive: () => props.modelValue && isRegistered && isTopVxModal(drawerId),
+  onClose: close
+})
 
 function close() {
   if (!isRegistered || !isTopVxModal(drawerId)) return
@@ -37,33 +36,6 @@ function close() {
 
 function handleOverlayClick(event) {
   if (event.target === event.currentTarget) close()
-}
-
-function handleKeydown(event) {
-  if (!props.modelValue || !isRegistered || !isTopVxModal(drawerId)) return
-  if (event.key === 'Escape') {
-    close()
-    return
-  }
-  if (event.key !== 'Tab') return
-  const focusable = getFocusableElements()
-  if (!focusable.length) {
-    event.preventDefault()
-    panelRef.value?.focus()
-    return
-  }
-  const first = focusable[0]
-  const last = focusable[focusable.length - 1]
-  if (!panelRef.value?.contains(document.activeElement)) {
-    event.preventDefault()
-    ;(event.shiftKey ? last : first).focus()
-  } else if (event.shiftKey && document.activeElement === first) {
-    event.preventDefault()
-    last.focus()
-  } else if (!event.shiftKey && document.activeElement === last) {
-    event.preventDefault()
-    first.focus()
-  }
 }
 
 function open() {

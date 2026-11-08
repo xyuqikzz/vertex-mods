@@ -1,21 +1,12 @@
+import { toSafeText, toSafeNumber } from '../../../../shared/utils/values.js'
 import { clientI18n } from '../../i18n/index.js'
 const uiText = (key, params) => clientI18n.i18n.global.t(key, params)
 function isPlainObject(value) {
   return !!value && typeof value === 'object' && !Array.isArray(value)
 }
 
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || String(fallback ?? '').trim()
-}
-
 function toSafeList(value) {
   return Array.isArray(value) ? value : []
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
 }
 
 function getStandardPlan(plan = {}) {

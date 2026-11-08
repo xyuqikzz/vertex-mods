@@ -7,7 +7,7 @@ import {
   toSafeText
 } from './contracts.js'
 import { sanitizeErrorMessage } from './installEngineError.js'
-import { isPathInside } from './pathSafety.js'
+import { isPathInsideOrEqual } from './pathSafety.js'
 import { normalizeDeploymentPath } from '../../../utils/deploymentPathIdentity.js'
 
 function normalizeRelativeKey(value = '') {
@@ -108,7 +108,7 @@ export async function analyzePlanConflicts(changeSet = {}, context = {}) {
     const targetPath = path.resolve(toSafeText(entry.targetPath))
     const relativePath = toSafeText(entry.relativePath || entry.relativeTargetPath)
 
-    if (!targetPath || !isPathInside(targetRoot, targetPath)) {
+    if (!targetPath || !isPathInsideOrEqual(targetRoot, targetPath)) {
       conflicts.push(
         createConflict('path_unsafe', 'blocker', entry, {
           message: '目标路径不在计划目标目录内'

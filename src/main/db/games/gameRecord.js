@@ -1,14 +1,10 @@
+import { toSafeNumber } from '../../../shared/utils/values.js'
 import dbInstance from '../dbInstance.js'
 import { formatChinaTime } from '../../utils/dateTime.js'
 import { getParentPath } from '../../utils/filePath.js'
 
 function toSafeText(value) {
   return String(value || '').trim()
-}
-
-function toSafeNumber(value, defaultValue = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : defaultValue
 }
 
 export function normalizeGameSourceMeta(payload = {}) {

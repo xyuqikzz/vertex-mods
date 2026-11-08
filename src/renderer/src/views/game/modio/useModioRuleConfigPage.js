@@ -1,3 +1,5 @@
+import { useCompiledSourceRuleActions } from '../source/useCompiledSourceRuleActions.js'
+import { toSafeNumber } from '../../../../../shared/utils/values.js'
 import { clientI18n } from '../../../i18n/index.js'
 const uiText = (key, params) => clientI18n.i18n.global.t(key, params)
 import { computed, ref } from 'vue'
@@ -9,76 +11,26 @@ import {
   compileInstallRuleJson,
   parseInstallRuleJsonText
 } from '../../../../../shared/installation/install-rule-compiler.js'
-import { validateInstallConfigRuleObject } from '@views/game/nexus/nexus-config-profile-utils.js'
+import { createDefaultInstallConfigRuleJson } from '@views/game/nexus/nexus-config-profile-utils.js'
+import {
+  buildRuleEditorText,
+  createProfileSnapshotStorage,
+  normalizeRouteIdentifier,
+  stringifyRuleJson,
+  toSerializableJsonValue,
+  validateRuleEditorText
+} from '../source/install-config-rule-utils.js'
 
 const MODIO_SOURCE_PLATFORM = 'modio'
-const ACTIVE_INSTALL_CONFIG_PROFILE_STORAGE_PREFIX = 'active-install-config-profile'
-const LEGACY_MODIO_ACTIVE_INSTALL_CONFIG_PROFILE_STORAGE_PREFIX = 'modio-active-install-config-profile'
-
-function toSafeNumber(value, defaultValue = 0) {
-  const numberValue = Number(value)
-  return Number.isFinite(numberValue) ? numberValue : defaultValue
-}
-
-function normalizeRouteId(routeId = '') {
-  const raw = String(routeId || '').trim()
-  if (!raw) {
-    return ''
-  }
-  try {
-    return decodeURIComponent(raw)
-  } catch {
-    return raw
-  }
-}
-
-function createDefaultModioRuleJson() {
-  return {
-    schema_version: 5,
-    variables: {},
-    game: {},
-    setup: {
-      default_dependencies: []
-    },
-    default_dependencies: [],
-    game_detect: {
-      select: {
-        strategy: 'highest_confidence'
-      },
-      candidates: []
-    },
-    install_rules: []
-  }
-}
-
-function toSerializableJsonValue(value, fallbackValue = {}) {
-  try {
-    return JSON.parse(JSON.stringify(value ?? fallbackValue))
-  } catch {
-    return fallbackValue
-  }
-}
-
-function stringifyRuleJson(ruleJson = {}, defaultValue = '') {
-  if (ruleJson && typeof ruleJson === 'object' && !Array.isArray(ruleJson)) {
-    try {
-      return JSON.stringify(ruleJson)
-    } catch {
-      return defaultValue
-    }
-  }
-
-  const text = String(ruleJson ?? '').trim()
-  if (!text) {
-    return defaultValue
-  }
-
-  try {
-    return JSON.stringify(JSON.parse(text))
-  } catch {
-    return text
-  }
-}
+// 旧版本把当前方案存在 modio-active-install-config-profile 前缀下，读取时回退。
+const profileSnapshotStorage = createProfileSnapshotStorage({
+  sourcePlatform: MODIO_SOURCE_PLATFORM,
+  legacyPrefix: 'modio-active-install-config-profile',
+  resolveGameKey: (source, sourcePlatform) =>
+    String(source?.gameKey || '').trim() ||
+    (source?.appId ? `${sourcePlatform}:${source.appId}` : '') ||
+    (source?.domainName ? `${sourcePlatform}:${source.domainName}` : '')
+})
 
 function buildRuleSignature(ruleJson = '') {
   return stringifyRuleJson(ruleJson)
@@ -97,14 +49,6 @@ function parseModioRuleJson(rawRuleJson) {
   return compileInstallRuleJson(parseInstallRuleJsonText(text))
 }
 
-function buildModioRuleEditorText(rule = null) {
-  const ruleJson =
-    rule?.ruleJson && typeof rule.ruleJson === 'object' && !Array.isArray(rule.ruleJson)
-      ? rule.ruleJson
-      : createDefaultModioRuleJson()
-  return JSON.stringify(ruleJson, null, 2)
-}
-
 function hasModioInstallRuleContent(rule = null) {
   const ruleJson =
     rule?.ruleJson && typeof rule.ruleJson === 'object' && !Array.isArray(rule.ruleJson)
@@ -119,170 +63,9 @@ function hasModioInstallRuleContent(rule = null) {
   return installRules.length > 0
 }
 
-function normalizeInstallConfigProfileSnapshot(snapshot = null) {
-  if (!snapshot || typeof snapshot !== 'object') {
-    return null
-  }
-
-  const id = Number(snapshot?.id || 0) || null
-  const profileKey = String(snapshot?.profileKey || '').trim()
-  const configName = String(snapshot?.configName || '').trim()
-  const configScope = String(snapshot?.configScope || '').trim()
-  const sourceType = String(snapshot?.sourceType || '').trim()
-
-  if (!id && !profileKey && !configName) {
-    return null
-  }
-
-  return {
-    id,
-    profileKey,
-    configName,
-    configScope,
-    ownerDisplayName: String(snapshot?.ownerDisplayName || '').trim(),
-    ruleVersion: toSafeNumber(snapshot?.ruleVersion, 0),
-    sourceType
-  }
-}
-
-function buildInstallConfigProfileSnapshot(snapshot = {}) {
-  return normalizeInstallConfigProfileSnapshot(snapshot)
-}
-
-function resolveInstallConfigProfileStorageKey(context = {}) {
-  const source = context && typeof context === 'object' ? context : {}
-  const sourcePlatform =
-    String(source?.sourcePlatform || MODIO_SOURCE_PLATFORM).trim() || MODIO_SOURCE_PLATFORM
-  const gameKey =
-    String(source?.gameKey || '').trim() ||
-    (source?.appId ? `${sourcePlatform}:${source.appId}` : '') ||
-    (source?.domainName ? `${sourcePlatform}:${source.domainName}` : '')
-
-  if (!gameKey) {
-    return ''
-  }
-
-  return `${ACTIVE_INSTALL_CONFIG_PROFILE_STORAGE_PREFIX}:${sourcePlatform}:${gameKey}`
-}
-
-function resolveLegacyInstallConfigProfileStorageKey(context = {}) {
-  const storageKey = resolveInstallConfigProfileStorageKey(context)
-  return storageKey
-    ? storageKey.replace(
-        ACTIVE_INSTALL_CONFIG_PROFILE_STORAGE_PREFIX,
-        LEGACY_MODIO_ACTIVE_INSTALL_CONFIG_PROFILE_STORAGE_PREFIX
-      )
-    : ''
-}
-
-function loadStoredInstallConfigProfileSnapshot(context = {}) {
-  const storageKey = resolveInstallConfigProfileStorageKey(context)
-  if (!storageKey || typeof window === 'undefined') {
-    return null
-  }
-
-  try {
-    return (
-      normalizeInstallConfigProfileSnapshot(JSON.parse(window.localStorage.getItem(storageKey) || 'null')) ||
-      normalizeInstallConfigProfileSnapshot(
-        JSON.parse(window.localStorage.getItem(resolveLegacyInstallConfigProfileStorageKey(context)) || 'null')
-      )
-    )
-  } catch {
-    return null
-  }
-}
-
-function persistInstallConfigProfileSnapshot(snapshot = null, context = {}) {
-  const normalizedSnapshot = normalizeInstallConfigProfileSnapshot(snapshot)
-  const storageKey = resolveInstallConfigProfileStorageKey(context)
-  if (!storageKey || typeof window === 'undefined') {
-    return normalizedSnapshot
-  }
-
-  if (normalizedSnapshot) {
-    window.localStorage.setItem(storageKey, JSON.stringify(normalizedSnapshot))
-  } else {
-    window.localStorage.removeItem(storageKey)
-  }
-
-  return normalizedSnapshot
-}
-
 function isLocalRuleSourceType(sourceType = '') {
   const safeSourceType = String(sourceType || '').trim()
   return !!safeSourceType && safeSourceType !== 'server'
-}
-
-function getJsonLineColumnByPosition(sourceText = '', position = 0) {
-  const safeText = String(sourceText || '')
-  const safePosition = Math.max(0, Math.min(Number(position || 0), safeText.length))
-  const beforeText = safeText.slice(0, safePosition)
-  const lines = beforeText.split(/\r?\n/)
-  const currentLine = lines[lines.length - 1] || ''
-
-  return {
-    lineNumber: lines.length,
-    columnNumber: currentLine.length + 1
-  }
-}
-
-function buildJsonValidationMessage(error, sourceText = '') {
-  const rawMessage = String(error?.message || 'JSON 解析失败')
-  const lineColumnMatch = rawMessage.match(/line\s+(\d+)\s+column\s+(\d+)/i)
-  const positionMatch = rawMessage.match(/position\s+(\d+)/i)
-  let lineNumber = Number(lineColumnMatch?.[1] || 0) || 0
-  let columnNumber = Number(lineColumnMatch?.[2] || 0) || 0
-
-  if ((!lineNumber || !columnNumber) && positionMatch) {
-    const lineColumn = getJsonLineColumnByPosition(sourceText, Number(positionMatch[1] || 0) || 0)
-    lineNumber = lineColumn.lineNumber
-    columnNumber = lineColumn.columnNumber
-  }
-
-  const positionText = lineNumber && columnNumber ? uiText('ui.lineValueColumnValue', { value1: (lineNumber), value2: (columnNumber) }) : ''
-  return uiText('ui.invalidJSONValue', { value1: (positionText) })
-}
-
-export function validateModioRuleEditorText(text = '') {
-  const rawText = String(text || '').trim()
-  if (!rawText) {
-    return {
-      valid: false,
-      message: uiText('ui.configurationCannotBeEmpty')
-    }
-  }
-
-  let parsed = null
-  try {
-    parsed = JSON.parse(rawText)
-  } catch (error) {
-    return {
-      valid: false,
-      message: buildJsonValidationMessage(error, rawText)
-    }
-  }
-
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return {
-      valid: false,
-      message: uiText('ui.theRuleRootMustBeAJSONObject')
-    }
-  }
-
-  const validation = validateInstallConfigRuleObject(parsed)
-  if (!validation.valid) {
-    return {
-      valid: false,
-      message: validation.message || uiText('ui.ruleValidationFailed')
-    }
-  }
-
-  return {
-    valid: true,
-    parsed: validation.parsed || parsed,
-    formattedText: validation.formattedText
-  }
 }
 
 function normalizeModioGameRulePayload(rawPayload = {}, gameBaseInfo = {}) {
@@ -347,7 +130,7 @@ function normalizeModioGameRulePayload(rawPayload = {}, gameBaseInfo = {}) {
 }
 
 export function useModioRuleConfigPage(options = {}) {
-  const routeId = computed(() => normalizeRouteId(options?.routeId))
+  const routeId = computed(() => normalizeRouteIdentifier(options?.routeId))
   const routeQuery = computed(() => {
     return options?.routeQuery && typeof options.routeQuery === 'object' ? options.routeQuery : {}
   })
@@ -365,7 +148,7 @@ export function useModioRuleConfigPage(options = {}) {
     const nameId = String(routeQuery.value?.nameId || '').trim()
     return {
       modioGameId,
-      name: String(routeQuery.value?.name || '').trim() || nameId || routeId.value || 'mod.io 游戏',
+      name: String(routeQuery.value?.name || '').trim() || nameId || routeId.value || uiText('sourceRules.gameFallback', { source: 'Mod.io' }),
       nameId,
       coverImage: String(routeQuery.value?.cover || '').trim(),
       description: String(routeQuery.value?.desc || '').trim(),
@@ -397,6 +180,7 @@ export function useModioRuleConfigPage(options = {}) {
 
   const currentRuleSourceText = computed(() => {
     const snapshot = activeProfileSnapshot.value
+    if (snapshot?.configNameKey || (snapshot?.sourceType === 'local_override' && ['本地配置', '本地规则'].includes(snapshot?.configName))) return uiText(snapshot.configNameKey || 'ui.localConfiguration')
     if (snapshot?.configName) {
       const configScope = String(snapshot?.configScope || '').trim()
       if (configScope === 'player') {
@@ -452,9 +236,9 @@ export function useModioRuleConfigPage(options = {}) {
       legacyFallback: true,
       configScope: 'official',
       isDefault: true,
-      configName: `${gameBaseInfo.value.name} 官方配置`,
-      configDesc: '这是当前可用的 mod.io 官方规则配置，你可以直接使用。',
-      ownerDisplayName: 'Vertex 官方',
+      configName: uiText('sourceRules.officialName', { game: gameBaseInfo.value.name }),
+      configDesc: uiText('sourceRules.officialDescription', { source: 'Mod.io' }),
+      ownerDisplayName: uiText('sourceRules.officialOwner'),
       sourcePlatform: MODIO_SOURCE_PLATFORM,
       gameKey: gameContext.value.gameKey,
       gameId: gameContext.value.gameId,
@@ -468,7 +252,7 @@ export function useModioRuleConfigPage(options = {}) {
       dependencyCount: rootDependencies.length + setupDependencies.length,
       updatedAt: String(cloudRule.value?.updatedAt || '').trim(),
       publishedAt: String(cloudRule.value?.createdAt || '').trim(),
-      ruleJsonText: buildModioRuleEditorText(cloudRule.value),
+      ruleJsonText: buildRuleEditorText(cloudRule.value),
       modTypeTags: [],
       targetPathTags: []
     }
@@ -482,7 +266,8 @@ export function useModioRuleConfigPage(options = {}) {
     const modioGameId = gameBaseInfo.value.modioGameId
     return {
       sourcePlatform: MODIO_SOURCE_PLATFORM,
-      gameKey: routeQuery.value?.gameKey ||  modioGameId ? `${MODIO_SOURCE_PLATFORM}:${modioGameId}` : '',
+      gameKey:
+        routeQuery.value?.gameKey || (modioGameId ? `${MODIO_SOURCE_PLATFORM}:${modioGameId}` : ''),
       gameId: gameBaseInfo.value.backendGameId || null,
       nexusGameId: null,
       domainName: gameBaseInfo.value.nameId,
@@ -562,7 +347,7 @@ export function useModioRuleConfigPage(options = {}) {
     const ruleJson =
       payload?.ruleJson && typeof payload.ruleJson === 'object' && !Array.isArray(payload.ruleJson)
         ? payload.ruleJson
-        : createDefaultModioRuleJson()
+        : createDefaultInstallConfigRuleJson()
     const currentRuleVersion = toSafeNumber(currentRule.value?.ruleVersion, 0)
     const nextRuleVersion = Math.max(toSafeNumber(payload?.ruleVersion, 0), currentRuleVersion + 1, 1)
     const sourceType = String(payload?.sourceType || 'local_override').trim() || 'local_override'
@@ -593,126 +378,73 @@ export function useModioRuleConfigPage(options = {}) {
 
     localRuleOverride.value = isLocalRuleSourceType(savedRule.sourceType) ? savedRule : null
     currentRule.value = savedRule
-    editorText.value = buildModioRuleEditorText(currentRule.value)
+    editorText.value = buildRuleEditorText(currentRule.value)
     return savedRule
   }
 
-  async function initializePage() {
-    pageLoading.value = true
-    try {
-      activeProfileSnapshot.value = loadStoredInstallConfigProfileSnapshot(gameContext.value)
+  function buildEditorSavePayload(validation) {
+    const cloudRuleSignature = buildRuleSignature(cloudRule.value?.ruleJson)
+    const editorSignature = buildRuleSignature(validation.parsed)
+    const isSameAsCloudRule = !!cloudRuleSignature && cloudRuleSignature === editorSignature
+    return {
+      ruleVersion: isSameAsCloudRule
+        ? toSafeNumber(cloudRule.value?.ruleVersion, 0)
+        : toSafeNumber(currentRule.value?.ruleVersion, 0),
+      ruleJson: validation.parsed,
+      sourceType: 'local_override'
+    }
+  }
+const { initializePage, saveEditorRule, applyInstallConfigProfile, useOfficialRule } =
+  useCompiledSourceRuleActions({
+    pageLoading,
+    saveLoading,
+    activeProfileSnapshot,
+    editorText,
+    currentRule,
+    cloudRule,
+    gameContext,
+      loadSnapshot: profileSnapshotStorage.load,
+      persistSnapshot: profileSnapshotStorage.persist,
+      buildEditorText: buildRuleEditorText,
+      validateEditorText: validateRuleEditorText,
+    loadRules: async () => {
       const remoteRule = await loadCloudRule()
       const cachedRule = await loadLocalRuleCache()
       cloudRule.value = remoteRule
       localRuleOverride.value =
         cachedRule && isLocalRuleSourceType(cachedRule.sourceType) ? cachedRule : null
       applyEffectiveRule(cachedRule)
-      editorText.value = buildModioRuleEditorText(currentRule.value)
-    } finally {
-      pageLoading.value = false
-    }
-  }
-
-  async function saveEditorRule() {
-    if (saveLoading.value) {
-      return null
-    }
-
-    const validation = validateModioRuleEditorText(editorText.value)
-    if (!validation.valid) {
-      throw new Error(validation.message || uiText('ui.fixTheConfigurationFirst'))
-    }
-
-    const cloudRuleSignature = buildRuleSignature(cloudRule.value?.ruleJson)
-    const editorSignature = buildRuleSignature(validation.parsed)
-    const isSameAsCloudRule = !!cloudRuleSignature && cloudRuleSignature === editorSignature
-
-    saveLoading.value = true
-    try {
-      const savedRule = await saveLocalRuleOverride({
-        ruleVersion: isSameAsCloudRule
-          ? toSafeNumber(cloudRule.value?.ruleVersion, 0)
-          : toSafeNumber(currentRule.value?.ruleVersion, 0),
-        ruleJson: validation.parsed,
-        sourceType: 'local_override'
-      })
-
-      activeProfileSnapshot.value = persistInstallConfigProfileSnapshot(
-        buildInstallConfigProfileSnapshot({
-          id: null,
-          profileKey: '',
-          configName: '本地配置',
-          configScope: 'local_override',
-          ownerDisplayName: '',
-          ruleVersion: toSafeNumber(savedRule?.ruleVersion, 0),
-          sourceType: 'local_override'
-        }),
-        gameContext.value
-      )
-      return savedRule
-    } finally {
-      saveLoading.value = false
-    }
-  }
-
-  async function applyInstallConfigProfile(payload = {}) {
-    const profile = payload?.profile && typeof payload.profile === 'object' ? payload.profile : {}
-    const detail = payload?.detail && typeof payload.detail === 'object' ? payload.detail : {}
-    const ruleJsonText = String(detail?.ruleJsonText || '').trim()
-    if (!ruleJsonText) {
-      throw new Error(uiText('ui.theConfigurationIsEmptyAndCannotBeUsed'))
-    }
-
-    const compiledRule = compileInstallRuleJson(parseInstallRuleJsonText(ruleJsonText))
-    const ruleVersion = toSafeNumber(detail?.ruleVersion || profile?.ruleVersion, 0)
-    const configScope = String(profile?.configScope || detail?.configScope || '').trim()
-    await saveLocalRuleOverride({
+    },
+    saveOverride: saveLocalRuleOverride,
+    buildEditorSavePayload,
+    compileProfileRule: (text) => compileInstallRuleJson(parseInstallRuleJsonText(text)),
+    buildProfileSavePayload: ({ ruleVersion, compiledRule, profile, detail, configScope }) => ({
       ruleVersion,
       ruleJson: compiledRule,
-      gameId: toSafeNumber(detail?.gameId || profile?.gameId || gameBaseInfo.value.backendGameId, 0),
+      gameId: toSafeNumber(
+        detail?.gameId || profile?.gameId || gameBaseInfo.value.backendGameId,
+        0
+      ),
       sourceType: configScope === 'player' ? 'player_profile' : 'official_profile'
-    })
-
-    activeProfileSnapshot.value = persistInstallConfigProfileSnapshot(
-      buildInstallConfigProfileSnapshot({
-        id: Number(profile?.id || detail?.id || 0) || null,
-        profileKey: String(profile?.profileKey || '').trim(),
-        configName: String(profile?.configName || detail?.configName || '').trim(),
-        configScope,
-        ownerDisplayName: String(profile?.ownerDisplayName || detail?.ownerDisplayName || '').trim(),
-        ruleVersion,
-        sourceType: configScope === 'player' ? 'player_profile' : 'official_profile'
-      }),
-      gameContext.value
-    )
-    editorText.value = buildModioRuleEditorText(currentRule.value)
-  }
-
-  async function useOfficialRule() {
-    if (!cloudRule.value) {
-      throw new Error(uiText('ui.noOfficialConfigurationIsAvailable'))
-    }
-
-    const savedRule = await saveLocalRuleOverride({
+    }),
+    buildOfficialSavePayload: () => ({
       ruleVersion: toSafeNumber(cloudRule.value?.ruleVersion, 0),
       ruleJson: cloudRule.value?.ruleJson || {},
       gameId: toSafeNumber(cloudRule.value?.gameId || gameBaseInfo.value.backendGameId, 0),
       sourceType: 'official_profile'
-    })
-
-    activeProfileSnapshot.value = persistInstallConfigProfileSnapshot(
-      buildInstallConfigProfileSnapshot({
-        id: null,
-        profileKey: `legacy:official:${gameContext.value.gameKey}`,
-        configName: `${gameBaseInfo.value.name} 官方配置`,
-        configScope: 'official',
-        ownerDisplayName: 'Vertex 官方',
-        ruleVersion: toSafeNumber(savedRule?.ruleVersion, 0),
-        sourceType: 'official_profile'
-      }),
-      gameContext.value
-    )
-  }
+    }),
+    officialSnapshot: (savedRule) => ({
+      id: null,
+      profileKey: `legacy:official:${gameContext.value.gameKey}`,
+      configName: uiText('sourceRules.officialName', { game: gameBaseInfo.value.name }),
+      configScope: 'official',
+      ownerDisplayName: uiText('sourceRules.officialOwner'),
+      ruleVersion: toSafeNumber(savedRule?.ruleVersion, 0),
+      sourceType: 'official_profile'
+    }),
+    localNameKey: 'ui.localConfiguration',
+    noOfficialKey: 'ui.noOfficialConfigurationIsAvailable'
+  })
 
   return {
     pageLoading,
@@ -730,7 +462,7 @@ export function useModioRuleConfigPage(options = {}) {
     hasLocalOverride: computed(() => {
       return String(activeProfileSnapshot.value?.sourceType || '').trim() === 'local_override'
     }),
-    currentRuleJsonText: computed(() => buildModioRuleEditorText(currentRule.value)),
+    currentRuleJsonText: computed(() => buildRuleEditorText(currentRule.value)),
     initializePage,
     saveEditorRule,
     applyInstallConfigProfile,

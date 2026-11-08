@@ -1,3 +1,4 @@
+import { toTrimmedString as toSafeText, toPlainJson } from '../../../shared/utils/values.js'
 import { computed, onBeforeUnmount, ref, unref, watch } from 'vue'
 
 import {
@@ -7,19 +8,6 @@ import {
 
 const overrideVersion = ref(0)
 const overrideMap = new Map()
-
-function toSafeText(value = '') {
-  return String(value ?? '').trim()
-}
-
-function toPlainJson(value, fallback = {}) {
-  try {
-    const text = JSON.stringify(value ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
-}
 
 function resolveRouteKey(routeLike = {}) {
   const route = unref(routeLike) || {}

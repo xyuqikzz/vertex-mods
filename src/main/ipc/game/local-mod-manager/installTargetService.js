@@ -1,3 +1,4 @@
+import { toTextOrFallback as toSafeText, toSafeNumber } from '../../../../shared/utils/values.js'
 import AdmZip from 'adm-zip'
 import fs from 'fs-extra'
 import path from 'path'
@@ -12,16 +13,6 @@ import {
   createFailure,
   createSuccess
 } from './localModManagerResult.js'
-
-function toSafeText(value, fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || fallback
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
 
 function toSafeObject(value) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : {}

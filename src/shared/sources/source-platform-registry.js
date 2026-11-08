@@ -1,3 +1,4 @@
+import { toTrimmedString as toSafeText, pickFirstText } from '../utils/values.js'
 const SOURCE_STATUS = Object.freeze({
   ACTIVE: 'active',
   ACTIVE_PENDING_AI: 'active-pending-ai',
@@ -24,6 +25,35 @@ export const SOURCE_PLATFORM_ERROR_CODES = Object.freeze({
   MISSING_SOURCE_IDENTITY: 'missing_source_identity',
   INVALID_AGGREGATE_SOURCE: 'invalid_aggregate_source'
 })
+
+function defineInstallPlatform(overrides) {
+  return {
+    ...overrides,
+    display: {
+      showInSourceTabs: true,
+      showInGameRepository: true,
+      allowAggregateChild: true,
+      ...overrides.display
+    },
+    capabilities: {
+      search: true,
+      detail: true,
+      install: true,
+      installPlan: true,
+      installRuleConfig: true,
+      dependencies: true,
+      sourceModpack: { share: true, import: true, offline: true },
+      ...overrides.capabilities,
+      ai: {
+        search: true,
+        detail: true,
+        installPlan: true,
+        pageContext: true,
+        ...overrides.capabilities?.ai
+      }
+    }
+  }
+}
 
 export const SOURCE_PLATFORM_DEFINITIONS = deepFreeze({
   vertex: {
@@ -59,197 +89,118 @@ export const SOURCE_PLATFORM_DEFINITIONS = deepFreeze({
     },
     routes: {}
   },
-  nexus: {
-    key: 'nexus',
-    aliases: ['nexusmods', 'nexus-mods'],
-    label: 'Nexus',
-    status: SOURCE_STATUS.ACTIVE,
-    display: {
-      showInSourceTabs: true,
-      showInGameRepository: true,
-      allowAggregateChild: true
-    },
-    capabilities: {
-      search: true,
-      detail: true,
-      install: true,
-      installPlan: true,
-      installRuleConfig: true,
-      dependencies: true,
-      sourceModpack: {
-        share: true,
-        import: true,
-        offline: true
-      },
-      ai: {
-        search: true,
-        detail: true,
-        installPlan: true,
-        pageContext: true
-      }
-    },
-    identity: {
+  nexus: defineInstallPlatform({
+key: 'nexus',
+aliases: ['nexusmods', 'nexus-mods'],
+label: 'Nexus',
+status: SOURCE_STATUS.ACTIVE,
+display: {},
+capabilities: {},
+identity: {
       requiredAny: ['sourceGameId', 'sourceSlug', 'steamAppId'],
       preferred: ['sourceSlug', 'sourceGameId', 'steamAppId']
     },
-    routes: {
+routes: {
       gameMods: '/app/game/nexus/mod/list/:sourceSlug'
     },
-    install: {
+install: {
       policyKey: 'nexus',
       payloadBuilder: 'nexus'
     },
-    download: {
+download: {
       defaultExtension: ''
     },
-    aiPrompt: {
+aiPrompt: {
       toolLine:
         'Nexus 来源：source=nexus；搜索和详情需要 domainName，它是 Nexus 游戏域名标识，例如 stardewvalley；详情 modId 是 Nexus modId，fileId 可选。'
     }
-  },
-  modio: {
-    key: 'modio',
-    aliases: ['mod.io', 'mod-io'],
-    label: 'Mod.io',
-    status: SOURCE_STATUS.ACTIVE,
-    display: {
-      showInSourceTabs: true,
-      showInGameRepository: true,
-      allowAggregateChild: true
-    },
-    capabilities: {
-      search: true,
-      detail: true,
-      install: true,
-      installPlan: true,
-      installRuleConfig: true,
-      dependencies: true,
-      sourceModpack: {
-        share: true,
-        import: true,
-        offline: true
-      },
-      ai: {
-        search: true,
-        detail: true,
-        installPlan: true,
-        pageContext: true
-      }
-    },
-    identity: {
+}),
+  modio: defineInstallPlatform({
+key: 'modio',
+aliases: ['mod.io', 'mod-io'],
+label: 'Mod.io',
+status: SOURCE_STATUS.ACTIVE,
+display: {},
+capabilities: {},
+identity: {
       requiredAny: ['sourceGameId', 'sourceSlug', 'steamAppId'],
       preferred: ['sourceGameId', 'sourceSlug', 'steamAppId']
     },
-    routes: {
+routes: {
       gameMods: '/app/game/modio/mod/list/:sourceGameId'
     },
-    install: {
+install: {
       policyKey: 'modio',
       payloadBuilder: 'modio'
     },
-    download: {
+download: {
       defaultExtension: '.zip'
     },
-    aiPrompt: {
+aiPrompt: {
       toolLine:
         'Mod.io 来源：source=modio；搜索和详情需要 gameId，它是 Mod.io 游戏 ID；详情 modId 是 Mod.io 模组 ID；接口需要用户已配置 Mod.io API Key。'
     }
-  },
-  ficsit: {
-    key: 'ficsit',
-    aliases: ['ficsit.app', 'sml'],
-    label: 'Ficsit',
-    status: SOURCE_STATUS.ACTIVE,
-    display: {
-      showInSourceTabs: false,
-      showInGameRepository: true,
-      allowAggregateChild: true
-    },
-    capabilities: {
-      search: true,
-      detail: true,
-      install: true,
-      installPlan: true,
-      installRuleConfig: false,
-      dependencies: true,
-      sourceModpack: {
-        share: true,
-        import: true,
-        offline: true
-      },
-      ai: {
-        search: true,
-        detail: true,
-        installPlan: true,
-        pageContext: true
-      }
-    },
-    identity: {
+}),
+  ficsit: defineInstallPlatform({
+key: 'ficsit',
+aliases: ['ficsit.app', 'sml'],
+label: 'Ficsit',
+status: SOURCE_STATUS.ACTIVE,
+display: {
+showInSourceTabs: false
+},
+capabilities: {
+installRuleConfig: false
+},
+identity: {
       requiredAny: ['sourceGameId', 'sourceSlug', 'steamAppId'],
       preferred: ['sourceGameId', 'sourceSlug', 'steamAppId']
     },
-    routes: {
+routes: {
       gameMods: '/app/game/ficsit/mod/list/:sourceGameId'
     },
-    install: {
+install: {
       policyKey: 'ficsit',
       payloadBuilder: 'ficsit'
     },
-    download: {
+download: {
       defaultExtension: '.zip'
     },
-    aiPrompt: {
+aiPrompt: {
       toolLine:
         'Ficsit 来源：source=ficsit；搜索不需要游戏 ID，当前接入的是 Ficsit/Satisfactory 全站模组搜索；详情 modId 传 mod_reference，例如 SML。',
       notes: [
         'Ficsit 搜索排序可使用 popularity_desc、downloads_desc、updated_desc、created_desc、name_asc；其他来源排序按工具默认值处理。'
       ]
     }
-  },
-  thunderstore: {
-    key: 'thunderstore',
-    aliases: ['thunderstore.io'],
-    label: 'Thunderstore',
-    status: SOURCE_STATUS.ACTIVE,
-    display: {
-      showInSourceTabs: true,
-      showInGameRepository: true,
-      allowAggregateChild: true
-    },
-    capabilities: {
-      search: true,
-      detail: true,
-      install: true,
-      installPlan: true,
-      installRuleConfig: false,
-      dependencies: true,
-      sourceModpack: {
-        share: true,
-        import: true,
-        offline: true
-      },
-      ai: {
-        search: true,
-        detail: true,
-        installPlan: false,
-        pageContext: true
-      }
-    },
-    identity: {
+}),
+  thunderstore: defineInstallPlatform({
+key: 'thunderstore',
+aliases: ['thunderstore.io'],
+label: 'Thunderstore',
+status: SOURCE_STATUS.ACTIVE,
+display: {},
+capabilities: {
+installRuleConfig: false,
+ai: {
+installPlan: false
+}
+},
+identity: {
       requiredAny: ['sourceGameId', 'sourceSlug', 'steamAppId'],
       preferred: ['sourceSlug', 'sourceGameId', 'steamAppId']
     },
-    routes: {
+routes: {
       gameMods: '/app/game/thunderstore/mod/list/:sourceSlug'
     },
-    install: {
+install: {
       policyKey: 'thunderstore',
       payloadBuilder: 'thunderstore'
     },
-    download: {
+download: {
       defaultExtension: '.zip'
     },
-    aiPrompt: {
+aiPrompt: {
       toolLine:
         'Thunderstore 来源：source=thunderstore；搜索需要 community，它是 Thunderstore 社区标识；详情 modId 传 full_name，格式通常是 namespace-PackageName。',
       notes: [
@@ -257,58 +208,43 @@ export const SOURCE_PLATFORM_DEFINITIONS = deepFreeze({
         'Thunderstore 搜索排序只使用 last-updated、newest、most-downloaded、top-rated；不要主动传 -downloads、downloads、download_count 这类旧排序值。'
       ]
     }
-  },
-  vamhub: {
-    key: 'vamhub',
-    aliases: ['vam', 'vam-hub', 'vam hub'],
-    label: 'VAM-Hub',
-    status: SOURCE_STATUS.ACTIVE_PENDING_AI,
-    display: {
-      showInSourceTabs: true,
-      showInGameRepository: true,
-      allowAggregateChild: true
-    },
-    capabilities: {
-      search: true,
-      detail: true,
-      install: true,
-      installPlan: true,
-      installRuleConfig: false,
-      dependencies: true,
-      sourceModpack: {
-        share: true,
-        import: true,
-        offline: true
-      },
-      ai: {
-        search: false,
-        detail: false,
-        installPlan: false,
-        pageContext: true
-      }
-    },
-    identity: {
+}),
+  vamhub: defineInstallPlatform({
+key: 'vamhub',
+aliases: ['vam', 'vam-hub', 'vam hub'],
+label: 'VAM-Hub',
+status: SOURCE_STATUS.ACTIVE_PENDING_AI,
+display: {},
+capabilities: {
+installRuleConfig: false,
+ai: {
+search: false,
+detail: false,
+installPlan: false
+}
+},
+identity: {
       requiredAny: ['sourceGameId', 'sourceSlug', 'steamAppId'],
       preferred: ['sourceGameId', 'sourceSlug', 'steamAppId']
     },
-    routes: {
+routes: {
       gameMods: '/app/game/vamhub/mod/list/:sourceGameId'
     },
-    install: {
+install: {
       policyKey: 'vamhub',
       payloadBuilder: 'vamhub'
     },
-    download: {
+download: {
       defaultExtension: '.var'
     },
-    aiPrompt: {
+aiPrompt: {
       toolLine:
         'VAM-Hub 来源：source=vamhub；搜索可传 keyword；详情 modId 可传 packageName/resourceId；安装预检需要候选包含 downloadUrl，并且页面上下文或候选中需要 gameRoot/installRoot。',
       notes: [
         'VAM-Hub 可能依赖 Cookie 才能解析下载链接；工具结果不得返回 Cookie、token 或授权明文。'
       ]
     }
-  },
+}),
   gamebanana: {
     key: 'gamebanana',
     aliases: ['gamebanana.com'],
@@ -441,18 +377,6 @@ const CAPABILITY_ALIASES = Object.freeze({
   aiPageContext: 'ai.pageContext',
   pageContext: 'ai.pageContext'
 })
-
-function toSafeText(value = '') {
-  return String(value ?? '').trim()
-}
-
-function pickFirstText(...values) {
-  for (const value of values) {
-    const text = toSafeText(value)
-    if (text) return text
-  }
-  return ''
-}
 
 function normalizeCapabilityName(capability = '') {
   const text = toSafeText(capability)

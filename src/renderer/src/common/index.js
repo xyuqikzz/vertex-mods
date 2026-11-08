@@ -1,3 +1,4 @@
+import { formatBytes as formatByteSize } from '@renderer/utils/format.js'
 import { isRef, toRaw, unref } from 'vue'
 import { uiMessage } from '../i18n/message.js'
 import { $message } from '@renderer/common/message.js'
@@ -184,19 +185,8 @@ function shouldKeepValue(value) {
  * @param {number} [decimals=2] - 保留的小数位数，默认为2
  * @returns {string} 带单位的字符串
  */
-function formatBytes(bytes, decimals = 0) {
-  if (bytes === 0) return '0 B'
-  const k = 1024
-  const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB', 'ZB', 'YB']
-
-  // 计算应该使用的单位索引
-  const i = Math.floor(Math.log(bytes) / Math.log(k))
-
-  // 处理小数位数
-  const dm = decimals < 0 ? 0 : decimals
-
-  // 返回格式化后的字符串
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + sizes[i]
+function formatBytes(value, decimals = 0) {
+  return formatByteSize(value, { decimals, maxUnit: 'YB' })
 }
 
 function compareVersions(v1, v2) {

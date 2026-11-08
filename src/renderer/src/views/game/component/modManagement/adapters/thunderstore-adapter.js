@@ -1,3 +1,4 @@
+import { formatDateTime as formatLocalizedDateTime } from '@renderer/utils/format.js'
 import { clientI18n } from '../../../../../i18n/index.js'
 const uiText = (key, params) => clientI18n.i18n.global.t(key, params)
 import { createModManageProtocolV1 } from '../mod-manage-protocol.js'
@@ -71,15 +72,7 @@ function parseDateValue(value) {
 }
 
 function formatDateTime(value) {
-  const date = parseDateValue(value)
-  if (!date) {
-    return '--'
-  }
-
-  return date.toLocaleString('zh-CN', {
-    hour12: false,
-    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone
-  })
+  return formatLocalizedDateTime(parseDateValue(value), { seconds: true })
 }
 
 function getDisplayInitial(text) {

@@ -1,4 +1,20 @@
 <script setup>
+import { formatBytes as formatByteSize } from '@renderer/utils/format.js'
+
+import {
+  useSystemConfig,
+  normalizeSourceSystemConfig
+} from '@renderer/composables/useSystemConfig.js'
+
+import { useSourceModTranslation, useSourceTranslationActions } from '@renderer/composables/useSourceModTranslation.js'
+
+import { useModSourceProfileFiles } from '@renderer/hooks/useModSourceProfileFiles.js'
+
+import { useModSourceProfileActions } from '@renderer/hooks/useModSourceProfileActions.js'
+
+import { parseNumericVamPackage as parseVamPackage } from '../../../../../shared/sources/vamhub-identifiers.js'
+import { toTextOrFallback as toSafeText, toSafeNumber } from '../../../../../shared/utils/values.js'
+
 const { t: uiText } = useI18n()
 import { uiMessage } from '../../../i18n/message.js'
 
@@ -10,11 +26,13 @@ import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, 
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Modal } from 'ant-design-vue'
+import { openLocalModsWithGameRootCheck } from '@renderer/views/game/source/local-mod-binding.js'
+import { openSourceModpackUpdate } from '@renderer/views/game/source/source-list-navigation.js'
 import PageBody from '@renderer/component/page-body.vue'
 import ipcRenderer from '@renderer/common/ipcRenderer.js'
 import { useAsyncAction } from '@renderer/composables/useAsyncAction.js'
 import { $message } from '@renderer/common/message.js'
-import { requestSystemConfigSettings } from '@renderer/utils/config-request.js'
+
 import { useMenuName } from '@renderer/hooks/useMenuName.js'
 import { useAiPageContextProvider } from '@renderer/composables/ai-page-context-overrides.js'
 import { useDownloadStore } from '@renderer/store/downloadStore.js'
@@ -44,21 +62,14 @@ import {
 import { normalizeVamHubShareItem } from '@renderer/utils/source-modpack-adapters/vamhub.js'
 import { requestSourceModpackShareName } from '@renderer/utils/source-modpack-share-name.js'
 import { inspectShareImport, applyShareImport } from '@renderer/utils/source-modpack-coordinator-runtime.js'
-import { buildCsmPayload, signCsmPayload } from '@renderer/utils/cross-source-modpack-schema.js'
+
 import {
   openOfflinePackExportDialog,
   openOfflinePackImportDialog,
   pickOfflinePackImportFile
 } from '@renderer/views/game/vxpack/vxpack-service.js'
-import {
-  isAiTranslationAvailable,
-  queryCachedTextBatch as queryCachedTextBatchService,
-  resolveEdgeSearchKeyword,
-  resolveAiTranslationConfig,
-  translateTextBatch as translateTextBatchService,
-  translateTextBatchByEdge
-} from '@renderer/utils/ai-translation.js'
-import { waitForUiRender } from '@renderer/utils/ui-render.js'
+import { isAiTranslationAvailable, resolveEdgeSearchKeyword, resolveAiTranslationConfig } from '@renderer/utils/ai-translation.js'
+
 import {
   createSourceInstallTaskRefreshScheduler,
   createSourceInstallTaskSubscriptions,
@@ -774,16 +785,6 @@ function persistGameRoot() {
   }
 }
 
-function toSafeText(value, fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || fallback
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
-
 function formatNumber(value) {
   const number = Number(value)
   if (!Number.isFinite(number) || number <= 0) return '--'
@@ -798,14 +799,7 @@ function formatRating(value) {
 }
 
 function formatFileSize(value) {
-  const number = Number(value)
-  if (Number.isFinite(number) && number > 0) {
-    if (number >= 1024 * 1024 * 1024) return `${(number / 1024 / 1024 / 1024).toFixed(2)} GB`
-    if (number >= 1024 * 1024) return `${(number / 1024 / 1024).toFixed(1)} MB`
-    if (number >= 1024) return `${(number / 1024).toFixed(1)} KB`
-    return `${number} B`
-  }
-  return toSafeText(value, '--')
+  return formatByteSize(value, { empty: toSafeText(value, '--'), invalid: toSafeText(value, '--') })
 }
 
 function stripHtml(value = '') {
@@ -818,20 +812,13 @@ function stripHtml(value = '') {
 }
 
 function normalizeSystemConfig(data) {
-  const target = data && typeof data === 'object' ? data : {}
-  return {
-    ...target,
-    aiTranslation: normalizeAiTranslationConfig(target.aiTranslation)
-  }
+  return normalizeSourceSystemConfig(data, { nexus: false, modio: false, translation: true })
 }
 
-function requestSystemConfig() {
-  return requestSystemConfigSettings({})
-}
-
-async function loadAiSystemConfig() {
-  systemConfig.value = normalizeSystemConfig(await requestSystemConfig())
-}
+const { load: loadAiSystemConfig } = useSystemConfig({
+  state: systemConfig,
+  normalize: normalizeSystemConfig
+})
 
 function handleSystemConfigUpdated() {
   loadAiSystemConfig().then()
@@ -853,35 +840,6 @@ function buildVamHubTitleTranslationKey(item = {}) {
 
 function buildVamHubSummaryTranslationKey(item = {}) {
   return `mod:${normalizeVamHubTranslationIdentity(item)}:summary`
-}
-
-function mergeVamHubTranslationResultMap(resultMap = new Map()) {
-  if (!(resultMap instanceof Map) || resultMap.size <= 0) {
-    return 0
-  }
-
-  const nextTextState = {
-    ...vamhubTranslationMap.value
-  }
-  const nextResolvedState = {
-    ...vamhubTranslationResolvedMap.value
-  }
-  let updatedCount = 0
-
-  resultMap.forEach((text, key) => {
-    const safeKey = String(key || '').trim()
-    if (!safeKey) {
-      return
-    }
-
-    nextTextState[safeKey] = String(text || '')
-    nextResolvedState[safeKey] = true
-    updatedCount += 1
-  })
-
-  vamhubTranslationMap.value = nextTextState
-  vamhubTranslationResolvedMap.value = nextResolvedState
-  return updatedCount
 }
 
 function isVamHubTranslationKeyResolved(translationKey = '') {
@@ -967,77 +925,34 @@ function buildVamHubTranslationRequestItems(list = [], options = {}) {
   })
 }
 
+const sourceModTranslation = useSourceModTranslation({
+  source: 'vamhub',
+  systemConfig: () => systemConfig.value,
+  enabled: () => canUseVamHubAiTranslation.value,
+  getItems: () => resources.value,
+  buildItems: (list, _context, options) => buildVamHubTranslationRequestItems(list, options),
+  buildSignature: buildVamHubAutoTranslationSignature,
+  textState: vamhubTranslationMap,
+  resolvedState: vamhubTranslationResolvedMap,
+  getToken: () => vamhubTranslationToken,
+  advanceToken: () => ++vamhubTranslationToken,
+  inFlightSignature: vamhubAutoTranslationInFlightSignature,
+  completedSignature: vamhubAutoTranslationCompletedSignature
+})
+const sourceTranslationActions = useSourceTranslationActions({
+  translation: sourceModTranslation,
+  getItems: () => resources.value,
+  buildItems: buildVamHubTranslationRequestItems,
+  countUntranslated: countUntranslatedVamHubMods,
+  updateProgress: updateVamHubPageTranslationProgress,
+  resetProgress: resetVamHubPageTranslationProgress,
+  pageLoading: vamhubPageTranslationLoading,
+  itemLoading: vamhubItemTranslationLoadingMap,
+  itemKey: (item) => getResourceKey(item),
+  message: $message
+})
 async function hydrateVamHubModTranslations(list = resources.value) {
-  const safeList = Array.isArray(list) ? list : []
-  vamhubTranslationToken += 1
-  const currentToken = vamhubTranslationToken
-
-  if (!canUseVamHubAiTranslation.value || !safeList.length) {
-    return
-  }
-
-  const requestItems = buildVamHubTranslationRequestItems(safeList)
-  if (!requestItems.length) {
-    return
-  }
-
-  try {
-    const translatedMap = await queryCachedTextBatchService({
-      systemConfig: systemConfig.value,
-      source: 'vamhub',
-      scene: 'mod_list_card',
-      items: requestItems
-    })
-
-    if (currentToken !== vamhubTranslationToken || !translatedMap.size) {
-      return
-    }
-
-    mergeVamHubTranslationResultMap(translatedMap)
-  } catch (error) {
-    console.warn('[VAM-Hub] 模组翻译缓存读取失败', error)
-  }
-}
-
-async function translateVamHubMods(list = resources.value, options = {}) {
-  const onProgress = typeof options?.onProgress === 'function' ? options.onProgress : null
-  const edgeOnly = options?.edgeOnly === true
-  const shouldApplyResult =
-    typeof options?.shouldApplyResult === 'function' ? options.shouldApplyResult : () => true
-  const requestItems = buildVamHubTranslationRequestItems(list, {
-    unresolvedOnly: true
-  })
-
-  if ((!edgeOnly && !canUseVamHubAiTranslation.value) || !requestItems.length) {
-    return 0
-  }
-
-  const translateService = edgeOnly ? translateTextBatchByEdge : translateTextBatchService
-  const translatedMap = await translateService({
-    systemConfig: systemConfig.value,
-    source: 'vamhub',
-    scene: 'mod_list_card',
-    items: requestItems,
-    onChunkSettled: onProgress
-      ? ({ chunkResultMap }) => {
-          if (!shouldApplyResult()) {
-            return
-          }
-          mergeVamHubTranslationResultMap(chunkResultMap)
-          onProgress()
-        }
-      : null
-  })
-
-  if (onProgress) {
-    return 0
-  }
-
-  if (!shouldApplyResult()) {
-    return 0
-  }
-
-  return mergeVamHubTranslationResultMap(translatedMap)
+  return sourceModTranslation.hydrate(list)
 }
 
 function buildVamHubAutoTranslationSignature(list = resources.value) {
@@ -1054,39 +969,7 @@ function buildVamHubAutoTranslationSignature(list = resources.value) {
 }
 
 async function autoTranslateVamHubMods(list = resources.value) {
-  const signature = buildVamHubAutoTranslationSignature(list)
-  if (
-    !signature ||
-    vamhubAutoTranslationCompletedSignature.value === signature ||
-    vamhubAutoTranslationInFlightSignature.value === signature
-  ) {
-    return
-  }
-
-  const requestItems = buildVamHubTranslationRequestItems(list, {
-    unresolvedOnly: true
-  })
-  if (!requestItems.length) {
-    vamhubAutoTranslationCompletedSignature.value = signature
-    return
-  }
-
-  vamhubAutoTranslationInFlightSignature.value = signature
-  try {
-    const translatedCount = await translateVamHubMods(list, {
-      edgeOnly: true,
-      shouldApplyResult: () => vamhubAutoTranslationInFlightSignature.value === signature
-    })
-    if (translatedCount > 0 && vamhubAutoTranslationInFlightSignature.value === signature) {
-      vamhubAutoTranslationCompletedSignature.value = signature
-    }
-  } catch (error) {
-    console.warn('[VAM-Hub] 模组自动翻译失败', error)
-  } finally {
-    if (vamhubAutoTranslationInFlightSignature.value === signature) {
-      vamhubAutoTranslationInFlightSignature.value = ''
-    }
-  }
+  return sourceModTranslation.autoTranslate(list)
 }
 
 function resetVamHubPageTranslationProgress() {
@@ -1111,33 +994,6 @@ function normalizeVamFileName(value = '') {
   const text = toSafeText(value)
   if (!text) return ''
   return text.toLowerCase().endsWith('.var') ? text : `${text}.var`
-}
-
-function parseVamPackage(value = '', fallbackVersion = 1) {
-  const base = toSafeText(value).replace(/\.var$/i, '')
-  const parts = base.split('.').filter(Boolean)
-  if (parts.length < 2) {
-    return {
-      creator: '',
-      name: base,
-      version: Number(fallbackVersion || 1),
-      sourceModKey: base,
-      id: base
-    }
-  }
-  const creator = parts[0]
-  const last = parts[parts.length - 1]
-  const hasVersion = /^\d+$/.test(last) || last.toLowerCase() === 'latest'
-  const version = /^\d+$/.test(last) ? Number(last) : Number(fallbackVersion || 1)
-  const name = (hasVersion ? parts.slice(1, -1) : parts.slice(1)).join('.')
-  const sourceModKey = [creator, name || parts.slice(1).join('.')].filter(Boolean).join('.')
-  return {
-    creator,
-    name: name || parts.slice(1).join('.'),
-    version: version || 1,
-    sourceModKey,
-    id: [sourceModKey, version || 1].filter(Boolean).join('.')
-  }
 }
 
 function parseFileSizeBytes(value = '') {
@@ -1763,85 +1619,11 @@ function handleInstallFromList(item = {}) {
 }
 
 async function handleTranslateVamHubCurrentPage() {
-  if (vamhubPageTranslationLoading.value) {
-    return
-  }
-
-  const requestItems = buildVamHubTranslationRequestItems(resources.value, {
-    unresolvedOnly: true
-  })
-  if (!requestItems.length) {
-    $message.info(uiMessage('ui.modsOnThisPageTranslated'))
-    return
-  }
-
-  const totalCount = countUntranslatedVamHubMods(resources.value)
-  updateVamHubPageTranslationProgress(totalCount)
-  vamhubPageTranslationLoading.value = true
-  try {
-    await waitForUiRender()
-    await translateVamHubMods(resources.value, {
-      onProgress: () => {
-        updateVamHubPageTranslationProgress(totalCount)
-      }
-    })
-    const completedCount = Math.max(totalCount - countUntranslatedVamHubMods(resources.value), 0)
-    if (completedCount > 0) {
-      $message.success(uiMessage('ui.translatedValueValueModsOnThisPage', { value1: (completedCount), value2: (totalCount) }))
-      return
-    }
-    $message.info(uiMessage('ui.noNewTranslationsForThisPage'))
-  } catch (error) {
-    console.error('[VAM-Hub] 当前页模组翻译失败', error)
-    $message.error(uiMessage('ui.couldNotTranslateThisPageValue', { value1: (String(error?.message || uiText('tools.unknownError'))) }))
-  } finally {
-    vamhubPageTranslationLoading.value = false
-    resetVamHubPageTranslationProgress()
-  }
+  return sourceTranslationActions.translatePage()
 }
 
 async function handleTranslateVamHubSingleMod(card = {}) {
-  const rawItem = card?.raw || card
-  const itemKey = getResourceKey(rawItem)
-  if (!itemKey) {
-    return
-  }
-
-  const requestItems = buildVamHubTranslationRequestItems([rawItem], {
-    unresolvedOnly: true
-  })
-  if (!requestItems.length) {
-    return
-  }
-
-  vamhubItemTranslationLoadingMap.value = {
-    ...vamhubItemTranslationLoadingMap.value,
-    [itemKey]: true
-  }
-
-  try {
-    const translatedMap = await translateTextBatchService({
-      systemConfig: systemConfig.value,
-      source: 'vamhub',
-      scene: 'mod_list_card',
-      items: requestItems
-    })
-
-    const translatedCount = mergeVamHubTranslationResultMap(translatedMap)
-    if (translatedCount > 0) {
-      $message.success(uiMessage('ui.modTranslationComplete'))
-    } else {
-      $message.info(uiMessage('ui.noNewTranslationsForThisMod'))
-    }
-  } catch (error) {
-    console.error('[VAM-Hub] 单模组翻译失败', error)
-    $message.error(uiMessage('ui.couldNotTranslateModValue', { value1: (String(error?.message || uiText('tools.unknownError'))) }))
-  } finally {
-    vamhubItemTranslationLoadingMap.value = {
-      ...vamhubItemTranslationLoadingMap.value,
-      [itemKey]: false
-    }
-  }
+  return sourceTranslationActions.translateItem(card)
 }
 
 function handleVamHubFloatingAction(action = {}) {
@@ -2302,164 +2084,35 @@ function closeProfileSchemeModal() {
   profileConfigModal.value.open = false
 }
 
-function openCreateProfileModal() {
-  createProfileModal.value = { open: true, confirmLoading: false, name: '' }
-}
+const {
+  openCreateProfileModal,
+  confirmCreateProfileModal,
+  handleProfileRename,
+  handleProfileSwitch,
+  handleProfileDelete
+} = useModSourceProfileActions({
+  profileState: vamhubProfileState,
+  resolveTarget: () => ({
+    source: 'vamhub',
+    appId: getCurrentAppId() || 0,
+    sourceId: getRuleSourceGameId()
+  }),
+  refreshInstalled: (action) => (action === 'switch' ? refreshInstalledVamHubMods() : undefined),
+  message: $message,
+  confirm: (options) => Modal.confirm(options),
+  profileSwitching,
+  profileSwitchProgress,
+  createProfileModal
+})
 
 function closeCreateProfileModal() {
   if (createProfileModal.value.confirmLoading) return
   createProfileModal.value = { open: false, confirmLoading: false, name: '' }
 }
 
-async function confirmCreateProfileModal() {
-  const validation = vamhubProfileState.validateNewProfileName(createProfileModal.value.name)
-  if (!validation.ok) {
-    $message.warning(validation.reason)
-    return
-  }
-  createProfileModal.value.confirmLoading = true
-  try {
-    vamhubProfileState.ensureProfile(validation.name, { select: false })
-    $message.success(uiMessage('ui.profileCreatedValue', { value1: (validation.name) }))
-    createProfileModal.value = { open: false, confirmLoading: false, name: '' }
-  } catch (error) {
-    console.error('新增 VAM-Hub 配置失败', error)
-    createProfileModal.value = { ...createProfileModal.value, confirmLoading: false }
-    $message.error(uiMessage('ui.couldNotCreateProfileValue', { value1: (error?.message || uiText('tools.unknownError')) }))
-  }
-}
-
 async function handleInlineCreateProfile(name = '') {
   createProfileModal.value = { ...createProfileModal.value, name, confirmLoading: false }
   await confirmCreateProfileModal()
-}
-
-async function handleProfileRename(payload = {}) {
-  if (profileSwitching.value) return
-  const currentName = vamhubProfileState.resolveProfileNameInList(payload?.profileName)
-  const validation = vamhubProfileState.validateProfileRename(currentName, payload?.name)
-  if (!validation.ok) {
-    $message.warning(validation.reason)
-    return
-  }
-  try {
-    const result = await ipcRenderer.invoke('sourceProfile:rename', {
-      appId: getCurrentAppId() || 0,
-      source: 'vamhub',
-      sourceId: getRuleSourceGameId(),
-      previousProfile: currentName,
-      nextProfile: validation.name,
-      endpointType: 0
-    })
-    if (!result?.success) throw new Error(result?.message || uiText('ui.couldNotRenameProfile'))
-    vamhubProfileState.renameProfile(currentName, validation.name)
-    $message.success(result.message || uiText('ui.renamedToValue', { value1: (validation.name) }))
-  } catch (error) {
-    console.error('重命名 VAM-Hub 配置失败', error)
-    $message.error(uiMessage('ui.couldNotRenameValue', { value1: (error?.message || uiText('tools.unknownError')) }))
-  }
-}
-
-async function handleProfileSwitch(name) {
-  if (profileSwitching.value) return
-  profileSwitching.value = true
-  profileSwitchProgress.value = {
-    open: true,
-    stage: 'start',
-    targetProfile: name,
-    fromProfile: vamhubProfileState.activeProfileName.value,
-    current: 0,
-    total: 0,
-    modName: '',
-    disabledCount: 0,
-    enabledCount: 0
-  }
-
-  const onProgress = (_event, data) => {
-    if (data.stage === 'start') {
-      profileSwitchProgress.value.total = data.totalSteps || 0
-    } else if (data.stage === 'disabling' || data.stage === 'enabling') {
-      profileSwitchProgress.value.stage = data.stage
-      profileSwitchProgress.value.current = data.current || 0
-      profileSwitchProgress.value.total = data.total || 0
-      profileSwitchProgress.value.modName = data.modName || ''
-    } else if (data.stage === 'done') {
-      profileSwitchProgress.value.stage = 'done'
-      profileSwitchProgress.value.disabledCount = data.disabledCount || 0
-      profileSwitchProgress.value.enabledCount = data.enabledCount || 0
-    }
-  }
-  ipcRenderer.on('sourceProfile:switchProgress', onProgress)
-
-  try {
-    const ruleSourceGameId = getRuleSourceGameId()
-    const result = await ipcRenderer.invoke('sourceProfile:switch', {
-      appId: getCurrentAppId() || 0,
-      source: 'vamhub',
-      sourceId: ruleSourceGameId,
-      targetProfile: name,
-      currentProfile: vamhubProfileState.activeProfileName.value,
-      endpointType: 0
-    })
-    if (!result?.success) {
-      throw new Error(result?.message || uiText('ui.someOperationsFailedWhileSwitchingProfiles'))
-    }
-    vamhubProfileState.setSelectedProfile(name)
-    await refreshInstalledVamHubMods()
-    $message.success(result.message || uiText('ui.switchedToProfileValue', { value1: (vamhubProfileState.activeProfileName.value) }))
-  } catch (error) {
-    console.error('切换配置方案失败', error)
-    $message.error(uiMessage('ui.couldNotSwitchValue', { value1: (error?.message || uiText('tools.unknownError')) }))
-  } finally {
-    ipcRenderer.removeListener('sourceProfile:switchProgress', onProgress)
-    profileSwitching.value = false
-    setTimeout(() => {
-      profileSwitchProgress.value.open = false
-    }, 600)
-  }
-}
-
-function handleProfileDelete(name) {
-  const resolvedName = vamhubProfileState.resolveProfileNameInList(name)
-  if (resolvedName === vamhubProfileState.defaultProfileName.value) return
-  if (
-    String(resolvedName || '').toLowerCase() ===
-    String(vamhubProfileState.activeProfileName.value || '').toLowerCase()
-  ) {
-    $message.warning(uiMessage('ui.theCurrentProfileIsInUseAndCannotBeDeleted'))
-    return
-  }
-  Modal.confirm({
-    get title() { return uiText('ui.deleteThisProfile') },
-    content: uiText('ui.deletingProfileValueDisablesAndUninstallsAllItsModsAnd', { value1: (resolvedName) }),
-    get okText() { return uiText('ui.deleteProfile') },
-    get cancelText() { return uiText('ui.cancel') },
-    okButtonProps: { danger: true },
-    async onOk() {
-      const targetName = vamhubProfileState.resolveProfileNameInList(name)
-      if (
-        String(targetName || '').toLowerCase() ===
-        String(vamhubProfileState.activeProfileName.value || '').toLowerCase()
-      ) {
-        $message.warning(uiMessage('ui.theCurrentProfileIsInUseAndCannotBeDeleted'))
-        return
-      }
-      const deleteResult = await ipcRenderer.invoke('sourceProfile:delete', {
-        appId: getCurrentAppId() || 0,
-        source: 'vamhub',
-        sourceId: getRuleSourceGameId(),
-        targetProfile: targetName,
-        isDefault: targetName === vamhubProfileState.defaultProfileName.value,
-        endpointType: 0
-      })
-      if (!deleteResult?.success) {
-        $message.error(deleteResult?.message || '删除配置失败')
-        return
-      }
-      vamhubProfileState.removeProfile(targetName)
-      $message.success(deleteResult.message || uiText('ui.profileDeletedValue', { value1: (resolvedName) }))
-    }
-  })
 }
 
 function buildVamHubSourceModpackSnapshot(items = [], name = '') {
@@ -2513,20 +2166,13 @@ async function shareVamHubSourceModpack() {
   }
 }
 
-async function updateVamHubSourceModpack() {
-  if (sourceModpackSharing.value) return
-  sourceModpackSharing.value = true
-  sharingProfileLoading.value = true
-  try {
-    const snapshot = await prepareVamHubSourceModpackSnapshot()
-    sourceModpackUpdateModal.value = { open: true, snapshot }
-  } catch (error) {
-    console.error('准备 VAM-Hub 分享更新失败', error)
-    $message.error(uiMessage('ui.couldNotUpdateShareValue', { value1: (String(error?.message || uiText('tools.unknownError'))) }))
-  } finally {
-    sourceModpackSharing.value = false
-    sharingProfileLoading.value = false
-  }
+function updateVamHubSourceModpack() {
+  return openSourceModpackUpdate({
+    busyFlags: [sourceModpackSharing, sharingProfileLoading],
+    prepareSnapshot: prepareVamHubSourceModpackSnapshot,
+    modal: sourceModpackUpdateModal,
+    sourceLabel: 'VAM-Hub'
+  })
 }
 
 function buildVamHubInstalledSourceMeta() {
@@ -2755,25 +2401,18 @@ async function confirmVamHubSourceModpackPreviewImport() {
   }
 }
 
-async function handleExportToFile() {
-  if (sharingProfileLoading.value) return
-  sharingProfileLoading.value = true
-  try {
-    const installRule = await resolveVamHubInstallRule()
-    const records = await refreshInstalledVamHubMods()
-    const items = buildVamHubSourceModpackItems(records, {
-      includeLocalPaths: true,
-      installRule
-    })
-    if (!items.length) {
-      $message.warning(uiMessage('ui.thisVAMHubProfileHasNoValidVarModsToVariant2'))
-      return
-    }
-
-    const sourceGameId = getRuleSourceGameId()
-    const sourceGameSlug = getCurrentSourceGameSlug()
-    const profileName = vamhubProfileState.activeProfileName.value
-    const csm = buildCsmPayload({
+async function prepareProfileFileExport() {
+  const installRule = await resolveVamHubInstallRule()
+  const records = await refreshInstalledVamHubMods()
+  const items = buildVamHubSourceModpackItems(records, {
+    includeLocalPaths: true,
+    installRule
+  })
+  const sourceGameId = getRuleSourceGameId()
+  const sourceGameSlug = getCurrentSourceGameSlug()
+  const profileName = vamhubProfileState.activeProfileName.value
+  return {
+    manifest: {
       name: `${gameInfo.value.name || 'Virt a Mate'} - ${profileName}`,
       description: `VAM-Hub Profile：${profileName}`,
       cover: gameInfo.value.coverImage,
@@ -2785,10 +2424,8 @@ async function handleExportToFile() {
         sourceGameName: gameInfo.value.name
       },
       items
-    })
-    csm.checksum = await signCsmPayload(csm)
-    openOfflinePackExportDialog({
-      profilePayload: csm,
+    },
+    options: {
       exportItems: items,
       gameName: gameInfo.value.name || 'Virt a Mate',
       sourcePlatform: 'vamhub',
@@ -2796,33 +2433,19 @@ async function handleExportToFile() {
       sourceGameSlug,
       gameKey: `vamhub:${sourceGameId}`,
       profileName
-    })
-  } catch (error) {
-    console.error('导出 VAM-Hub 离线安装包失败', error)
-    $message.error(uiMessage('ui.exportFailedValue', { value1: (String(error?.message || uiText('tools.unknownError'))) }))
-  } finally {
-    sharingProfileLoading.value = false
+    }
   }
 }
 
-async function handleImportFromFile() {
-  try {
-    const result = await pickOfflinePackImportFile()
-    if (result?.canceled) return
-    if (!result?.success) {
-      $message.error(result?.message || '导入失败')
-      return
-    }
-    if (result.kind !== 'offline-pack') {
-      $message.error(uiMessage('ui.chooseAV2OfflinePackageVxpack'))
-      return
-    }
-    openOfflinePackImportDialog(result.packagePath || result.filePath)
-  } catch (error) {
-    console.error('导入 VAM-Hub 离线安装包失败', error)
-    $message.error(uiMessage('ui.importFailedValue', { value1: (String(error?.message || uiText('tools.unknownError'))) }))
-  }
-}
+const { handleExportToFile, handleImportFromFile } = useModSourceProfileFiles({
+  prepareExport: prepareProfileFileExport,
+  emptyMessage: () => uiMessage('ui.thisVAMHubProfileHasNoValidVarModsToVariant2'),
+  pickImport: pickOfflinePackImportFile,
+  openImport: openOfflinePackImportDialog,
+  openExport: openOfflinePackExportDialog,
+  message: $message,
+  exportLoading: sharingProfileLoading
+})
 
 function handleResolveProgress(_event, payload = {}) {
   const resolvedCount = Number(payload.resolved_count || 0)
@@ -3010,23 +2633,12 @@ function openVamhubRuleConfigPage() {
 }
 
 function openLocalBindingWithGameRootCheck() {
-  if (pathLoading.value) return
-  if (isGameFound.value) {
-    openInstalledManager({ action: 'manage-local-mod' })
-    return
-  }
-
-  Modal.confirm({
-    get title() { return uiText('ui.noGameDetected') },
-    content: '当前还未识别游戏目录，是否先选择游戏根目录？识别完成后才能管理本地模组。',
-    get okText() { return uiText('ui.chooseFolder') },
-    get cancelText() { return uiText('ui.cancel') },
-    async onOk() {
-      const selected = await selectGameRootByRule()
-      if (selected) {
-        openInstalledManager({ action: 'manage-local-mod' })
-      }
-    }
+  openLocalModsWithGameRootCheck({
+    isBusy: () => pathLoading.value,
+    isGameReady: () => isGameFound.value,
+    openManager: openInstalledManager,
+    bindGameRoot: selectGameRootByRule,
+    shouldOpenAfterBind: (selected) => !!selected
   })
 }
 

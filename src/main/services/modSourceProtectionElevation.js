@@ -1,3 +1,4 @@
+import { isPathInsideOrEqual } from '../utils/path-boundary.js'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -35,19 +36,15 @@ function resolveResultPath(requestPath) {
   return `${requestPath}.result.json`
 }
 
-function isPathInside(parentPath, childPath) {
-  const relative = path.relative(path.resolve(parentPath), path.resolve(childPath))
-  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))
-}
-
 async function isAllowedRepairTarget(targetPath = '') {
   const resolved = path.resolve(String(targetPath || ''))
   const parsed = path.parse(resolved)
   if (!resolved || resolved === parsed.root) return false
   const protectedRoots = [process.env.SystemRoot, process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.ProgramData].filter(Boolean)
-  if (protectedRoots.some(root => isPathInside(root, resolved))) return false
+  if (protectedRoots.some((root) => isPathInsideOrEqual(root, resolved))) return false
   const roots = [userPath, store.get('systemConfig.settings.cachePath'), path.join(parsed.root, 'ModManagerData')].filter(Boolean)
-  if (!roots.some(root => isPathInside(root, resolved) && path.resolve(root) !== resolved)) return false
+  if (!roots.some((root) => isPathInsideOrEqual(root, resolved) && path.resolve(root) !== resolved))
+    return false
   // Reparse points must not turn an allowed staging path into a protected target.
   let cursor = resolved
   while (cursor !== path.parse(cursor).root) {
@@ -192,7 +189,7 @@ export async function runElevatedModSourceRepairHelper(requestPath = '') {
   let safeToWriteResult = false
   try {
     if (
-      !isPathInside(helperDirectory, safeRequestPath) ||
+      !isPathInsideOrEqual(helperDirectory, safeRequestPath) ||
       path.extname(safeRequestPath) !== '.json'
     ) {
       throw Object.assign(new Error('ACL 修复请求路径无效'), {

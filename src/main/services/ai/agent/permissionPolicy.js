@@ -1,3 +1,4 @@
+import { toSafeText } from '../../../../shared/utils/values.js'
 import { AI_AGENT_PERMISSION_LEVELS } from '../../../../shared/ai/tools/ai-agent-tool-schemas.js'
 import {
   AI_AGENT_AUTHORIZATION_MODES,
@@ -68,11 +69,6 @@ const ALL_SCOPE_KEYS = new Set([
 const ALL_SCOPE_VALUES = new Set(['all', '*', '全部', '全量', '所有', '所有模组'])
 const ALL_ACTION_TEXT_WORDS = ['全部', '全量', '所有']
 const DESTRUCTIVE_ALL_VERBS = ['disable', 'delete', 'remove', 'uninstall', 'purge', 'clear']
-
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || String(fallback ?? '').trim()
-}
 
 function isPlainObject(value) {
   return !!value && typeof value === 'object' && !Array.isArray(value)

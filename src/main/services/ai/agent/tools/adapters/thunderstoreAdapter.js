@@ -1,87 +1,22 @@
+import {
+  parseThunderstoreDependency,
+  parseThunderstorePackageFullName
+} from '../../../../../../shared/sources/thunderstore-identifiers.js'
+
+import {
+  toSafeText,
+  toSafeNumber,
+  toPlainJson,
+  pickFirstText
+} from '../../../../../../shared/utils/values.js'
 import { resolveSourcePlatformLabel } from '../../../../../../shared/sources/source-platform-registry.js'
 
 const DEFAULT_MAX_DEPTH = 3
 const DEFAULT_MAX_NODES = 50
 const THUNDERSTORE_SOURCE_LABEL = resolveSourcePlatformLabel('thunderstore', 'Thunderstore')
 
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || String(fallback ?? '').trim()
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
-
-function toPlainJson(value, fallback = {}) {
-  try {
-    const text = JSON.stringify(value ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
-}
-
-function pickFirstText(...values) {
-  for (const value of values) {
-    const text = toSafeText(value)
-    if (text) return text
-  }
-  return ''
-}
-
 function normalizeThunderstoreFullName(value = '') {
   return toSafeText(value).toLowerCase()
-}
-
-function parseThunderstorePackageFullName(fullName = '') {
-  const raw = toSafeText(fullName)
-  if (!raw) {
-    return {
-      namespace: '',
-      packageName: '',
-      fullName: ''
-    }
-  }
-
-  const matched = raw.match(/^([^-\s]+)-(.+)$/)
-  if (!matched) {
-    return {
-      namespace: '',
-      packageName: raw,
-      fullName: raw
-    }
-  }
-
-  return {
-    namespace: toSafeText(matched[1]),
-    packageName: toSafeText(matched[2]),
-    fullName: raw
-  }
-}
-
-function parseThunderstoreDependency(depString = '') {
-  const raw = toSafeText(depString)
-  if (!raw) {
-    return {
-      fullName: '',
-      requiredVersion: ''
-    }
-  }
-
-  const match = raw.match(/^(.+)-(\d+\.\d+\.\d+(?:[-+][\w.-]+)?)$/)
-  if (match) {
-    return {
-      fullName: toSafeText(match[1]),
-      requiredVersion: toSafeText(match[2])
-    }
-  }
-
-  return {
-    fullName: raw,
-    requiredVersion: ''
-  }
 }
 
 function toThunderstoreDependencyReference(item = null) {

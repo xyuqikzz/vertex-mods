@@ -12,6 +12,7 @@ import { DEFAULT_AI_AGENT_CONFIG, normalizeAiAgentConfig } from '../../../shared
 import { normalizeDownloadConcurrentCount } from '../../../shared/downloads/download-config.js'
 import { normalizeModioApiConfig } from '../../../shared/sources/modio-api-config.js'
 import { migrateUserMainStore, sanitizeUserApiConfig } from '../../../shared/account/user-config-policy.js'
+import { resolveDriveDownloadRoot } from '../../utils/download-root.js'
 
 // 自定义存储路径
 const cwd = `${userPath}/store`
@@ -30,19 +31,7 @@ const store = createSettingsCredentialStore(rawStore, safeStorage)
 const legacyDefaultDownloadPath = path.join(userPath, 'download')
 
 export function getDefaultDownloadRootPath(basePath = userPath) {
-  const safeBasePath = String(basePath || '').trim()
-
-  try {
-    const resolvedBasePath = safeBasePath ? path.resolve(safeBasePath) : path.resolve(userPath)
-    const driveRoot = String(path.parse(resolvedBasePath).root || '').trim()
-    if (driveRoot) {
-      return path.join(driveRoot, 'Vertex', 'dow')
-    }
-  } catch (error) {
-    console.log('默认下载路径解析失败，回退到用户目录', error)
-  }
-
-  return path.join(userPath, 'download')
+  return resolveDriveDownloadRoot(basePath, userPath) || path.join(userPath, 'download')
 }
 
 function getDefaultCachePath(basePath = userPath) {

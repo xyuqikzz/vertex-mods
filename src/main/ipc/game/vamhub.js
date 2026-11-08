@@ -1,3 +1,5 @@
+import { parseNumericVamPackage } from '../../../shared/sources/vamhub-identifiers.js'
+import { toTextOrFallback as toSafeText, toSafeNumber, toPlainJson } from '../../../shared/utils/values.js'
 import axios from 'axios'
 import fs from 'fs'
 import path from 'path'
@@ -12,24 +14,6 @@ const VAMHUB_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit
 const DEFAULT_PAGE_SIZE = 24
 const MAX_BROWSE_FETCH_PAGES = 8
 const resolveAbortMap = new Map()
-
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || fallback
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
-
-function toPlainJson(value, fallback = {}) {
-  try {
-    return JSON.parse(JSON.stringify(value ?? fallback))
-  } catch {
-    return fallback
-  }
-}
 
 function normalizeHubCookieText(value = '') {
   return String(value || '')
@@ -598,33 +582,7 @@ function normalizePackageFileName(value = '') {
 }
 
 function parseVamPackage(value = '', fallbackVersion = 0) {
-  const base = toSafeText(value).replace(/\.var$/i, '')
-  const parts = base.split('.').filter(Boolean)
-  if (parts.length < 2) {
-    return {
-      creator: '',
-      name: base,
-      version: Number(fallbackVersion || 0),
-      sourceModKey: base,
-      id: base
-    }
-  }
-  const creator = parts[0]
-  const last = parts[parts.length - 1]
-  const parsedVersion = /^\d+$/.test(last) ? Number(last) : Number(fallbackVersion || 0)
-  const nameParts =
-    /^\d+$/.test(last) || last.toLowerCase() === 'latest' ? parts.slice(1, -1) : parts.slice(1)
-  const name = nameParts.join('.') || parts.slice(1).join('.')
-  const sourceModKey = [creator, name].filter(Boolean).join('.')
-  const version = parsedVersion || 1
-  const id = [sourceModKey, version].filter(Boolean).join('.')
-  return {
-    creator,
-    name,
-    version,
-    sourceModKey,
-    id
-  }
+  return parseNumericVamPackage(value, fallbackVersion, 0)
 }
 
 function parseFileSizeBytes(value = '') {

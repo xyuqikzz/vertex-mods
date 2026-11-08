@@ -1,4 +1,6 @@
 <script setup>
+import { formatBytes as formatByteSize } from '@renderer/utils/format.js'
+
 import { useI18n } from 'vue-i18n'
 const { t: uiText } = useI18n()
 
@@ -273,10 +275,8 @@ function kvListToObject(list) {
     .reduce((result, item) => ({ ...result, [item.key]: item.value }), {})
 }
 
-function formatSize(bytes) {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+function formatSize(value) {
+  return formatByteSize(value, { maxUnit: 'MB' })
 }
 
 function confirmClearHistory() {

@@ -1,33 +1,14 @@
+import { toSafeText, toSafeNumber, toPlainJson } from '../../../../../shared/utils/values.js'
+import {
+  hasLocalAbsolutePath,
+  redactSensitiveText
+} from '../../../../../shared/ai/tools/ai-agent-text-redaction.js'
 const DEFAULT_LOG_LIMIT = 80
 const MAX_LOG_LIMIT = 200
 const SENSITIVE_KEY_PATTERN =
   /api.?key|token|cookie|secret|password|authorization|auth.?header|session/i
-const SENSITIVE_URL_PARAM_PATTERN =
-  /(api.?key|token|cookie|secret|password|authorization|auth.?header|session|access.?token|refresh.?token|signature|credential|policy|expires|key.?pair.?id|^key$|^sig$)/i
 const WINDOWS_PATH_PATTERN = /\b[A-Za-z]:[\\/][^\s"'<>]+/g
 const UNIX_PATH_PATTERN = /(^|[\s:：([{（])((?:\/(?:Users|home|var|tmp|mnt|Volumes))\/[^\s"'<>]+)/g
-const SENSITIVE_TEXT_ASSIGNMENT_PATTERN =
-  /((?:api.?key|access.?token|refresh.?token|token|cookie|secret|password|authorization(?!\s*[:=]\s*bearer\b)|auth.?header|session|signature|credential|xf_[a-z0-9_]+)\s*[:=]\s*)[^\s&;；]+/gi
-const BEARER_TOKEN_PATTERN = /(authorization\s*[:=]\s*bearer\s+)[^\s&;；]+/gi
-
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || String(fallback ?? '').trim()
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
-
-function toPlainJson(value, fallback = {}) {
-  try {
-    const text = JSON.stringify(value ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
-}
 
 function clampLimit(value) {
   return Math.max(1, Math.min(MAX_LOG_LIMIT, toSafeNumber(value, DEFAULT_LOG_LIMIT)))
@@ -38,70 +19,17 @@ function truncateText(value = '', maxLength = 500) {
   return text.length > maxLength ? `${text.slice(0, maxLength)}...` : text
 }
 
-function sanitizeUrlHashValue(hash = '') {
-  const text = String(hash || '')
-  if (!text || !SENSITIVE_URL_PARAM_PATTERN.test(text)) return hash
-
-  const body = text.startsWith('#') ? text.slice(1) : text
-  if (!body) return '#[redacted]'
-
-  const questionIndex = body.indexOf('?')
-  if (questionIndex < 0 && body.startsWith('/')) return '#[redacted]'
-
-  const prefix = questionIndex >= 0 ? body.slice(0, questionIndex) : ''
-  const queryText = questionIndex >= 0 ? body.slice(questionIndex + 1) : body
-  if (!queryText || (!queryText.includes('=') && !queryText.includes('&'))) {
-    return '#[redacted]'
-  }
-
-  const params = new URLSearchParams(queryText)
-  let changed = false
-  for (const key of [...params.keys()]) {
-    const value = params.get(key)
-    if (SENSITIVE_URL_PARAM_PATTERN.test(key) || SENSITIVE_URL_PARAM_PATTERN.test(value || '')) {
-      params.set(key, '[redacted]')
-      changed = true
-    }
-  }
-  if (!changed) return '#[redacted]'
-
-  const nextQuery = params.toString()
-  return `#${prefix ? `${prefix}?` : ''}${nextQuery}`
+function replaceLocalPaths(text = '') {
+  return text.replace(WINDOWS_PATH_PATTERN, '[path]').replace(UNIX_PATH_PATTERN, '$1[path]')
 }
 
-function sanitizeUrlValue(value = '') {
-  const text = toSafeText(value)
-  if (!/^https?:\/\//i.test(text)) return text
-
-  try {
-    const parsed = new URL(text)
-    let changed = false
-    for (const key of [...parsed.searchParams.keys()]) {
-      const paramValue = parsed.searchParams.get(key)
-      if (
-        SENSITIVE_URL_PARAM_PATTERN.test(key) ||
-        SENSITIVE_URL_PARAM_PATTERN.test(paramValue || '')
-      ) {
-        parsed.searchParams.set(key, '[redacted]')
-        changed = true
-      }
-    }
-    if (parsed.hash && SENSITIVE_URL_PARAM_PATTERN.test(parsed.hash)) {
-      parsed.hash = sanitizeUrlHashValue(parsed.hash)
-      changed = true
-    }
-    return changed ? parsed.toString() : text
-  } catch {
-    return text
-  }
-}
-
+// 先脱敏再截断：URL 参数值里带本机路径的整项遮蔽，正文路径替换成 [path]。
 function sanitizeTextValue(value = '', maxLength = 800) {
-  return truncateText(sanitizeUrlValue(value), maxLength)
-    .replace(WINDOWS_PATH_PATTERN, '[path]')
-    .replace(UNIX_PATH_PATTERN, '$1[path]')
-    .replace(BEARER_TOKEN_PATTERN, '$1[redacted]')
-    .replace(SENSITIVE_TEXT_ASSIGNMENT_PATTERN, '$1[redacted]')
+  const sanitized = redactSensitiveText(toSafeText(value), {
+    isSensitiveParamValue: hasLocalAbsolutePath,
+    transformText: replaceLocalPaths
+  })
+  return truncateText(sanitized, maxLength)
 }
 
 function sanitizeValue(value) {

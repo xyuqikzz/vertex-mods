@@ -1,3 +1,4 @@
+import { toTrimmedString as toSafeText, toSafeNumber } from '../../../shared/utils/values.js'
 import { createHash } from 'crypto'
 import dbInstance from '../dbInstance.js'
 
@@ -6,15 +7,6 @@ const META_LEGACY_LAST_CHANGE_ID = 'lastChangeId'
 const META_VERSION_NO = 'versionNo'
 const META_SNAPSHOT_READY = 'snapshotReady'
 const META_SNAPSHOT_VERSION = 'snapshotVersion'
-
-function toSafeText(value) {
-  return String(value ?? '').trim()
-}
-
-function toSafeNumber(value, defaultValue = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : defaultValue
-}
 
 export function normalizeGameNameDictSource(value = '') {
   const text = toSafeText(value)

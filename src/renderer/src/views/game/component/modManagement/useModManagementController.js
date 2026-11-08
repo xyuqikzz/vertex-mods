@@ -1,3 +1,18 @@
+import {
+  setSourceOperationLoading,
+  getTranslatedModText,
+  useInstalledModTranslations,
+  runSourceUninstall,
+  runSourceBulkUninstall,
+  confirmSourceUninstall,
+  confirmSourceBulkToggle
+} from './source-operations.js'
+import {
+  useSystemConfig,
+  normalizeSourceSystemConfig
+} from '@renderer/composables/useSystemConfig.js'
+
+import ipcRenderer, { invokeSafe as invokeIpc } from '@renderer/common/ipcRenderer.js'
 import { clientI18n } from '../../../../i18n/index.js'
 const uiText = (key, params) => clientI18n.i18n.global.t(key, params)
 import { uiMessage } from '../../../../i18n/message.js'
@@ -10,7 +25,7 @@ import { openManagedModLocation } from './open-mod-location.js'
 import { getManagedModSourceUrl } from '../../../../../../shared/games/mod-management-location.js'
 
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
-import ipcRenderer from '@renderer/common/ipcRenderer.js'
+
 import { useRoute } from 'vue-router'
 import { useGameStore } from '@renderer/store/gameStore.js'
 import { useIpc } from '@renderer/hooks/useIpc.js'
@@ -19,7 +34,7 @@ import common from '@renderer/common/index.js'
 import { $message } from '@renderer/common/message.js'
 import router from '@renderer/router/index.js'
 import { sanitizeIpcPayload } from '@renderer/utils/ipc-payload.js'
-import { requestSystemConfigSettings } from '@renderer/utils/config-request.js'
+
 import { isAiTranslationAvailable, queryCachedTextBatch as queryCachedTextBatchService } from '@renderer/utils/ai-translation.js'
 import { canTranslateModContent, gamePresentation } from '@renderer/i18n/content.js'
 import { localizeModUiText } from '@renderer/i18n/mod-browser-ui.js'
@@ -47,10 +62,6 @@ function getIpcFallback(payload) {
   if (Array.isArray(payload)) return []
   if (payload && typeof payload === 'object') return {}
   return payload
-}
-
-function invokeIpc(channel, payload, fallback = getIpcFallback(payload)) {
-  return ipcRenderer.invoke(channel, sanitizeIpcPayload(payload, fallback))
 }
 
 function sendIpc(channel, payload, fallback = getIpcFallback(payload)) {
@@ -393,15 +404,7 @@ export function useModManagementController() {
   let routeActionHandled = false
 
   function normalizeSystemConfig(data) {
-    const target = data && typeof data === 'object' ? data : {}
-    const nexusApi = target.nexusApi && typeof target.nexusApi === 'object' ? target.nexusApi : {}
-    const modioApi = target.modioApi && typeof target.modioApi === 'object' ? target.modioApi : {}
-    return {
-      ...target,
-      nexusApi: normalizeNexusApiConfig(nexusApi),
-      modioApi: getModioApiConfig(modioApi),
-      aiTranslation: normalizeAiTranslationConfig(target.aiTranslation)
-    }
+    return normalizeSourceSystemConfig(data, { nexus: true, modio: true, translation: true })
   }
 
   function getCurrentModioApiConfig() {
@@ -411,15 +414,11 @@ export function useModManagementController() {
     )
   }
 
-  function requestSystemConfig() {
-    return requestSystemConfigSettings({})
-  }
-
-  async function loadAiSystemConfig() {
-    systemConfig.value = await applyEffectiveNexusApiConfig(
-      normalizeSystemConfig(await requestSystemConfig())
-    )
-  }
+  const { load: loadAiSystemConfig } = useSystemConfig({
+    state: systemConfig,
+    normalize: normalizeSystemConfig,
+    resolve: applyEffectiveNexusApiConfig
+  })
 
   function normalizeTranslationKey(value = '') {
     return String(value || '')
@@ -600,24 +599,6 @@ export function useModManagementController() {
     isAiTranslationAvailable(systemConfig.value)
   )
 
-  function mergeTranslationResultMap(targetRef, resultMap = new Map()) {
-    if (!(resultMap instanceof Map) || resultMap.size <= 0) {
-      return
-    }
-
-    const nextMap = {
-      ...(targetRef?.value || {})
-    }
-
-    resultMap.forEach((text, key) => {
-      const safeKey = String(key || '').trim()
-      if (!safeKey) return
-      nextMap[safeKey] = String(text || '').trim()
-    })
-
-    targetRef.value = nextMap
-  }
-
   async function queryInstalledTranslationCache(payload) {
     const translatedMap = await queryCachedTextBatchService(payload)
     const missingItems = payload.items.filter((item) => !translatedMap.has(item.id))
@@ -681,61 +662,52 @@ export function useModManagementController() {
   }
 
   function getThunderstoreTranslatedTitle(item = {}) {
-    if (!canUseModManagementAiTranslation.value) return ''
-    const original = getThunderstoreDisplayTitle(item)
-    const translated = String(
-      thunderstoreTranslationMap.value[buildThunderstoreTitleTranslationKey(item)] || ''
-    ).trim()
-    return translated &&
-      normalizeThunderstoreTranslatedTitleComparableText(translated) !==
-        normalizeThunderstoreTranslatedTitleComparableText(original)
-      ? translated
-      : ''
+    return getTranslatedModText(
+      thunderstoreTranslationMap.value[buildThunderstoreTitleTranslationKey(item)] || '',
+      getThunderstoreDisplayTitle(item),
+      canUseModManagementAiTranslation.value,
+      normalizeThunderstoreTranslatedTitleComparableText
+    )
   }
 
   function getThunderstoreTranslatedDescription(item = {}) {
-    if (!canUseModManagementAiTranslation.value) return ''
-    const original = String(item?.description || '').trim()
-    const translated = String(
-      thunderstoreTranslationMap.value[buildThunderstoreSummaryTranslationKey(item)] || ''
-    ).trim()
-    return translated && translated !== original ? translated : ''
+    return getTranslatedModText(
+      thunderstoreTranslationMap.value[buildThunderstoreSummaryTranslationKey(item)] || '',
+      String(item?.description || '').trim(),
+      canUseModManagementAiTranslation.value
+    )
   }
 
   function getFicsitTranslatedTitle(item = {}) {
-    if (!canUseModManagementAiTranslation.value) return ''
-    const original = String(item?.name || '').trim()
-    const translated = String(
-      ficsitTranslationMap.value[buildFicsitTitleTranslationKey(item)] || ''
-    ).trim()
-    return translated && translated !== original ? translated : ''
+    return getTranslatedModText(
+      ficsitTranslationMap.value[buildFicsitTitleTranslationKey(item)] || '',
+      String(item?.name || '').trim(),
+      canUseModManagementAiTranslation.value
+    )
   }
 
   function getFicsitTranslatedDescription(item = {}) {
-    if (!canUseModManagementAiTranslation.value) return ''
-    const original = String(item?.shortDescription || item?.fullDescription || '').trim()
-    const translated = String(
-      ficsitTranslationMap.value[buildFicsitSummaryTranslationKey(item)] || ''
-    ).trim()
-    return translated && translated !== original ? translated : ''
+    return getTranslatedModText(
+      ficsitTranslationMap.value[buildFicsitSummaryTranslationKey(item)] || '',
+      String(item?.shortDescription || item?.fullDescription || '').trim(),
+      canUseModManagementAiTranslation.value
+    )
   }
 
   function getNexusTranslatedTitle(item = {}) {
-    if (!canUseModManagementAiTranslation.value) return ''
-    const original = String(item?.displayName || item?.name || '').trim()
-    const translated = String(
-      nexusTranslationMap.value[buildNexusTitleTranslationKey(item)] || ''
-    ).trim()
-    return translated && translated !== original ? translated : ''
+    return getTranslatedModText(
+      nexusTranslationMap.value[buildNexusTitleTranslationKey(item)] || '',
+      String(item?.displayName || item?.name || '').trim(),
+      canUseModManagementAiTranslation.value
+    )
   }
 
   function getNexusTranslatedDescription(item = {}) {
-    if (!canUseModManagementAiTranslation.value) return ''
-    const original = String(item?.description || item?.summary || '').trim()
-    const translated = String(
-      nexusTranslationMap.value[buildNexusSummaryTranslationKey(item)] || ''
-    ).trim()
-    return translated && translated !== original ? translated : ''
+    return getTranslatedModText(
+      nexusTranslationMap.value[buildNexusSummaryTranslationKey(item)] || '',
+      String(item?.description || item?.summary || '').trim(),
+      canUseModManagementAiTranslation.value
+    )
   }
 
   function buildModioTitleTranslationKey(item = {}) {
@@ -743,12 +715,11 @@ export function useModManagementController() {
   }
 
   function getModioTranslatedTitle(item = {}) {
-    if (!canUseModManagementAiTranslation.value) return ''
-    const original = String(item?.displayName || item?.name || '').trim()
-    const translated = String(
-      modioTranslationMap.value[buildModioTitleTranslationKey(item)] || ''
-    ).trim()
-    return translated && translated !== original ? translated : ''
+    return getTranslatedModText(
+      modioTranslationMap.value[buildModioTitleTranslationKey(item)] || '',
+      String(item?.displayName || item?.name || '').trim(),
+      canUseModManagementAiTranslation.value
+    )
   }
 
   function getModMetadata(item = {}) {
@@ -873,181 +844,139 @@ export function useModManagementController() {
     return toDisplayText(safeTranslatedTitle || safeOriginalTitle, fallback)
   }
 
-  async function hydrateThunderstoreInstalledTranslations(list = thunderstoreInstalledList.value) {
-    const safeList = Array.isArray(list) ? list : []
-    thunderstoreTranslationToken += 1
-    const currentToken = thunderstoreTranslationToken
+  const installedTranslations = useInstalledModTranslations({
+    systemConfig: () => systemConfig.value,
+    enabled: () => canUseModManagementAiTranslation.value,
+    queryCache: queryInstalledTranslationCache
+  })
+async function hydrateThunderstoreInstalledTranslations(list = thunderstoreInstalledList.value) {
+  return installedTranslations.hydrate({
+    source: 'thunderstore',
+    list,
+    state: thunderstoreTranslationMap,
+    getToken: () => thunderstoreTranslationToken,
+    advanceToken: () => ++thunderstoreTranslationToken,
+    buildItems: (safeList) =>
+      safeList.flatMap((item) => {
+        const displayTitle = getThunderstoreDisplayTitle(item)
+        const title = getThunderstoreTranslatableTitleText(item) || displayTitle
+        const description = String(item?.description || '').trim()
+        const items = []
 
-    if (!canUseModManagementAiTranslation.value || !safeList.length) {
-      return
-    }
+        if (title) {
+          items.push({
+            id: buildThunderstoreTitleTranslationKey(item),
+            text: title,
+            kind: 'mod_name',
+            context: uiText('ui.communityValueOriginalTitleValue', {
+              value1: thunderstoreCommunity.value || 'Thunderstore',
+              value2: displayTitle || '--'
+            })
+          })
+        }
 
-    const requestItems = safeList.flatMap((item) => {
-      const displayTitle = getThunderstoreDisplayTitle(item)
-      const title = getThunderstoreTranslatableTitleText(item) || displayTitle
-      const description = String(item?.description || '').trim()
-      const items = []
+        if (description) {
+          items.push({
+            id: buildThunderstoreSummaryTranslationKey(item),
+            text: description,
+            kind: 'mod_summary',
+            context: uiText('ui.communityValueModValue', {
+              value1: thunderstoreCommunity.value || 'Thunderstore',
+              value2: displayTitle || '--'
+            })
+          })
+        }
 
-      if (title) {
-        items.push({
-          id: buildThunderstoreTitleTranslationKey(item),
-          text: title,
-          kind: 'mod_name',
-          context: uiText('ui.communityValueOriginalTitleValue', { value1: (thunderstoreCommunity.value || 'Thunderstore'), value2: (displayTitle || '--') })
-        })
-      }
-
-      if (description) {
-        items.push({
-          id: buildThunderstoreSummaryTranslationKey(item),
-          text: description,
-          kind: 'mod_summary',
-          context: uiText('ui.communityValueModValue', { value1: (thunderstoreCommunity.value || 'Thunderstore'), value2: (displayTitle || '--') })
-        })
-      }
-
-      return items
-    })
-
-    if (!requestItems.length) {
-      return
-    }
-
-    try {
-      const translatedMap = await queryInstalledTranslationCache({
-        systemConfig: systemConfig.value,
-        source: 'thunderstore',
-        scene: 'mod_list_card',
-        items: requestItems
+        return items
       })
-
-      if (currentToken !== thunderstoreTranslationToken || !translatedMap.size) {
-        return
-      }
-
-      mergeTranslationResultMap(thunderstoreTranslationMap, translatedMap)
-    } catch (error) {
-      console.warn('[MOD_MANAGEMENT] Thunderstore 翻译缓存读取失败', error)
-    }
-  }
+  })
+}
 
   async function hydrateFicsitInstalledTranslations(list = ficsitInstalledList.value) {
-    const safeList = Array.isArray(list) ? list : []
-    ficsitTranslationToken += 1
-    const currentToken = ficsitTranslationToken
+    return installedTranslations.hydrate({
+      source: 'ficsit',
+      list,
+      state: ficsitTranslationMap,
+      getToken: () => ficsitTranslationToken,
+      advanceToken: () => ++ficsitTranslationToken,
+      buildItems: (safeList) =>
+        safeList.flatMap((item) => {
+          const title = String(item?.name || '').trim()
+          const description = String(item?.shortDescription || item?.fullDescription || '').trim()
+          const items = []
 
-    if (!canUseModManagementAiTranslation.value || !safeList.length) {
-      return
-    }
+          if (title) {
+            items.push({
+              id: buildFicsitTitleTranslationKey(item),
+              text: title,
+              kind: 'mod_name',
+              context: uiText('ui.gameValueVariant3', {
+                value1: current.value?.chineseTitle || 'Ficsit'
+              })
+            })
+          }
 
-    const requestItems = safeList.flatMap((item) => {
-      const title = String(item?.name || '').trim()
-      const description = String(item?.shortDescription || item?.fullDescription || '').trim()
-      const items = []
+          if (description) {
+            items.push({
+              id: buildFicsitSummaryTranslationKey(item),
+              text: description,
+              kind: 'mod_summary',
+              context: uiText('ui.gameValueModValue', {
+                value1: current.value?.chineseTitle || 'Ficsit',
+                value2: title || '--'
+              })
+            })
+          }
 
-      if (title) {
-        items.push({
-          id: buildFicsitTitleTranslationKey(item),
-          text: title,
-          kind: 'mod_name',
-          context: uiText('ui.gameValueVariant3', { value1: (current.value?.chineseTitle || 'Ficsit') })
+          return items
         })
-      }
-
-      if (description) {
-        items.push({
-          id: buildFicsitSummaryTranslationKey(item),
-          text: description,
-          kind: 'mod_summary',
-          context: uiText('ui.gameValueModValue', { value1: (current.value?.chineseTitle || 'Ficsit'), value2: (title || '--') })
-        })
-      }
-
-      return items
     })
-
-    if (!requestItems.length) {
-      return
-    }
-
-    try {
-      const translatedMap = await queryInstalledTranslationCache({
-        systemConfig: systemConfig.value,
-        source: 'ficsit',
-        scene: 'mod_list_card',
-        items: requestItems
-      })
-
-      if (currentToken !== ficsitTranslationToken || !translatedMap.size) {
-        return
-      }
-
-      mergeTranslationResultMap(ficsitTranslationMap, translatedMap)
-    } catch (error) {
-      console.warn('[MOD_MANAGEMENT] Ficsit 翻译缓存读取失败', error)
-    }
   }
 
   async function hydrateNexusInstalledTranslations(list = nexusInstalledList.value) {
-    const safeList = Array.isArray(list) ? list : []
-    nexusTranslationToken += 1
-    const currentToken = nexusTranslationToken
+    return installedTranslations.hydrate({
+      source: 'nexus',
+      list,
+      state: nexusTranslationMap,
+      getToken: () => nexusTranslationToken,
+      advanceToken: () => ++nexusTranslationToken,
+      buildItems: (safeList) =>
+        safeList.flatMap((item) => {
+          const modId = Number(item?.modId || item?.id || 0)
+          const title = String(item?.displayName || item?.name || '').trim()
+          const description = String(item?.description || item?.summary || '').trim()
+          const items = []
 
-    if (!canUseModManagementAiTranslation.value || !safeList.length) {
-      return
-    }
+          if (modId <= 0) {
+            return items
+          }
 
-    const requestItems = safeList.flatMap((item) => {
-      const modId = Number(item?.modId || item?.id || 0)
-      const title = String(item?.displayName || item?.name || '').trim()
-      const description = String(item?.description || item?.summary || '').trim()
-      const items = []
+          if (title) {
+            items.push({
+              id: buildNexusTitleTranslationKey(item),
+              text: title,
+              kind: 'mod_name',
+              context: uiText('ui.gameValueVariant3', {
+                value1: current.value?.chineseTitle || resolvedNexusDomainName.value || 'Nexus'
+              })
+            })
+          }
 
-      if (modId <= 0) {
-        return items
-      }
+          if (description) {
+            items.push({
+              id: buildNexusSummaryTranslationKey(item),
+              text: description,
+              kind: 'mod_summary',
+              context: uiText('ui.gameValueModValue', {
+                value1: current.value?.chineseTitle || resolvedNexusDomainName.value || 'Nexus',
+                value2: title || '--'
+              })
+            })
+          }
 
-      if (title) {
-        items.push({
-          id: buildNexusTitleTranslationKey(item),
-          text: title,
-          kind: 'mod_name',
-          context: uiText('ui.gameValueVariant3', { value1: (current.value?.chineseTitle || resolvedNexusDomainName.value || 'Nexus') })
+          return items
         })
-      }
-
-      if (description) {
-        items.push({
-          id: buildNexusSummaryTranslationKey(item),
-          text: description,
-          kind: 'mod_summary',
-          context: uiText('ui.gameValueModValue', { value1: (current.value?.chineseTitle || resolvedNexusDomainName.value || 'Nexus'), value2: (title || '--') })
-        })
-      }
-
-      return items
     })
-
-    if (!requestItems.length) {
-      return
-    }
-
-    try {
-      const translatedMap = await queryInstalledTranslationCache({
-        systemConfig: systemConfig.value,
-        source: 'nexus',
-        scene: 'mod_list_card',
-        items: requestItems
-      })
-
-      if (currentToken !== nexusTranslationToken || !translatedMap.size) {
-        return
-      }
-
-      mergeTranslationResultMap(nexusTranslationMap, translatedMap)
-    } catch (error) {
-      console.warn('[MOD_MANAGEMENT] Nexus 翻译缓存读取失败', error)
-    }
   }
 
   function hydrateActiveSourceTranslations() {
@@ -1071,31 +1000,25 @@ export function useModManagementController() {
   }
 
   async function hydrateModioInstalledTranslations(list = modioInstalledList.value) {
-    const currentToken = ++modioTranslationToken
-    if (!canUseModManagementAiTranslation.value) return
-    const items = (Array.isArray(list) ? list : [])
-      .filter((item) => Number(item?.modId || 0) > 0 && !isLocalBoundMod(item))
-      .map((item) => ({
-        id: buildModioTitleTranslationKey(item),
-        text: String(item?.name || item?.displayName || '').trim(),
-        kind: 'mod_name',
-        context: uiText('ui.gameValueVariant3', { value1: (getRouteQueryText('name') || current.value?.chineseTitle || 'Mod.io') })
-      }))
-      .filter((item) => item.text)
-    if (!items.length) return
-
-    try {
-      const translatedMap = await queryInstalledTranslationCache({
-        systemConfig: systemConfig.value,
-        source: 'modio',
-        scene: 'mod_list_card',
-        items
-      })
-      if (currentToken !== modioTranslationToken) return
-      mergeTranslationResultMap(modioTranslationMap, translatedMap)
-    } catch (error) {
-      console.warn('[MOD_MANAGEMENT] Mod.io 翻译缓存读取失败', error)
-    }
+    return installedTranslations.hydrate({
+      source: 'modio',
+      list,
+      state: modioTranslationMap,
+      getToken: () => modioTranslationToken,
+      advanceToken: () => ++modioTranslationToken,
+      buildItems: (safeList) =>
+        safeList
+          .filter((item) => Number(item?.modId || 0) > 0 && !isLocalBoundMod(item))
+          .map((item) => ({
+            id: buildModioTitleTranslationKey(item),
+            text: String(item?.name || item?.displayName || '').trim(),
+            kind: 'mod_name',
+            context: uiText('ui.gameValueVariant3', {
+              value1: getRouteQueryText('name') || current.value?.chineseTitle || 'Mod.io'
+            })
+          }))
+          .filter((item) => item.text)
+    })
   }
 
   watch(canUseModManagementAiTranslation, (available) => {
@@ -2751,18 +2674,8 @@ export function useModManagementController() {
     }
   }
 
-  function setThunderstoreOperationLoading(fullName = '', loading = false) {
-    const key = String(fullName || '').trim()
-    if (!key) return
-    const next = {
-      ...thunderstoreOperationLoadingMap.value
-    }
-    if (loading) {
-      next[key] = true
-    } else {
-      delete next[key]
-    }
-    thunderstoreOperationLoadingMap.value = next
+  function setThunderstoreOperationLoading(value, loading = false) {
+    setSourceOperationLoading(thunderstoreOperationLoadingMap, String(value || '').trim(), loading)
   }
 
   function setThunderstoreToggling(fullName = '', loading = false) {
@@ -2779,18 +2692,8 @@ export function useModManagementController() {
     thunderstoreTogglingMap.value = next
   }
 
-  function setThunderstoreUpdating(fullName = '', loading = false) {
-    const key = String(fullName || '').trim()
-    if (!key) return
-    const next = {
-      ...thunderstoreUpdatingMap.value
-    }
-    if (loading) {
-      next[key] = true
-    } else {
-      delete next[key]
-    }
-    thunderstoreUpdatingMap.value = next
+  function setThunderstoreUpdating(value, loading = false) {
+    setSourceOperationLoading(thunderstoreUpdatingMap, String(value || '').trim(), loading)
   }
 
   function buildInstallLocationInfo(files = [], installRoot = '') {
@@ -3200,28 +3103,44 @@ export function useModManagementController() {
     })
   }
 
+  // 确认弹窗打开后游戏、来源或当前配置变化时，拒绝执行。
+  function buildSourceOperationScope(profileKey = '') {
+    return JSON.stringify([
+      route.params.id,
+      route.query.source,
+      route.query.sourceGameId,
+      route.query.sourceSlug,
+      profileKey
+    ])
+  }
+
   function uninstallThunderstoreModConfirm(item) {
     const fullName = String(item?.fullName || '').trim()
     if (!fullName) return
-    openClientConfirmDialog({
-      tone: 'danger',
-      toneLabel: '删除确认',
-      get title() { return uiText('ui.deleteThisMod') },
-      subtitle: resolveModDisplayName(item, fullName),
-      get description() { return uiText('ui.thisModWillBeRemovedFromTheCurrentProfile') },
-      get confirmText() { return uiText('ui.confirmDeletion') },
-      get cancelText() { return uiText('ui.keepMod') },
-      focusAction: 'cancel',
-      tags: [buildConfirmTag('Thunderstore', 'default')],
-      details: [
-        buildConfirmDetail('配置', thunderstoreProfile.value),
-        buildConfirmDetail('模组标识', fullName)
-      ],
-      impacts: [
-        buildConfirmImpact('当前配置将不再加载这个模组。'),
-        buildConfirmImpact('如需恢复，需要重新安装或重新导入。', 'danger')
-      ],
-      onConfirm() {
+    confirmSourceUninstall({
+      open: openClientConfirmDialog,
+      batch: false,
+      getScope: () =>
+        buildSourceOperationScope(`${thunderstoreCommunity.value}:${thunderstoreProfile.value}`),
+      describe: () => ({
+        get title() {
+          return uiText('ui.deleteThisMod')
+        },
+        subtitle: resolveModDisplayName(item, fullName),
+        get description() {
+          return uiText('ui.thisModWillBeRemovedFromTheCurrentProfile')
+        },
+        tags: [buildConfirmTag('Thunderstore', 'default')],
+        details: [
+          buildConfirmDetail(uiText('modOperations.profile'), thunderstoreProfile.value),
+          buildConfirmDetail(uiText('modOperations.modIdentity'), fullName)
+        ],
+        impacts: [
+          buildConfirmImpact(uiText('modOperations.notLoadedInProfile')),
+          buildConfirmImpact(uiText('modOperations.reinstallOrImport'), 'danger')
+        ]
+      }),
+      execute: () => {
         return uninstallThunderstoreMod(item)
       }
     })
@@ -3233,28 +3152,39 @@ export function useModManagementController() {
       return
     }
 
-    openClientConfirmDialog({
-      tone: 'danger',
-      toneLabel: '批量删除',
-      get title() { return uiText('ui.deleteAllModsInTheCurrentProfile') },
-      subtitle: uiText('ui.valueProfile', { value1: (thunderstoreProfile.value) }),
-      get description() { return uiText('ui.thisBatchOperationRemovesEveryThunderstoreModInTheCurrent') },
-      get confirmText() { return uiText('ui.deleteAll') },
-      get cancelText() { return uiText('ui.cancel') },
-      focusAction: 'cancel',
-      tags: [
-        buildConfirmTag('Thunderstore', 'default'),
-        buildConfirmTag(uiText('ui.valueMods', { value1: (thunderstoreInstalledList.value.length) }), 'danger')
-      ],
-      details: [
-        buildConfirmDetail('配置', thunderstoreProfile.value),
-        buildConfirmDetail('模组数量', uiText('ui.valueItems', { value1: (thunderstoreInstalledList.value.length) }))
-      ],
-      impacts: [
-        buildConfirmImpact('当前配置中的全部模组都会被移除。', 'danger'),
-        buildConfirmImpact('此操作不会自动恢复，请确认后再继续。', 'danger')
-      ],
-      onConfirm: async () => {
+    confirmSourceUninstall({
+      open: openClientConfirmDialog,
+      batch: true,
+      getScope: () =>
+        buildSourceOperationScope(`${thunderstoreCommunity.value}:${thunderstoreProfile.value}`),
+      describe: () => ({
+        get title() {
+          return uiText('ui.deleteAllModsInTheCurrentProfile')
+        },
+        subtitle: uiText('ui.valueProfile', { value1: thunderstoreProfile.value }),
+        get description() {
+          return uiText('ui.thisBatchOperationRemovesEveryThunderstoreModInTheCurrent')
+        },
+        tags: [
+          buildConfirmTag('Thunderstore', 'default'),
+          buildConfirmTag(
+            uiText('ui.valueMods', { value1: thunderstoreInstalledList.value.length }),
+            'danger'
+          )
+        ],
+        details: [
+          buildConfirmDetail(uiText('modOperations.profile'), thunderstoreProfile.value),
+          buildConfirmDetail(
+            uiText('modOperations.modCount'),
+            uiText('ui.valueItems', { value1: thunderstoreInstalledList.value.length })
+          )
+        ],
+        impacts: [
+          buildConfirmImpact(uiText('modOperations.allRemoved'), 'danger'),
+          buildConfirmImpact(uiText('modOperations.noAutoRestoreConfirm'), 'danger')
+        ]
+      }),
+      execute: async () => {
         thunderstoreUninstallAllLoading.value = true
         try {
           for (const item of thunderstoreInstalledList.value) {
@@ -3385,52 +3315,52 @@ export function useModManagementController() {
       $message.warning(uiMessage('ui.thisSourceHasNoModsAvailableForThisAction'))
       return
     }
-
-    const actionText = enable ? '启用' : '禁用'
-    openClientConfirmDialog({
-      tone: enable ? 'default' : 'warning',
-      toneLabel: uiText('ui.batchActionValue', { value1: (actionText) }),
-      title: uiText('ui.applyValueToModsInTheCurrentProfile', { value1: (actionText) }),
-      subtitle: uiText('ui.valueProfile', { value1: (thunderstoreProfile.value) }),
-      description: uiText('ui.applyValueToTheModsInThisProfileAsA', { value1: (actionText) }),
-      confirmText: uiText('ui.confirmValue', { value1: (actionText) }),
-      get cancelText() { return uiText('ui.cancel') },
-      tags: [
-        buildConfirmTag('Thunderstore', 'default'),
-        buildConfirmTag(
-          uiText('ui.valueMods', { value1: (thunderstoreInstalledList.value.length) }),
-          enable ? 'success' : 'warning'
-        )
-      ],
-      details: [
-        buildConfirmDetail('配置', thunderstoreProfile.value),
-        buildConfirmDetail('目标操作', uiText('ui.batchActionValue', { value1: (actionText) }))
-      ],
-      impacts: [
-        buildConfirmImpact(
-          enable ? '未启用的模组会被批量启用。' : '已启用的模组会被批量禁用。',
-          enable ? 'success' : 'warning'
-        ),
-        buildConfirmImpact('已处于目标状态的模组会被自动跳过。')
-      ],
-      async onConfirm() {
+    const community = thunderstoreCommunity.value
+    const profileName = thunderstoreProfile.value
+    confirmSourceBulkToggle({
+      open: openClientConfirmDialog,
+      build: { tag: buildConfirmTag, detail: buildConfirmDetail, impact: buildConfirmImpact },
+      enable,
+      sourceLabel: 'Thunderstore',
+      profileLabelKey: 'modOperations.profile',
+      profileName,
+      count: thunderstoreInstalledList.value.length,
+      getScope: () =>
+        buildSourceOperationScope(`${thunderstoreCommunity.value}:${thunderstoreProfile.value}`),
+      describe: (action) => ({
+        title: uiText('ui.applyValueToModsInTheCurrentProfile', { value1: action }),
+        subtitle: uiText('ui.valueProfile', { value1: profileName }),
+        description: uiText('ui.applyValueToTheModsInThisProfileAsA', { value1: action })
+      }),
+      async execute() {
+        const action = uiText(enable ? 'ui.enable' : 'ui.disable')
         try {
           const result = await invokeIpc('thunderstoreSetAllModsEnabled', {
-            community: thunderstoreCommunity.value,
-            profileName: thunderstoreProfile.value,
+            community,
+            profileName,
             enabled: enable,
             appId: resolvedSteamAppId.value
           })
           if (!result?.success) {
-            throw new Error(String(result?.message || uiText('ui.batchActionFailedValue', { value1: (actionText) })))
+            throw new Error(
+              String(result?.message || uiText('ui.batchActionFailedValue', { value1: action }))
+            )
           }
           await loadThunderstoreInstalledList()
           $message.success(
-            uiMessage('ui.batchActionValueCompleteProcessedValueMods', { value1: (actionText), value2: (Number(result?.changedCount || 0)) })
+            uiMessage('ui.batchActionValueCompleteProcessedValueMods', {
+              value1: action,
+              value2: Number(result?.changedCount || 0)
+            })
           )
         } catch (error) {
-          console.error(`批量${actionText} Thunderstore 模组失败`, error)
-          $message.error(uiMessage('ui.batchActionValueFailedValue', { value1: (actionText), value2: (String(error?.message || uiText('ui.tryAgainLater'))) }))
+          console.error(`批量${enable ? '启用' : '禁用'} Thunderstore 模组失败`, error)
+          $message.error(
+            uiMessage('ui.batchActionValueFailedValue', {
+              value1: action,
+              value2: String(error?.message || uiText('ui.tryAgainLater'))
+            })
+          )
         }
       }
     })
@@ -3558,18 +3488,8 @@ export function useModManagementController() {
     return !!ficsitOperationLoadingMap.value[Number(id || 0)]
   }
 
-  function setFicsitOperationLoading(id = 0, loading = false) {
-    const safeId = Number(id || 0)
-    if (!safeId) return
-    const next = {
-      ...ficsitOperationLoadingMap.value
-    }
-    if (loading) {
-      next[safeId] = true
-    } else {
-      delete next[safeId]
-    }
-    ficsitOperationLoadingMap.value = next
+  function setFicsitOperationLoading(value, loading = false) {
+    setSourceOperationLoading(ficsitOperationLoadingMap, Number(value || 0), loading)
   }
 
   async function loadFicsitInstalledList() {
@@ -3633,42 +3553,22 @@ export function useModManagementController() {
     }
   }
 
-  function setFicsitUpdating(id = 0, loading = false) {
-    const safeId = toSafeId(id)
-    if (!safeId) return
-    const next = { ...ficsitUpdatingMap.value }
-    if (loading) {
-      next[safeId] = true
-    } else {
-      delete next[safeId]
-    }
-    ficsitUpdatingMap.value = next
+  function setFicsitUpdating(value, loading = false) {
+    setSourceOperationLoading(ficsitUpdatingMap, toSafeId(value), loading)
   }
 
   async function uninstallFicsitModItem(item) {
-    const id = Number(item?.id || 0)
-    if (!id) return
-    const blockedReason = resolveFicsitUninstallBlockedReason(item)
-    if (blockedReason) {
-      $message.warning(blockedReason)
-      return
-    }
-
-    setFicsitOperationLoading(id, true)
-    try {
-      const result = await uninstallFicsitMod({ id })
-      if (result?.success) {
-        $message.success(result?.message || '已卸载模组')
-        await loadFicsitInstalledList()
-      } else {
-        $message.warning(result?.message || '卸载失败')
-      }
-    } catch (error) {
-      console.error('卸载 Ficsit 模组失败', error)
-      $message.error(uiMessage('ui.couldNotUninstallFicsitMod'))
-    } finally {
-      setFicsitOperationLoading(id, false)
-    }
+    return runSourceUninstall(item, {
+      id: (row) => Number(row?.id || 0),
+      isBusy: (id) => ficsitOperationLoadingMap.value[id],
+      blockedReason: resolveFicsitUninstallBlockedReason,
+      setLoading: setFicsitOperationLoading,
+      execute: (_item, id) => uninstallFicsitMod({ id }),
+      refresh: loadFicsitInstalledList,
+      warnOnFailure: true,
+      errorMessage: () => uiMessage('ui.couldNotUninstallFicsitMod'),
+      message: $message
+    })
   }
 
   function uninstallFicsitModConfirm(item) {
@@ -3678,86 +3578,81 @@ export function useModManagementController() {
       return
     }
 
-    openClientConfirmDialog({
-      tone: 'danger',
-      toneLabel: '删除确认',
-      get title() { return uiText('ui.deleteThisMod') },
-      subtitle: resolveModDisplayName(item),
-      get description() { return uiText('ui.thisFicsitModWillBeRemovedFromTheCurrentGame') },
-      get confirmText() { return uiText('ui.confirmDeletion') },
-      get cancelText() { return uiText('ui.keepMod') },
-      focusAction: 'cancel',
-      tags: [buildConfirmTag('Ficsit', 'default')],
-      details: [buildConfirmDetail('模组名称', resolveModDisplayName(item))],
-      impacts: [
-        buildConfirmImpact('当前游戏将不再加载这个模组。'),
-        buildConfirmImpact('如需恢复，需要重新安装该模组。', 'danger')
-      ],
-      onConfirm() {
+    confirmSourceUninstall({
+      open: openClientConfirmDialog,
+      batch: false,
+      getScope: () => buildSourceOperationScope(getManagedSourceProfileValue(SOURCE_TYPE.FICSIT)),
+      describe: () => ({
+        get title() {
+          return uiText('ui.deleteThisMod')
+        },
+        subtitle: resolveModDisplayName(item),
+        get description() {
+          return uiText('ui.thisFicsitModWillBeRemovedFromTheCurrentGame')
+        },
+        tags: [buildConfirmTag('Ficsit', 'default')],
+        details: [buildConfirmDetail(uiText('modOperations.modName'), resolveModDisplayName(item))],
+        impacts: [
+          buildConfirmImpact(uiText('modOperations.notLoadedInGame')),
+          buildConfirmImpact(uiText('modOperations.reinstall'), 'danger')
+        ]
+      }),
+      execute: () => {
         return uninstallFicsitModItem(item)
       }
     })
   }
 
   function toggleFicsitAll(enable = true) {
-    if (!ficsitInstalledList.value.length) {
+    const targetList = [...ficsitInstalledList.value]
+    if (!targetList.length) {
       $message.warning(uiMessage('ui.thisSourceHasNoModsAvailableForThisAction'))
       return
     }
     const profileName = getManagedSourceProfileValue(SOURCE_TYPE.FICSIT)
-
-    openClientConfirmDialog({
-      tone: enable ? 'default' : 'warning',
-      toneLabel: uiText('ui.batchActionValue', { value1: (enable ? uiText('ui.enable') : uiText('ui.disable')) }),
-      title: uiText('ui.applyValueToAllFicsitModsInProfileValue', { value1: (enable ? uiText('ui.enable') : uiText('ui.disable')), value2: (profileName) }),
-      subtitle: uiText('ui.valueMods', { value1: (ficsitInstalledList.value.length) }),
-      description: uiText('ui.applyValueToAllFicsitModsInTheCurrentProfile', { value1: (enable ? uiText('ui.enable') : uiText('ui.disable')) }),
-      confirmText: uiText('ui.confirmValue', { value1: (enable ? uiText('ui.enable') : uiText('ui.disable')) }),
-      get cancelText() { return uiText('ui.cancel') },
-      tags: [
-        buildConfirmTag('Ficsit', 'default'),
-        buildConfirmTag(
-          uiText('ui.valueMods', { value1: (ficsitInstalledList.value.length) }),
-          enable ? 'success' : 'warning'
-        )
-      ],
-      details: [
-        buildConfirmDetail('管理配置', profileName),
-        buildConfirmDetail('目标操作', uiText('ui.batchActionValue', { value1: (enable ? uiText('ui.enable') : uiText('ui.disable')) }))
-      ],
-      impacts: [
-        buildConfirmImpact(
-          enable ? '未启用的模组会被统一启用。' : '已启用的模组会被统一禁用。',
-          enable ? 'success' : 'warning'
-        ),
-        buildConfirmImpact('已经处于目标状态的模组会被自动跳过。')
-      ],
-      async onConfirm() {
-        ficsitLoading.value = true
-        try {
-          if (!enable) {
-            const result = await runProtectedBulkModAction(ficsitInstalledList.value, 'disable')
-            await loadFicsitInstalledList()
-            showBulkModActionResult(result, '禁用')
-            return
-          }
-          let failed = 0
-          for (const item of ficsitInstalledList.value) {
-            if (enable && item.installState === 1) continue
-            if (!enable && item.installState === 0) continue
-            const result = await setFicsitModEnabled({ id: item.id, enabled: enable })
-            if (!result?.success) {
-              failed += 1
-            }
-          }
+    confirmSourceBulkToggle({
+      open: openClientConfirmDialog,
+      build: { tag: buildConfirmTag, detail: buildConfirmDetail, impact: buildConfirmImpact },
+      enable,
+      sourceLabel: 'Ficsit',
+      profileName,
+      count: targetList.length,
+      getScope: () => buildSourceOperationScope(getManagedSourceProfileValue(SOURCE_TYPE.FICSIT)),
+      loading: ficsitLoading,
+      describe: (action) => ({
+        title: uiText('ui.applyValueToAllFicsitModsInProfileValue', {
+          value1: action,
+          value2: profileName
+        }),
+        subtitle: uiText('ui.valueMods', { value1: targetList.length }),
+        description: uiText('ui.applyValueToAllFicsitModsInTheCurrentProfile', { value1: action })
+      }),
+      async execute() {
+        const action = uiText(enable ? 'ui.enable' : 'ui.disable')
+        if (!enable) {
+          const result = await runProtectedBulkModAction(targetList, 'disable')
           await loadFicsitInstalledList()
-          if (failed > 0) {
-            $message.warning(uiMessage('ui.batchActionValueCompleteValueModsWereNotProcessed', { value1: (enable ? uiText('ui.enable') : uiText('ui.disable')), value2: (failed) }))
-          } else {
-            $message.success(uiMessage('ui.batchActionValueComplete', { value1: (enable ? uiText('ui.enable') : uiText('ui.disable')) }))
+          showBulkModActionResult(result, action)
+          return
+        }
+        let failed = 0
+        for (const item of targetList) {
+          if (item.installState === 1) continue
+          const result = await setFicsitModEnabled({ id: item.id, enabled: true })
+          if (!result?.success) {
+            failed += 1
           }
-        } finally {
-          ficsitLoading.value = false
+        }
+        await loadFicsitInstalledList()
+        if (failed > 0) {
+          $message.warning(
+            uiMessage('ui.batchActionValueCompleteValueModsWereNotProcessed', {
+              value1: action,
+              value2: failed
+            })
+          )
+        } else {
+          $message.success(uiMessage('ui.batchActionValueComplete', { value1: action }))
         }
       }
     })
@@ -3770,37 +3665,45 @@ export function useModManagementController() {
     }
     const profileName = getManagedSourceProfileValue(SOURCE_TYPE.FICSIT)
 
-    openClientConfirmDialog({
-      tone: 'danger',
-      toneLabel: '批量删除',
-      title: uiText('ui.deleteAllFicsitModsInProfileValue', { value1: (profileName) }),
-      subtitle: uiText('ui.valueMods', { value1: (ficsitInstalledList.value.length) }),
-      get description() { return uiText('ui.thisBatchOperationRemovesEveryFicsitModInTheCurrent') },
-      get confirmText() { return uiText('ui.deleteAll') },
-      get cancelText() { return uiText('ui.cancel') },
-      focusAction: 'cancel',
-      tags: [
-        buildConfirmTag('Ficsit', 'default'),
-        buildConfirmTag(uiText('ui.valueMods', { value1: (ficsitInstalledList.value.length) }), 'danger')
-      ],
-      details: [
-        buildConfirmDetail('管理配置', profileName),
-        buildConfirmDetail('模组数量', uiText('ui.valueItems', { value1: (ficsitInstalledList.value.length) }))
-      ],
-      impacts: [
-        buildConfirmImpact(uiText('ui.allFicsitModsInProfileValueWillBeRemoved', { value1: (profileName) }), 'danger'),
-        buildConfirmImpact('删除完成后不会自动恢复。', 'danger')
-      ],
-      async onConfirm() {
-        ficsitLoading.value = true
-        try {
-          const result = await runProtectedBulkModAction(ficsitInstalledList.value, 'delete')
-          await loadFicsitInstalledList()
-          showBulkModActionResult(result, '删除')
-        } finally {
-          ficsitLoading.value = false
-        }
-      }
+    confirmSourceUninstall({
+      open: openClientConfirmDialog,
+      batch: true,
+      getScope: () => buildSourceOperationScope(getManagedSourceProfileValue(SOURCE_TYPE.FICSIT)),
+      describe: () => ({
+        title: uiText('ui.deleteAllFicsitModsInProfileValue', { value1: profileName }),
+        subtitle: uiText('ui.valueMods', { value1: ficsitInstalledList.value.length }),
+        get description() {
+          return uiText('ui.thisBatchOperationRemovesEveryFicsitModInTheCurrent')
+        },
+        tags: [
+          buildConfirmTag('Ficsit', 'default'),
+          buildConfirmTag(
+            uiText('ui.valueMods', { value1: ficsitInstalledList.value.length }),
+            'danger'
+          )
+        ],
+        details: [
+          buildConfirmDetail(uiText('modOperations.managedProfile'), profileName),
+          buildConfirmDetail(
+            uiText('modOperations.modCount'),
+            uiText('ui.valueItems', { value1: ficsitInstalledList.value.length })
+          )
+        ],
+        impacts: [
+          buildConfirmImpact(
+            uiText('ui.allFicsitModsInProfileValueWillBeRemoved', { value1: profileName }),
+            'danger'
+          ),
+          buildConfirmImpact(uiText('modOperations.noAutoRestore'), 'danger')
+        ]
+      }),
+      execute: () =>
+        runSourceBulkUninstall(ficsitInstalledList.value, {
+          loading: ficsitLoading,
+          execute: (items) => runProtectedBulkModAction(items, 'delete'),
+          refresh: loadFicsitInstalledList,
+          showResult: (result) => showBulkModActionResult(result, uiText('ui.delete'))
+        })
     })
   }
 
@@ -3882,18 +3785,8 @@ export function useModManagementController() {
     return !!nexusOperationLoadingMap.value[Number(id || 0)]
   }
 
-  function setNexusOperationLoading(id = 0, loading = false) {
-    const safeId = Number(id || 0)
-    if (!safeId) return
-    const next = {
-      ...nexusOperationLoadingMap.value
-    }
-    if (loading) {
-      next[safeId] = true
-    } else {
-      delete next[safeId]
-    }
-    nexusOperationLoadingMap.value = next
+  function setNexusOperationLoading(value, loading = false) {
+    setSourceOperationLoading(nexusOperationLoadingMap, Number(value || 0), loading)
   }
 
   async function loadNexusInstalledList() {
@@ -3982,7 +3875,7 @@ export function useModManagementController() {
     sendIpc('openSpecifyPath', sourceFileEntry.path)
   }
 
-  function openNexusSourcePage(item = {}) {
+  function openManagedSourcePage(item = {}) {
     const url = String(item?.sourcePageUrl || item?.downloadUrl || '').trim()
     if (!url) {
       $message.warning(uiMessage('ui.thisModHasNoSourceURLToOpen'))
@@ -3990,6 +3883,9 @@ export function useModManagementController() {
     }
     sendIpc('openBrowse', { url })
   }
+function openNexusSourcePage(item = {}) {
+  return openManagedSourcePage(item)
+}
 
   function buildRuleManagedExecutableLaunchPayload(item = {}) {
     const launchPath = String(item?.enableExecutablePath || '').trim()
@@ -4074,32 +3970,17 @@ export function useModManagementController() {
   }
 
   async function uninstallNexusModItem(item = {}) {
-    const id = Number(item?.id || 0)
-    if (!id) return
-    if (String(item?.uninstallBlockedReason || '').trim()) {
-      $message.warning(String(item?.uninstallBlockedReason || '').trim())
-      return
-    }
-
-    setNexusOperationLoading(id, true)
-    try {
-      const result = await uninstallNexusModByIdService({ id, recordOnly: item.canRemoveRecordOnly === true })
-      if (!result?.success) {
-        throw new Error(String(result?.message || uiText('ui.uninstallFailed')))
-      }
-      const messageText = String(result?.message || '已卸载模组')
-      if (result?.warning) {
-        $message.warning(messageText)
-      } else {
-        $message.success(messageText)
-      }
-      await loadNexusInstalledList()
-    } catch (error) {
-      console.error('卸载 Nexus 模组失败', error)
-      $message.error(String(error?.message || '卸载失败'))
-    } finally {
-      setNexusOperationLoading(id, false)
-    }
+    return runSourceUninstall(item, {
+      id: (row) => Number(row?.id || 0),
+      isBusy: (id) => nexusOperationLoadingMap.value[id],
+      blockedReason: (row) => String(row?.uninstallBlockedReason || '').trim(),
+      setLoading: setNexusOperationLoading,
+      execute: (row, id) =>
+        uninstallNexusModByIdService({ id, recordOnly: row.canRemoveRecordOnly === true }),
+      refresh: loadNexusInstalledList,
+      showWarning: true,
+      message: $message
+    })
   }
 
   function uninstallNexusModConfirm(item = {}) {
@@ -4108,40 +3989,57 @@ export function useModManagementController() {
     if (blockedReason) {
       openClientConfirmDialog({
         tone: 'warning',
-        toneLabel: '删除受限',
-        get title() { return uiText('ui.thisModCannotBeDeletedRightNow') },
+        toneLabel: uiText('modOperations.restricted'),
+        get title() {
+          return uiText('ui.thisModCannotBeDeletedRightNow')
+        },
         subtitle: resolveModDisplayName(item),
         description: blockedReason,
-        get confirmText() { return uiText('ui.gotItVariant2') },
+        get confirmText() {
+          return uiText('ui.gotItVariant2')
+        },
         showCancel: false,
         closeOnMask: false,
-        tags: [buildConfirmTag('Nexus', 'default'), buildConfirmTag('受保护依赖', 'warning')],
-        details: [buildConfirmDetail('当前状态', '删除受限')],
-        impacts: [buildConfirmImpact('请先处理关联依赖后再尝试删除。', 'warning')]
+        tags: [
+          buildConfirmTag('Nexus', 'default'),
+          buildConfirmTag(uiText('modOperations.protectedDependency'), 'warning')
+        ],
+        details: [
+          buildConfirmDetail(uiText('modOperations.currentState'), uiText('modOperations.restricted'))
+        ],
+        impacts: [buildConfirmImpact(uiText('modOperations.resolveDependencies'), 'warning')]
       })
       return
     }
 
     const confirmContent = String(item?.uninstallConfirmText || '').trim()
-    openClientConfirmDialog({
-      tone: 'danger',
-      toneLabel: '删除确认',
-      title: recordOnly ? uiText('ui.removeThisModInstallationRecord') : uiText('ui.deleteThisMod'),
-      subtitle: resolveModDisplayName(item),
-      description: recordOnly ? uiText('ui.theGameFolderIsMissingOnlyTheInstallationRecordWill') : confirmContent || uiText('ui.thisNexusModWillBeRemovedFromTheInstalledList'),
-      confirmText: recordOnly ? uiText('tools.removeRecord') : uiText('ui.confirmDeletion'),
-      get cancelText() { return uiText('ui.keepMod') },
-      focusAction: 'cancel',
-      tags: [buildConfirmTag('Nexus', 'default')],
-      details: [
-        buildConfirmDetail('模组名称', resolveModDisplayName(item)),
-        buildConfirmDetail('域名', resolvedNexusDomainName.value)
-      ],
-      impacts: [
-        buildConfirmImpact('当前模组会从已安装列表中移除。', 'danger'),
-        buildConfirmImpact(recordOnly ? '源文件、下载缓存和备份不会删除，也不会重新创建游戏目录。' : '删除完成后不会自动恢复，需要重新安装。', 'danger')
-      ],
-      onConfirm() {
+    confirmSourceUninstall({
+      open: openClientConfirmDialog,
+      batch: false,
+      getScope: () => buildSourceOperationScope(getManagedSourceProfileValue(SOURCE_TYPE.NEXUS)),
+      describe: () => ({
+        title: recordOnly ? uiText('ui.removeThisModInstallationRecord') : uiText('ui.deleteThisMod'),
+        subtitle: resolveModDisplayName(item),
+        description: recordOnly
+          ? uiText('ui.theGameFolderIsMissingOnlyTheInstallationRecordWill')
+          : confirmContent || uiText('ui.thisNexusModWillBeRemovedFromTheInstalledList'),
+        confirmText: recordOnly ? uiText('tools.removeRecord') : uiText('ui.confirmDeletion'),
+        tags: [buildConfirmTag('Nexus', 'default')],
+        details: [
+          buildConfirmDetail(uiText('modOperations.modName'), resolveModDisplayName(item)),
+          buildConfirmDetail(uiText('modOperations.domain'), resolvedNexusDomainName.value)
+        ],
+        impacts: [
+          buildConfirmImpact(uiText('modOperations.removedFromList'), 'danger'),
+          buildConfirmImpact(
+            recordOnly
+              ? uiText('modOperations.recordOnly')
+              : uiText('modOperations.reinstallAfterDeletion'),
+            'danger'
+          )
+        ]
+      }),
+      execute: () => {
         return uninstallNexusModItem(item)
       }
     })
@@ -4153,15 +4051,17 @@ export function useModManagementController() {
       return
     }
     const profileName = getManagedSourceProfileValue(SOURCE_TYPE.NEXUS)
-
     const sourceList = nexusInstalledList.value.filter((item) =>
       enable ? !item.isActive : !!item.isActive
     )
     if (!sourceList.length) {
-      $message.warning(uiMessage('ui.noNexusModsInThisProfileAreAvailableForValue', { value1: (enable ? uiText('ui.enable') : uiText('ui.disable')) }))
+      $message.warning(
+        uiMessage('ui.noNexusModsInThisProfileAreAvailableForValue', {
+          value1: enable ? uiText('ui.enable') : uiText('ui.disable')
+        })
+      )
       return
     }
-
     // 批量禁用时：先禁用普通模组，再禁用默认依赖，避免后端因“默认依赖仍被使用”拦截。
     const targetList = enable
       ? sourceList
@@ -4171,78 +4071,103 @@ export function useModManagementController() {
           return leftDefault - rightDefault
         })
     const defaultDependencyCount = targetList.filter((item) => !!item?.isDefaultDependency).length
-
-    openClientConfirmDialog({
-      tone: enable ? 'default' : 'warning',
-      toneLabel: uiText('ui.batchActionValue', { value1: (enable ? uiText('ui.enable') : uiText('ui.disable')) }),
-      title: uiText('ui.applyValueToNexusModsInProfileValue', { value1: (enable ? uiText('ui.enable') : uiText('ui.disable')), value2: (profileName) }),
-      subtitle: uiText('ui.valueModsValue', { value1: (targetList.length), value2: (defaultDependencyCount > 0 ? `，含 ${defaultDependencyCount} 个默认依赖` : '') }),
-      description: enable
-        ? uiText('ui.thisEnablesAllNexusModsInTheCurrentProfile')
-        : uiText('ui.thisDisablesAllNexusModsInTheCurrentProfileIncluding'),
-      confirmText: uiText('ui.confirmValue', { value1: (enable ? uiText('ui.enable') : uiText('ui.disable')) }),
-      get cancelText() { return uiText('ui.cancel') },
-      tags: [
-        buildConfirmTag('Nexus', 'default'),
-        buildConfirmTag(uiText('ui.valueMods', { value1: (targetList.length) }), enable ? 'success' : 'warning'),
-        defaultDependencyCount > 0
-          ? buildConfirmTag(uiText('ui.valueDefaultDependencies', { value1: (defaultDependencyCount) }), 'warning')
-          : null
-      ],
-      details: [
-        buildConfirmDetail('管理配置', profileName),
-        buildConfirmDetail('目标操作', uiText('ui.batchActionValue', { value1: (enable ? uiText('ui.enable') : uiText('ui.disable')) })),
-        buildConfirmDetail('处理模组', uiText('ui.valueItems', { value1: (targetList.length) })),
-        defaultDependencyCount > 0
-          ? buildConfirmDetail('包含默认依赖', uiText('ui.valueItems', { value1: (defaultDependencyCount) }))
-          : null
-      ],
-      impacts: [
-        buildConfirmImpact(
-          enable
-            ? '未启用的模组会被批量启用。'
-            : '已启用的模组会被批量禁用，包括默认依赖和受保护模组。',
-          enable ? 'success' : 'warning'
-        ),
-        !enable && defaultDependencyCount > 0
-          ? buildConfirmImpact(
-              '默认依赖会在普通模组之后处理，避免仍被引用导致禁用失败。',
-              'warning'
-            )
-          : null
-      ],
-      async onConfirm() {
-        nexusBatchLoading.value = true
-        const failedItems = []
-        try {
-          if (!enable) {
-            const result = await runProtectedBulkModAction(targetList, 'disable')
-            await loadNexusInstalledList()
-            showBulkModActionResult(result, '禁用')
-            return
-          }
-          for (const item of targetList) {
-            const result = await toggleNexusModStateService({
-              id: Number(item?.id || 0),
-              isActive: enable
-            })
-            if (!result?.success) {
-              failedItems.push({
-                name: resolveModDisplayName(item),
-                message: String(result?.message || uiText('ui.operationFailedVariant2'))
-              })
-            }
-          }
+    confirmSourceBulkToggle({
+      open: openClientConfirmDialog,
+      build: { tag: buildConfirmTag, detail: buildConfirmDetail, impact: buildConfirmImpact },
+      enable,
+      sourceLabel: 'Nexus',
+      profileName,
+      count: targetList.length,
+      getScope: () => buildSourceOperationScope(getManagedSourceProfileValue(SOURCE_TYPE.NEXUS)),
+      loading: nexusBatchLoading,
+      describe: (action) => ({
+        title: uiText('ui.applyValueToNexusModsInProfileValue', {
+          value1: action,
+          value2: profileName
+        }),
+        subtitle: uiText('ui.valueModsValue', {
+          value1: targetList.length,
+          value2:
+            defaultDependencyCount > 0
+              ? uiText('modOperations.includingDefaultDependencies', {
+                  count: defaultDependencyCount
+                })
+              : ''
+        }),
+        description: enable
+          ? uiText('ui.thisEnablesAllNexusModsInTheCurrentProfile')
+          : uiText('ui.thisDisablesAllNexusModsInTheCurrentProfileIncluding'),
+        tags:
+          defaultDependencyCount > 0
+            ? [
+                buildConfirmTag(
+                  uiText('ui.valueDefaultDependencies', { value1: defaultDependencyCount }),
+                  'warning'
+                )
+              ]
+            : [],
+        details: [
+          buildConfirmDetail(
+            uiText('modOperations.modsToProcess'),
+            uiText('ui.valueItems', { value1: targetList.length })
+          ),
+          defaultDependencyCount > 0
+            ? buildConfirmDetail(
+                uiText('modOperations.includesDependencies'),
+                uiText('ui.valueItems', { value1: defaultDependencyCount })
+              )
+            : null
+        ],
+        impacts: [
+          buildConfirmImpact(
+            uiText(
+              enable
+                ? 'modOperations.inactiveWillBeEnabled'
+                : 'modOperations.activeWillBeDisabledIncludingProtected'
+            ),
+            enable ? 'success' : 'warning'
+          ),
+          !enable && defaultDependencyCount > 0
+            ? buildConfirmImpact(uiText('modOperations.defaultDependenciesLast'), 'warning')
+            : null
+        ]
+      }),
+      async execute() {
+        const action = uiText(enable ? 'ui.enable' : 'ui.disable')
+        if (!enable) {
+          const result = await runProtectedBulkModAction(targetList, 'disable')
           await loadNexusInstalledList()
-          if (failedItems.length > 0) {
-            $message.warning(
-              uiMessage('ui.batchActionValueCompleteValueFailedValueValue', { value1: (enable ? uiText('ui.enable') : uiText('ui.disable')), value2: (failedItems.length), value3: (failedItems[0]?.name || ''), value4: (failedItems.length > 1 ? uiText('ui.andValueOthers', { value1: (failedItems.length) }) : '') })
-            )
-          } else {
-            $message.success(uiMessage('ui.batchActionValueComplete', { value1: (enable ? uiText('ui.enable') : uiText('ui.disable')) }))
+          showBulkModActionResult(result, action)
+          return
+        }
+        const failedItems = []
+        for (const item of targetList) {
+          const result = await toggleNexusModStateService({
+            id: Number(item?.id || 0),
+            isActive: enable
+          })
+          if (!result?.success) {
+            failedItems.push({
+              name: resolveModDisplayName(item),
+              message: String(result?.message || uiText('ui.operationFailedVariant2'))
+            })
           }
-        } finally {
-          nexusBatchLoading.value = false
+        }
+        await loadNexusInstalledList()
+        if (failedItems.length > 0) {
+          $message.warning(
+            uiMessage('ui.batchActionValueCompleteValueFailedValueValue', {
+              value1: action,
+              value2: failedItems.length,
+              value3: failedItems[0]?.name || '',
+              value4:
+                failedItems.length > 1
+                  ? uiText('ui.andValueOthers', { value1: failedItems.length })
+                  : ''
+            })
+          )
+        } else {
+          $message.success(uiMessage('ui.batchActionValueComplete', { value1: action }))
         }
       }
     })
@@ -4259,51 +4184,64 @@ export function useModManagementController() {
     const defaultDependencyList = targetList.filter((item) => !!item?.isDefaultDependency)
     const recordOnlyCount = targetList.filter((item) => item.canRemoveRecordOnly === true).length
 
-    openClientConfirmDialog({
-      tone: 'danger',
-      toneLabel: '批量删除',
-      title: uiText('ui.deleteAllNexusModsInProfileValue', { value1: (profileName) }),
-      subtitle:
-        defaultDependencyList.length > 0
-          ? uiText('ui.valueModsIncludingValueDefaultDependencies', { value1: (targetList.length), value2: (defaultDependencyList.length) })
-          : uiText('ui.valueMods', { value1: (targetList.length) }),
-      description: recordOnlyCount > 0
-        ? uiText('ui.theGameFoldersForValueModsAreMissingOnlyTheir', { value1: (recordOnlyCount) })
-        : uiText('ui.thisBatchOperationRemovesAllNexusModsAndDefaultDependencies'),
-      get confirmText() { return uiText('ui.deleteAll') },
-      get cancelText() { return uiText('ui.cancel') },
-      focusAction: 'cancel',
-      tags: [
-        buildConfirmTag('Nexus', 'default'),
-        buildConfirmTag(uiText('ui.valueMods', { value1: (targetList.length) }), 'danger'),
-        defaultDependencyList.length > 0
-          ? buildConfirmTag(uiText('ui.valueDefaultDependencies', { value1: (defaultDependencyList.length) }), 'warning')
-          : null
-      ],
-      details: [
-        buildConfirmDetail('管理配置', profileName),
-        buildConfirmDetail('删除模组', uiText('ui.valueItems', { value1: (targetList.length) })),
-        defaultDependencyList.length > 0
-          ? buildConfirmDetail('包含默认依赖', uiText('ui.valueItems', { value1: (defaultDependencyList.length) }))
-          : null
-      ],
-      impacts: [
-        buildConfirmImpact(uiText('ui.allNexusModsInProfileValueWillBeRemoved', { value1: (profileName) }), 'danger'),
-        defaultDependencyList.length > 0
-          ? buildConfirmImpact('默认依赖也会被一起移除，不会自动保留。', 'warning')
-          : null,
-        buildConfirmImpact('删除完成后不会自动恢复。', 'danger')
-      ],
-      async onConfirm() {
-        nexusBatchLoading.value = true
-        try {
-          const result = await runProtectedBulkModAction(targetList, 'delete')
-          await loadNexusInstalledList()
-          showBulkModActionResult(result, '删除')
-        } finally {
-          nexusBatchLoading.value = false
-        }
-      }
+    confirmSourceUninstall({
+      open: openClientConfirmDialog,
+      batch: true,
+      getScope: () => buildSourceOperationScope(getManagedSourceProfileValue(SOURCE_TYPE.NEXUS)),
+      describe: () => ({
+        title: uiText('ui.deleteAllNexusModsInProfileValue', { value1: profileName }),
+        subtitle:
+          defaultDependencyList.length > 0
+            ? uiText('ui.valueModsIncludingValueDefaultDependencies', {
+                value1: targetList.length,
+                value2: defaultDependencyList.length
+              })
+            : uiText('ui.valueMods', { value1: targetList.length }),
+        description:
+          recordOnlyCount > 0
+            ? uiText('ui.theGameFoldersForValueModsAreMissingOnlyTheir', { value1: recordOnlyCount })
+            : uiText('ui.thisBatchOperationRemovesAllNexusModsAndDefaultDependencies'),
+        tags: [
+          buildConfirmTag('Nexus', 'default'),
+          buildConfirmTag(uiText('ui.valueMods', { value1: targetList.length }), 'danger'),
+          defaultDependencyList.length > 0
+            ? buildConfirmTag(
+                uiText('ui.valueDefaultDependencies', { value1: defaultDependencyList.length }),
+                'warning'
+              )
+            : null
+        ],
+        details: [
+          buildConfirmDetail(uiText('modOperations.managedProfile'), profileName),
+          buildConfirmDetail(
+            uiText('modOperations.deleteMods'),
+            uiText('ui.valueItems', { value1: targetList.length })
+          ),
+          defaultDependencyList.length > 0
+            ? buildConfirmDetail(
+                uiText('modOperations.includesDependencies'),
+                uiText('ui.valueItems', { value1: defaultDependencyList.length })
+              )
+            : null
+        ],
+        impacts: [
+          buildConfirmImpact(
+            uiText('ui.allNexusModsInProfileValueWillBeRemoved', { value1: profileName }),
+            'danger'
+          ),
+          defaultDependencyList.length > 0
+            ? buildConfirmImpact(uiText('modOperations.dependenciesRemoved'), 'warning')
+            : null,
+          buildConfirmImpact(uiText('modOperations.noAutoRestore'), 'danger')
+        ]
+      }),
+      execute: () =>
+        runSourceBulkUninstall(targetList, {
+          loading: nexusBatchLoading,
+          execute: (items) => runProtectedBulkModAction(items, 'delete'),
+          refresh: loadNexusInstalledList,
+          showResult: (result) => showBulkModActionResult(result, uiText('ui.delete'))
+        })
     })
   }
 
@@ -4317,16 +4255,8 @@ export function useModManagementController() {
     })
   }
 
-  function setNexusUpdating(id = 0, loading = false) {
-    const safeId = toSafeId(id)
-    if (!safeId) return
-    const next = { ...nexusUpdatingMap.value }
-    if (loading) {
-      next[safeId] = true
-    } else {
-      delete next[safeId]
-    }
-    nexusUpdatingMap.value = next
+  function setNexusUpdating(value, loading = false) {
+    setSourceOperationLoading(nexusUpdatingMap, toSafeId(value), loading)
   }
 
   function safeParseArray(value = null) {
@@ -4483,28 +4413,12 @@ export function useModManagementController() {
     }
   }
 
-  function setModioOperationLoading(id = 0, loading = false) {
-    const safeId = toSafeId(id)
-    if (!safeId) return
-    const next = { ...modioOperationLoadingMap.value }
-    if (loading) {
-      next[safeId] = true
-    } else {
-      delete next[safeId]
-    }
-    modioOperationLoadingMap.value = next
+  function setModioOperationLoading(value, loading = false) {
+    setSourceOperationLoading(modioOperationLoadingMap, toSafeId(value), loading)
   }
 
-  function setModioUpdating(id = 0, loading = false) {
-    const safeId = toSafeId(id)
-    if (!safeId) return
-    const next = { ...modioUpdatingMap.value }
-    if (loading) {
-      next[safeId] = true
-    } else {
-      delete next[safeId]
-    }
-    modioUpdatingMap.value = next
+  function setModioUpdating(value, loading = false) {
+    setSourceOperationLoading(modioUpdatingMap, toSafeId(value), loading)
   }
 
   async function loadModioInstalledList() {
@@ -4566,93 +4480,86 @@ export function useModManagementController() {
       return
     }
     const profileName = getManagedSourceProfileValue(SOURCE_TYPE.MODIO)
-
     const targetList = modioInstalledList.value.filter((item) =>
       enable ? !item.isActive : !!item.isActive
     )
     if (!targetList.length) {
-      $message.warning(uiMessage('ui.noModIoModsCurrentlyRequireValue', { value1: (enable ? uiText('ui.enable') : uiText('ui.disable')) }))
+      $message.warning(
+        uiMessage('ui.noModIoModsCurrentlyRequireValue', {
+          value1: enable ? uiText('ui.enable') : uiText('ui.disable')
+        })
+      )
       return
     }
-
-    return openClientConfirmDialog({
-      tone: enable ? 'default' : 'warning',
-      toneLabel: uiText('ui.batchActionValue', { value1: (enable ? uiText('ui.enable') : uiText('ui.disable')) }),
-      title: uiText('ui.applyValueToAllModIoModsInProfileValue', { value1: (enable ? uiText('ui.enable') : uiText('ui.disable')), value2: (profileName) }),
-      subtitle: uiText('ui.valueMods', { value1: (targetList.length) }),
-      description: uiText('ui.applyValueToAllModIoModsInTheCurrent', { value1: (enable ? uiText('ui.enable') : uiText('ui.disable')) }),
-      confirmText: uiText('ui.confirmValue', { value1: (enable ? uiText('ui.enable') : uiText('ui.disable')) }),
-      get cancelText() { return uiText('ui.cancel') },
-      tags: [
-        buildConfirmTag('Mod.io', 'default'),
-        buildConfirmTag(uiText('ui.valueItems', { value1: (targetList.length) }), enable ? 'success' : 'warning')
-      ],
-      details: [
-        buildConfirmDetail('管理配置', profileName),
-        buildConfirmDetail('目标操作', uiText('ui.batchActionValue', { value1: (enable ? uiText('ui.enable') : uiText('ui.disable')) }))
-      ],
-      impacts: [buildConfirmImpact('已经处于目标状态的模组会被自动跳过。')],
-      async onConfirm() {
-        modioBatchLoading.value = true
-        try {
-          if (!enable) {
-            const result = await runProtectedBulkModAction(targetList, 'disable')
-            await loadModioInstalledList()
-            showBulkModActionResult(result, '禁用')
-            return
-          }
-          for (const item of targetList) {
-            await toggleNexusModStateService({
-              id: toSafeId(item?.id),
-              isActive: enable
-            })
-          }
+    return confirmSourceBulkToggle({
+      open: openClientConfirmDialog,
+      build: { tag: buildConfirmTag, detail: buildConfirmDetail, impact: buildConfirmImpact },
+      enable,
+      sourceLabel: 'Mod.io',
+      profileName,
+      count: targetList.length,
+      getScope: () => buildSourceOperationScope(getManagedSourceProfileValue(SOURCE_TYPE.MODIO)),
+      loading: modioBatchLoading,
+      describe: (action) => ({
+        title: uiText('ui.applyValueToAllModIoModsInProfileValue', {
+          value1: action,
+          value2: profileName
+        }),
+        subtitle: uiText('ui.valueMods', { value1: targetList.length }),
+        description: uiText('ui.applyValueToAllModIoModsInTheCurrent', { value1: action })
+      }),
+      async execute() {
+        const action = uiText(enable ? 'ui.enable' : 'ui.disable')
+        if (!enable) {
+          const result = await runProtectedBulkModAction(targetList, 'disable')
           await loadModioInstalledList()
-          $message.success(uiMessage('ui.batchActionValueComplete', { value1: (enable ? uiText('ui.enable') : uiText('ui.disable')) }))
-        } finally {
-          modioBatchLoading.value = false
+          showBulkModActionResult(result, action)
+          return
         }
+        for (const item of targetList) {
+          await toggleNexusModStateService({
+            id: toSafeId(item?.id),
+            isActive: enable
+          })
+        }
+        await loadModioInstalledList()
+        $message.success(uiMessage('ui.batchActionValueComplete', { value1: action }))
       }
     })
   }
 
   async function uninstallModioModItem(item = {}) {
-    const id = toSafeId(item?.id)
-    if (!id) return
-
-    setModioOperationLoading(id, true)
-    try {
-      const result = await uninstallNexusModByIdService({ id })
-      if (!result?.success) {
-        throw new Error(String(result?.message || uiText('ui.uninstallFailed')))
-      }
-      $message.success(String(result?.message || '已卸载模组'))
-      await loadModioInstalledList()
-    } catch (error) {
-      console.error('卸载 Mod.io 模组失败', error)
-      $message.error(String(error?.message || '卸载失败'))
-    } finally {
-      setModioOperationLoading(id, false)
-    }
+    return runSourceUninstall(item, {
+      id: (row) => toSafeId(row?.id),
+      isBusy: (id) => modioOperationLoadingMap.value[id],
+      setLoading: setModioOperationLoading,
+      execute: (_row, id) => uninstallNexusModByIdService({ id }),
+      refresh: loadModioInstalledList,
+      message: $message
+    })
   }
 
   function uninstallModioModConfirm(item = {}) {
-    return openClientConfirmDialog({
-      tone: 'danger',
-      toneLabel: '删除确认',
-      get title() { return uiText('ui.deleteThisModIoMod') },
-      subtitle: resolveModDisplayName(item),
-      get description() { return uiText('ui.thisModIoModWillBeRemovedFromTheCurrent') },
-      get confirmText() { return uiText('ui.confirmDeletion') },
-      get cancelText() { return uiText('ui.keepMod') },
-      focusAction: 'cancel',
-      tags: [buildConfirmTag('Mod.io', 'default')],
-      details: [buildConfirmDetail('模组名称', resolveModDisplayName(item))],
-      impacts: [
-        buildConfirmImpact('当前游戏将不再加载这个模组。', 'danger'),
-        buildConfirmImpact('如需恢复，需要重新安装该模组。', 'danger')
-      ],
-      onConfirm() {
+    return confirmSourceUninstall({
+      open: openClientConfirmDialog,
+      batch: false,
+      getScope: () => buildSourceOperationScope(getManagedSourceProfileValue(SOURCE_TYPE.MODIO)),
+      describe: () => ({
+        get title() {
+          return uiText('ui.deleteThisModIoMod')
+        },
+        subtitle: resolveModDisplayName(item),
+        get description() {
+          return uiText('ui.thisModIoModWillBeRemovedFromTheCurrent')
+        },
+        tags: [buildConfirmTag('Mod.io', 'default')],
+        details: [buildConfirmDetail(uiText('modOperations.modName'), resolveModDisplayName(item))],
+        impacts: [
+          buildConfirmImpact(uiText('modOperations.notLoadedInGame'), 'danger'),
+          buildConfirmImpact(uiText('modOperations.reinstall'), 'danger')
+        ]
+      }),
+      execute: () => {
         return uninstallModioModItem(item)
       }
     })
@@ -4666,47 +4573,47 @@ export function useModManagementController() {
 
     const profileName = getManagedSourceProfileValue(SOURCE_TYPE.MODIO)
     const targetList = [...modioInstalledList.value]
-    return openClientConfirmDialog({
-      tone: 'danger',
-      toneLabel: '批量删除',
-      title: uiText('ui.deleteAllModIoModsInProfileValue', { value1: (profileName) }),
-      subtitle: uiText('ui.valueMods', { value1: (targetList.length) }),
-      get description() { return uiText('ui.thisBatchOperationRemovesEveryModIoModInThe') },
-      get confirmText() { return uiText('ui.deleteAll') },
-      get cancelText() { return uiText('ui.cancel') },
-      focusAction: 'cancel',
-      tags: [
-        buildConfirmTag('Mod.io', 'default'),
-        buildConfirmTag(uiText('ui.valueItems', { value1: (targetList.length) }), 'danger')
-      ],
-      details: [
-        buildConfirmDetail('管理配置', profileName),
-        buildConfirmDetail('模组数量', uiText('ui.valueItems', { value1: (targetList.length) }))
-      ],
-      impacts: [
-        buildConfirmImpact(uiText('ui.allModIoModsInProfileValueWillBeRemoved', { value1: (profileName) }), 'danger'),
-        buildConfirmImpact('删除完成后不会自动恢复。', 'danger')
-      ],
-      async onConfirm() {
-        modioBatchLoading.value = true
-        try {
-          const result = await runProtectedBulkModAction(targetList, 'delete')
-          await loadModioInstalledList()
-          showBulkModActionResult(result, '删除')
-        } finally {
-          modioBatchLoading.value = false
-        }
-      }
+    return confirmSourceUninstall({
+      open: openClientConfirmDialog,
+      batch: true,
+      getScope: () => buildSourceOperationScope(getManagedSourceProfileValue(SOURCE_TYPE.MODIO)),
+      describe: () => ({
+        title: uiText('ui.deleteAllModIoModsInProfileValue', { value1: profileName }),
+        subtitle: uiText('ui.valueMods', { value1: targetList.length }),
+        get description() {
+          return uiText('ui.thisBatchOperationRemovesEveryModIoModInThe')
+        },
+        tags: [
+          buildConfirmTag('Mod.io', 'default'),
+          buildConfirmTag(uiText('ui.valueItems', { value1: targetList.length }), 'danger')
+        ],
+        details: [
+          buildConfirmDetail(uiText('modOperations.managedProfile'), profileName),
+          buildConfirmDetail(
+            uiText('modOperations.modCount'),
+            uiText('ui.valueItems', { value1: targetList.length })
+          )
+        ],
+        impacts: [
+          buildConfirmImpact(
+            uiText('ui.allModIoModsInProfileValueWillBeRemoved', { value1: profileName }),
+            'danger'
+          ),
+          buildConfirmImpact(uiText('modOperations.noAutoRestore'), 'danger')
+        ]
+      }),
+      execute: () =>
+        runSourceBulkUninstall(targetList, {
+          loading: modioBatchLoading,
+          execute: (items) => runProtectedBulkModAction(items, 'delete'),
+          refresh: loadModioInstalledList,
+          showResult: (result) => showBulkModActionResult(result, uiText('ui.delete'))
+        })
     })
   }
 
   function openModioSourcePage(item = {}) {
-    const url = String(item?.sourcePageUrl || item?.downloadUrl || '').trim()
-    if (!url) {
-      $message.warning(uiMessage('ui.thisModHasNoSourceURLToOpen'))
-      return
-    }
-    sendIpc('openBrowse', { url })
+    return openManagedSourcePage(item)
   }
 
   async function loadActiveSourceData({

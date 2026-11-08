@@ -1,23 +1,5 @@
+import { toSafeText, toSafeNumber, toPlainJson } from '../../utils/values.js'
 const MAX_DEFAULT_CONFLICT_PATHS = 100
-
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || String(fallback ?? '').trim()
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
-
-function toPlainJson(value, fallback = {}) {
-  try {
-    const text = JSON.stringify(value ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
-}
 
 function buildConflictKey(endpointType = 0, deployDomain = '', targetRelativePath = '') {
   return `${toSafeNumber(endpointType)}::${toSafeText(deployDomain)}::${toSafeText(targetRelativePath)}`

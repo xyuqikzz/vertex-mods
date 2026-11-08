@@ -1,20 +1,12 @@
+import { toNullishFallbackText, toPlainJson } from '../../utils/values.js'
 const REFRESHABLE_PREFLIGHT_REASONS = new Set(['missing_archive', 'archive_not_found'])
 
 function toSafeText(value = '', fallback = '') {
-  return String(value ?? fallback).trim()
+  return toNullishFallbackText(value, fallback)
 }
 
 function toPlainObject(value = null) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : {}
-}
-
-function toPlainJson(value, fallback = {}) {
-  try {
-    const text = JSON.stringify(value ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
 }
 
 function buildArtifactPathMap(detail = {}) {

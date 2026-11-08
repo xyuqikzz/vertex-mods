@@ -1,3 +1,5 @@
+import { getErrorCode, isRetryableRequestError, runWithRetry } from '../../../shared/sources/network-retry.js'
+import { isPathInsideOrEqual } from '../../utils/path-boundary.js'
 import { nativeText } from '../../services/uiLanguage.js'
 import { replaceThunderstoreFiles, withThunderstoreProfileMutation } from '../../services/thunderstoreUpdateTransaction.js'
 import { assertThunderstoreChild } from '../../services/thunderstoreFileSafety.js'
@@ -39,25 +41,7 @@ const THUNDERSTORE_HTTP_HEADERS = {
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Vertex/1.0 Chrome/122.0.0.0 Safari/537.36',
   Accept: 'application/json, text/plain, */*'
 }
-const RETRYABLE_NETWORK_CODES = new Set([
-  'ECONNRESET',
-  'ETIMEDOUT',
-  'ECONNABORTED',
-  'EPIPE',
-  'EAI_AGAIN',
-  'ENOTFOUND',
-  'ECONNREFUSED',
-  'UND_ERR_SOCKET',
-  'UND_ERR_CONNECT_TIMEOUT'
-])
-const RETRYABLE_NETWORK_MESSAGES = [
-  'aborted',
-  'socket hang up',
-  'network error',
-  'timeout',
-  'timed out',
-  'connection reset'
-]
+
 const RETRYABLE_FILE_CODES = new Set(['EPERM', 'EBUSY', 'EACCES'])
 
 const SKIP_ROOT_FILES = new Set([
@@ -1186,13 +1170,6 @@ function normalizePathForCompare(filePath = '') {
     .toLowerCase()
 }
 
-function isPathInsideRoot(filePath, rootPath) {
-  const absFilePath = path.resolve(String(filePath || ''))
-  const absRootPath = path.resolve(String(rootPath || ''))
-  const normalizedRoot = `${absRootPath}${path.sep}`
-  return absFilePath === absRootPath || absFilePath.startsWith(normalizedRoot)
-}
-
 function clampPercent(value) {
   const num = Number(value || 0)
   if (!Number.isFinite(num)) {
@@ -1201,103 +1178,12 @@ function clampPercent(value) {
   return Math.max(0, Math.min(100, Math.round(num)))
 }
 
-function waitForMs(ms) {
-  return new Promise((resolve) => {
-    setTimeout(resolve, Math.max(0, Number(ms || 0)))
-  })
-}
-
-function getErrorStatusCode(error) {
-  const status = Number(error?.response?.status || error?.status || 0)
-  return Number.isFinite(status) ? status : 0
-}
-
-function getErrorCode(error) {
-  return String(error?.code || '')
-    .trim()
-    .toUpperCase()
-}
-
-function isRetryableStatusCode(status) {
-  const code = Number(status || 0)
-  if (code <= 0) {
-    return false
-  }
-
-  return code === 408 || code === 409 || code === 425 || code === 429 || code >= 500
-}
-
-function isRetryableRequestError(error) {
-  if (!error) {
-    return false
-  }
-
-  if (isRetryableStatusCode(getErrorStatusCode(error))) {
-    return true
-  }
-
-  const code = String(error?.code || '')
-    .trim()
-    .toUpperCase()
-  if (code && RETRYABLE_NETWORK_CODES.has(code)) {
-    return true
-  }
-
-  const message = String(error?.message || '')
-    .trim()
-    .toLowerCase()
-  if (!message) {
-    return false
-  }
-
-  return RETRYABLE_NETWORK_MESSAGES.some((keyword) => message.includes(keyword))
-}
-
 function isRetryableFileAccessError(error) {
   return RETRYABLE_FILE_CODES.has(getErrorCode(error))
 }
 
 function isRetryableDownloadError(error) {
   return isRetryableRequestError(error) || isRetryableFileAccessError(error)
-}
-
-async function runWithRetry(task, options = {}) {
-  const retries = Math.max(toSafeInteger(options?.retries), 0)
-  const maxAttempts = retries + 1
-  const baseDelayMs = Math.max(toSafeInteger(options?.baseDelayMs), 0)
-  const shouldRetry = typeof options?.shouldRetry === 'function' ? options.shouldRetry : () => false
-  const onRetry = typeof options?.onRetry === 'function' ? options.onRetry : null
-
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    try {
-      return await task({
-        attempt,
-        maxAttempts
-      })
-    } catch (error) {
-      const canRetry = attempt < maxAttempts && shouldRetry(error)
-      if (!canRetry) {
-        throw error
-      }
-
-      const delayMs = baseDelayMs > 0 ? baseDelayMs * attempt : 0
-      if (onRetry) {
-        onRetry({
-          attempt,
-          nextAttempt: attempt + 1,
-          maxAttempts,
-          delayMs,
-          error
-        })
-      }
-
-      if (delayMs > 0) {
-        await waitForMs(delayMs)
-      }
-    }
-  }
-
-  throw new Error('请求重试失败')
 }
 
 async function resolveDownloadArchivePath(tempOutputPath, outputPath) {
@@ -2064,7 +1950,7 @@ async function extractZipToTarget(zipPath, installRoot, onProgress, logContext =
       fallbackRootLevelRoute
     })
     const targetPath = path.resolve(path.join(installRoot, targetRelativePath || relative))
-    if (targetPath === normalizedRoot || !isPathInsideRoot(targetPath, normalizedRoot)) {
+    if (targetPath === normalizedRoot || !isPathInsideOrEqual(normalizedRoot, targetPath)) {
       throw new Error(`归档安装路径超出目标目录：${relative}`)
     }
 
@@ -3067,7 +2953,7 @@ function getDisabledModRoot(profileRoot, packageFullName = '') {
 function getRecordRelativeFilePath(profileRoot, filePath) {
   const normalizedRoot = path.resolve(String(profileRoot || ''))
   const normalizedFilePath = path.resolve(String(filePath || ''))
-  if (!normalizedRoot || !isPathInsideRoot(normalizedFilePath, normalizedRoot)) {
+  if (!normalizedRoot || !isPathInsideOrEqual(normalizedRoot, normalizedFilePath)) {
     return ''
   }
 
@@ -3134,7 +3020,7 @@ function collectThunderstoreRecordActionFilePaths(
     }
 
     const actualPath = path.resolve(path.join(normalizedSourceRoot, relativePath))
-    if (!isPathInsideRoot(actualPath, normalizedSourceRoot)) {
+    if (!isPathInsideOrEqual(normalizedSourceRoot, actualPath)) {
       continue
     }
 
@@ -3245,7 +3131,7 @@ async function moveInstalledRecordFiles(record, profileRoot, targetRoot, options
     }
 
     const sourcePath = path.resolve(path.join(normalizedProfileRoot, relativePath))
-    if (!isPathInsideRoot(sourcePath, normalizedProfileRoot)) {
+    if (!isPathInsideOrEqual(normalizedProfileRoot, sourcePath)) {
       result.skippedUnsafeFilesCount += 1
       continue
     }
@@ -3258,7 +3144,7 @@ async function moveInstalledRecordFiles(record, profileRoot, targetRoot, options
     }
 
     const targetPath = path.resolve(path.join(normalizedTargetRoot, relativePath))
-    if (!isPathInsideRoot(targetPath, normalizedTargetRoot)) {
+    if (!isPathInsideOrEqual(normalizedTargetRoot, targetPath)) {
       result.skippedUnsafeFilesCount += 1
       continue
     }
@@ -3498,7 +3384,7 @@ async function removeEmptyParentDirs(startPath, stopPath) {
   const stopAbs = path.resolve(String(stopPath || ''))
   let current = path.dirname(path.resolve(String(startPath || '')))
 
-  while (current && current !== stopAbs && isPathInsideRoot(current, stopAbs)) {
+  while (current && current !== stopAbs && isPathInsideOrEqual(stopAbs, current)) {
     assertThunderstoreChild(stopAbs, current)
     const children = await fs.readdir(current)
     if (children.length > 0) {
@@ -3545,7 +3431,7 @@ async function removeInstalledFilesByRecord(
     }
 
     const filePath = path.resolve(path.join(normalizedSourceRoot, relativePath))
-    if (!isPathInsideRoot(filePath, normalizedSourceRoot)) {
+    if (!isPathInsideOrEqual(normalizedSourceRoot, filePath)) {
       result.skippedUnsafeFilesCount += 1
       continue
     }

@@ -3,7 +3,7 @@ import {
   INSTALL_ENGINE_ERROR_CODES,
   InstallEngineError
 } from '../installEngineError.js'
-import { isPathInside } from '../pathSafety.js'
+import { isPathInsideOrEqual } from '../pathSafety.js'
 import { normalizeLaunchArgumentList, toPathParts } from './runnerUtils.js'
 import { normalizeInstallPostInstallBaseType } from './stepNormalizer.js'
 import {
@@ -100,7 +100,7 @@ export function resolveInstallLifecycleStepRuntime(step = {}, payload = {}, depe
       ? path.resolve(baseRoot, ...toPathParts(resolvedStepPathText))
       : baseRoot
 
-  if (!isPathInside(boundaryRoot, resolvedTargetPath)) {
+  if (!isPathInsideOrEqual(boundaryRoot, resolvedTargetPath)) {
     throw new InstallEngineError(
       INSTALL_ENGINE_ERROR_CODES.PATH_OUT_OF_BOUNDS,
       '生命周期动作路径越界，已拒绝执行'
@@ -108,7 +108,7 @@ export function resolveInstallLifecycleStepRuntime(step = {}, payload = {}, depe
   }
 
   // H1：对 path-like / text-like 字段做模板展开 + 边界校验。
-  // path-like：模板展开后立即做 isPathInside 校验，把 lifecycleActions 后置兜底前移，
+  // path-like：模板展开后立即做 isPathInsideOrEqual 校验，把 lifecycleActions 后置兜底前移，
   // 错误信息与 lifecycleActions 保持一致（PATH_OUT_OF_BOUNDS）。
   // text-like：仅模板展开，无边界校验。
   const resolvedPaths = {}
@@ -122,7 +122,7 @@ export function resolveInstallLifecycleStepRuntime(step = {}, payload = {}, depe
     )
     if (!expandedText || expandedText === '.') continue
     const fullPath = path.resolve(baseRoot, ...toPathParts(expandedText))
-    if (!isPathInside(boundaryRoot, fullPath)) {
+    if (!isPathInsideOrEqual(boundaryRoot, fullPath)) {
       throw new InstallEngineError(
         INSTALL_ENGINE_ERROR_CODES.PATH_OUT_OF_BOUNDS,
         `生命周期动作字段 ${fieldName} 路径越界，已拒绝执行`

@@ -1,3 +1,4 @@
+import { toSafeText, toPlainJson } from '../../../../../shared/utils/values.js'
 import { assertNoRetiredSource } from '../../../../../shared/sources/retired-source-policy.js'
 import {
   attachStandardPreflightAuthorizationToPayload,
@@ -8,20 +9,6 @@ import {
 import { createPayloadHash, buildLegacySourceHashRequest } from '../../../../ipc/game/standard/payloadValidator.js'
 import { createStandardPreflightRequest } from './installPreflightRequest.js'
 import { assertToolExecutionActive } from './toolAbortUtils.js'
-
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || String(fallback ?? '').trim()
-}
-
-function toPlainJson(value, fallback = {}) {
-  try {
-    const text = JSON.stringify(value ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
-}
 
 const SENSITIVE_KEY_PATTERN =
   /api.?key|token|cookie|secret|password|authorization|auth.?header|session|credential/i

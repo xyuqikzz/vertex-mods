@@ -1,4 +1,6 @@
 <script setup>
+import { formatDateTime as formatLocalizedDateTime } from '@renderer/utils/format.js'
+
 import { useI18n } from 'vue-i18n'
 const { t: uiText } = useI18n()
 
@@ -118,15 +120,9 @@ function getStageTone(stage = '') {
 }
 
 function formatTime(value = '') {
-  const text = safeText(value)
-  if (!text) return '--'
-  const date = new Date(text)
-  if (Number.isNaN(date.getTime())) return text
-  return date.toLocaleString('zh-CN', {
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit'
+  return formatLocalizedDateTime(safeText(value), {
+    invalid: String(value || ''),
+    dateOptions: { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }
   })
 }
 

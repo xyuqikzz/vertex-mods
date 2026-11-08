@@ -1,18 +1,10 @@
+import { toPlainJson } from '../../../../../shared/utils/values.js'
 import {
   formatAiPageContextTitle,
   getAiPageQuickSuggestions,
   normalizeAiPageContextPatch,
   refreshAiPageContextCapabilities
 } from '../../../../../shared/ai/conversation/ai-agent-page-context.js'
-
-function toPlainJson(value, fallback = {}) {
-  try {
-    const text = JSON.stringify(value ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
-}
 
 function normalizeSections(sections = []) {
   if (!Array.isArray(sections) || !sections.length) return []

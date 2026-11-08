@@ -1,4 +1,6 @@
 <script setup>
+import { formatDateTime as formatLocalizedDateTime } from '@renderer/utils/format.js'
+
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -29,9 +31,12 @@ const rows = computed(() =>
 )
 
 function formatTime(value = '') {
-  const date = new Date(value || 0)
-  if (Number.isNaN(date.getTime()) || date.getTime() <= 0) return String(value || '')
-  return date.toLocaleTimeString(locale.value, { hour12: false })
+  return formatLocalizedDateTime(value || '', {
+    locale: locale.value,
+    kind: 'time',
+    empty: String(value || ''),
+    positiveOnly: true
+  })
 }
 </script>
 

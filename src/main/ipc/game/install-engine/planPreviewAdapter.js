@@ -7,13 +7,14 @@ import {
   toSafeText
 } from './contracts.js'
 import { normalizeInstallPostInstallSteps } from './installLifecycleRunner.js'
-import { isPathInside } from './pathSafety.js'
+import { isPathInsideOrEqual } from './pathSafety.js'
 import { resolveTargetBoundaryRoot } from './targetResolver.js'
 import { buildCoverageReport } from './coverageLedger.js'
 import { assertInstallPlanConflictPoliciesSupported } from './conflictPolicyResolver.js'
 import { assertDeclarativeEvidenceCurrent } from './declarativeFacts.js'
 import { assertManagedConfigPreviewCurrent } from './managedConfigJournal.js'
 import { InstallEngineError } from './installEngineError.js'
+import { normalizeLaunchArgumentList } from '../../../../shared/installation/launch-arguments.js'
 
 function parseJsonObject(value = {}, fallback = {}) {
   if (isPlainObject(value)) {
@@ -43,15 +44,6 @@ function toPathParts(relativePath = '') {
 function normalizeInstallUsageType(value, defaultValue = 1) {
   const safeValue = Number(value)
   return [1, 2, 3, 4].includes(safeValue) ? safeValue : defaultValue
-}
-
-function normalizeLaunchArgumentList(value = []) {
-  if (Array.isArray(value)) {
-    return value.map((item) => String(item ?? '').trim()).filter(Boolean)
-  }
-
-  const text = String(value ?? '').trim()
-  return text ? [text] : []
 }
 
 async function ensureDirectory(pathValue = '') {
@@ -331,10 +323,10 @@ export async function resolveCachedSourceInstallPreviewPlan(entry = {}, gameRoot
       ? targetBoundaryRoot
       : path.resolve(targetBoundaryRoot, ...toPathParts(targetRelativePath))
 
-  if (!isPathInside(safeStagingPath, sourceRoot)) {
+  if (!isPathInsideOrEqual(safeStagingPath, sourceRoot)) {
     throw new Error('预检暂存源路径异常，无法复用')
   }
-  if (!isPathInside(safeStagingPath, lifecycleStagingRoot)) {
+  if (!isPathInsideOrEqual(safeStagingPath, lifecycleStagingRoot)) {
     throw new Error('预检生命周期脚本源路径异常，无法复用')
   }
   if (!(await ensureDirectory(sourceRoot))) {
@@ -343,7 +335,7 @@ export async function resolveCachedSourceInstallPreviewPlan(entry = {}, gameRoot
   if (!(await ensureDirectory(lifecycleStagingRoot))) {
     throw new Error('预检生命周期脚本目录不存在，无法复用')
   }
-  if (!isPathInside(targetBoundaryRoot, targetRoot)) {
+  if (!isPathInsideOrEqual(targetBoundaryRoot, targetRoot)) {
     throw new Error('预检安装目标路径异常，无法复用')
   }
 

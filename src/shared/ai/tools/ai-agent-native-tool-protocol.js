@@ -1,17 +1,5 @@
+import { toTrimmedString as toSafeText, toPlainJson } from '../../utils/values.js'
 import { fromAiAgentFunctionName } from './ai-agent-tool-schemas.js'
-
-function toSafeText(value = '') {
-  return String(value ?? '').trim()
-}
-
-function toPlainJson(value, fallback = {}) {
-  try {
-    const text = JSON.stringify(value ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
-}
 
 export function parseAiAgentFunctionArguments(rawArguments) {
   if (rawArguments && typeof rawArguments === 'object') {

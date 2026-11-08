@@ -1,28 +1,4 @@
-function toSafeText(value = '', fallback = '') {
-  return String(value ?? fallback).trim() || fallback
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
-
-function toPlainJson(value, fallback = {}) {
-  try {
-    const text = JSON.stringify(value ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
-}
-
-function pickFirstText(...values) {
-  for (const value of values) {
-    const text = toSafeText(value)
-    if (text) return text
-  }
-  return ''
-}
+import { toSafeNumber, toPlainJson, pickFirstText } from '../../../../../shared/utils/values.js'
 
 function firstPlainObject(...values) {
   for (const value of values) {

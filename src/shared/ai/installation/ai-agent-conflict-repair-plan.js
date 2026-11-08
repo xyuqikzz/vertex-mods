@@ -1,29 +1,11 @@
+import { toSafeText, toSafeNumber, toPlainJson } from '../../utils/values.js'
 const MAX_DEFAULT_REPAIR_ACTIONS = 20
-
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || String(fallback ?? '').trim()
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
 
 function toSafeBoolean(value, fallback = false) {
   if (typeof value === 'boolean') return value
   if (value === 'true') return true
   if (value === 'false') return false
   return fallback
-}
-
-function toPlainJson(value, fallback = {}) {
-  try {
-    const text = JSON.stringify(value ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
 }
 
 function compareDeployOrder(left = {}, right = {}) {

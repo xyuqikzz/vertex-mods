@@ -1,3 +1,4 @@
+import { toSafeText } from '../../../../../shared/utils/values.js'
 import {
   SOURCE_PLATFORM_DEFINITIONS,
   SOURCE_PLATFORM_ERROR_CODES,
@@ -17,11 +18,6 @@ const CAPABILITY_ALIASES = Object.freeze({
   aiPageContext: 'ai.pageContext',
   pageContext: 'ai.pageContext'
 })
-
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || String(fallback ?? '').trim()
-}
 
 function normalizeCapabilityName(capability = '') {
   const text = toSafeText(capability)

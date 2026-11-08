@@ -1,4 +1,6 @@
 <script setup>
+import { toPlainJson } from '../../../../shared/utils/values.js'
+
 import { computed, nextTick, onActivated, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -113,15 +115,6 @@ function normalizeSystemConfig(data) {
     downloadConcurrentCount: normalizeDownloadConcurrentCount(target.downloadConcurrentCount),
     preferSameDriveCache: target.preferSameDriveCache !== false,
     isAdult: 'adult'
-  }
-}
-
-function toPlainJson(data, fallback = {}) {
-  try {
-    const text = JSON.stringify(data ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
   }
 }
 

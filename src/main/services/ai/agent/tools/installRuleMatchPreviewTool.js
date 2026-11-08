@@ -1,13 +1,11 @@
-import crypto from 'node:crypto'
+import { toSafeText, toSafeNumber, toPlainJson } from '../../../../../shared/utils/values.js'
+import { redactToolText, summarizeLocalPath } from './toolTextPrivacy.js'
 import path from 'node:path'
 import { resolveArchiveEvidence } from './archiveEvidence.js'
 
 const SENSITIVE_KEY_PATTERN =
   /api.?key|token|cookie|secret|password|authorization|auth.?header|session/i
-const URL_PATTERN = /https?:\/\/[^\s"'<>]+/g
-const WINDOWS_ABSOLUTE_PATH_PATTERN = /\b[A-Za-z]:[\\/][^\s"'<>]+/g
 const WINDOWS_ABSOLUTE_PATH_DETECT_PATTERN = /\b[A-Za-z]:[\\/][^\s"'<>]+/
-const UNIX_ABSOLUTE_PATH_PATTERN = /(^|\s)(\/(?:Users|home|var|tmp|mnt|Volumes)\/[^\s"'<>]+)/g
 const PRIVATE_PATH_KEY_PATTERN =
   /file.?path|archive.?path|staging.?path|root.?path|game.?root|target.?root|source.?root|candidate.?root/i
 const RULE_EVIDENCE_PATH_KEY_PATTERN =
@@ -26,50 +24,6 @@ const RULE_RELATIVE_PATH_ANCHORS = Object.freeze(
   ])
 )
 
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || String(fallback ?? '').trim()
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
-
-function toPlainJson(value, fallback = {}) {
-  try {
-    const text = JSON.stringify(value ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
-}
-
-function hashText(value = '') {
-  return crypto.createHash('sha1').update(String(value || '')).digest('hex').slice(0, 12)
-}
-
-function createPathSummary(value = '') {
-  const text = toSafeText(value)
-  if (!text) {
-    return {
-      configured: false
-    }
-  }
-  return {
-    configured: true,
-    basename: path.basename(text),
-    pathHash: hashText(path.resolve(text).toLowerCase())
-  }
-}
-
-function redactText(value = '') {
-  return toSafeText(value)
-    .replace(URL_PATTERN, '[url]')
-    .replace(WINDOWS_ABSOLUTE_PATH_PATTERN, '[path]')
-    .replace(UNIX_ABSOLUTE_PATH_PATTERN, '$1[path]')
-}
-
 function normalizeRuleEvidencePath(value = '') {
   const text = toSafeText(value)
   if (!text) return ''
@@ -84,7 +38,7 @@ function normalizeRuleEvidencePath(value = '') {
     }
     return path.basename(text)
   }
-  return redactText(text)
+  return redactToolText(text)
 }
 
 function sanitizeValue(value, key = '') {
@@ -104,7 +58,7 @@ function sanitizeValue(value, key = '') {
     }
   }
   if (PRIVATE_PATH_KEY_PATTERN.test(key)) {
-    return createPathSummary(value)
+    return summarizeLocalPath(value)
   }
   if (Array.isArray(value)) {
     return value
@@ -113,7 +67,7 @@ function sanitizeValue(value, key = '') {
   }
   if (!value || typeof value !== 'object') {
     if (typeof value === 'string') {
-      const text = redactText(value)
+      const text = redactToolText(value)
       return text.length > 500 ? `${text.slice(0, 500)}...` : text
     }
     return value
@@ -209,7 +163,13 @@ export async function matchInstallRulePreviewTool(args = {}, ctx = {}, dependenc
     try {
       const { getInstallRulePlanningContext } = await import('../../../gameOperations.js')
       planningContext = getInstallRulePlanningContext(evidence.installData, ruleJson)
-    } catch (error) { return { success: false, errorCode: 'install_context_unavailable', message: redactText(error.message) } }
+    } catch (error) {
+      return {
+        success: false,
+        errorCode: 'install_context_unavailable',
+        message: redactToolText(error.message)
+      }
+    }
   }
   const stagingPath = toSafeText(args.stagingPath || args.staging_path)
   const gameRoot = toSafeText(planningContext.gameRoot || args.gameRoot || args.game_root || args.rootPath || args.gamePath || evidence.gameRoot || ctx.pageContext?.game?.installRoot)

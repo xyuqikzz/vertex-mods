@@ -1,3 +1,4 @@
+import { toPlainJson as clonePlainJson } from '../../utils/values.js'
 import { resolveSourcePlatformLabel } from '../../sources/source-platform-registry.js'
 
 export const AUTO_INSTALL_DECISION_MAX_ATTEMPTS = 3
@@ -104,12 +105,7 @@ const GENERIC_INSTALL_TARGET_PATTERNS = [
 ]
 
 function toPlainJson(value, fallback = null) {
-  try {
-    const text = JSON.stringify(value ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
+  return clonePlainJson(value, fallback)
 }
 
 function normalizeInstallTargetText(value = '') {

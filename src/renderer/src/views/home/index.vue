@@ -1,4 +1,6 @@
 <script setup>
+import { toSafeNumber } from '../../../../shared/utils/values.js'
+
 const { t: uiText } = useI18n()
 
 import { uiMessage } from '../../i18n/message.js'
@@ -24,7 +26,7 @@ import gameToolsSvg from '@renderer/assets/icons/game-tools.svg'
 import { $message } from '@renderer/common/message.js'
 import storage from '@renderer/common/storage.js'
 import { GET_HOME_ADS } from '@renderer/api/modules/index.js'
-import { GET_GAME_DETAILS, GET_GAME_DETAILS_BY_LIST } from '@renderer/api/modules/game.js'
+import { GET_GAME_DETAILS_BY_LIST } from '@renderer/api/modules/game.js'
 import defaultAvatar from '@renderer/assets/image/user/noAvatar.png'
 import HomeHeader from './component/home-header.vue'
 import HomeAds from './component/home-ads.vue'
@@ -36,6 +38,10 @@ import { startQuickLaunchGame } from '@renderer/utils/quick-launch-game-action.j
 import { getR2modmanCommunityMetaBySteamAppId } from '@renderer/utils/community-api.js'
 import { resolveGameNameDictBatch } from '@renderer/utils/game-name-dict.js'
 import { resolveSelectedSourceProfileName } from '@renderer/utils/source-profile-registry.js'
+import {
+  createNexusSteamAppIdResolver,
+  getGameSteamAppId
+} from '@renderer/utils/nexus-steam-app-id.js'
 const { setMenuName: setPageMenuName } = useMenuName()
 const route = useRoute()
 
@@ -123,7 +129,7 @@ const featuredIsTop = ref(true)
 const heroFocusToken = ref(0)
 const thunderstoreMetaByAppId = ref({})
 const nexusBindingByAppId = ref({})
-const nexusSteamAppIdByGameId = ref({})
+const ensureNexusSteamAppId = createNexusSteamAppIdResolver('[Home Quick Launch]')
 const hasActivatedOnce = ref(false)
 const HOME_ADS_CACHE_KEY = 'home_ads_cache'
 const HOME_ADS_CACHE_TTL = 1000 * 60 * 60 * 24
@@ -158,11 +164,6 @@ function useModule(data) {
     return
   }
   router.push(data.path)
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
 }
 
 function toPlainStringList(input) {
@@ -257,10 +258,6 @@ function resolveGameDisplayCover(game = {}, fallbackCover = '') {
       fallbackCover ||
       ''
   ).trim()
-}
-
-function getGameSteamAppId(game = {}) {
-  return toSafeNumber(game?.steamAppId || game?.app_id || game?.appId || game?.steam_app_id, 0)
 }
 
 function getGameDetailId(game = {}) {
@@ -928,47 +925,6 @@ async function ensureQuickLaunchGameSource(game = {}) {
     ])
   }
   return mapQuickLaunchGameWithSource(game)
-}
-
-async function ensureNexusSteamAppId(game = {}) {
-  const existingAppId = getGameSteamAppId(game)
-  if (existingAppId > 0) {
-    return existingAppId
-  }
-
-  const sourceType = normalizeSourceType(game?.source || game?.currentSource || game?.sourceType)
-  const backendGameId = toSafeNumber(game?.game_id || game?.sourceMeta?.nexus?.backendGameId, 0)
-  if (sourceType !== SOURCE_TYPE.NEXUS || backendGameId <= 0) {
-    return 0
-  }
-
-  const cachedAppId = toSafeNumber(nexusSteamAppIdByGameId.value[backendGameId], 0)
-  if (cachedAppId > 0) {
-    game.steamAppId = cachedAppId
-    game.app_id = String(cachedAppId)
-    return cachedAppId
-  }
-
-  try {
-    const detail = (await GET_GAME_DETAILS(backendGameId)) || {}
-    const resolvedAppId = toSafeNumber(
-      detail?.steamAppId || detail?.app_id || detail?.appId || detail?.steam_app_id,
-      0
-    )
-    if (resolvedAppId > 0) {
-      nexusSteamAppIdByGameId.value = {
-        ...nexusSteamAppIdByGameId.value,
-        [backendGameId]: resolvedAppId
-      }
-      game.steamAppId = resolvedAppId
-      game.app_id = String(resolvedAppId)
-      return resolvedAppId
-    }
-  } catch (error) {
-    console.warn('[Home Quick Launch] 读取 Nexus 游戏 AppId 失败', error)
-  }
-
-  return 0
 }
 
 function createQuickLaunchSignature(list = []) {

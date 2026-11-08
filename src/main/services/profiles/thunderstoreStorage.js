@@ -1,3 +1,4 @@
+import { toTrimmedString as toSafeText } from '../../../shared/utils/values.js'
 import crypto from 'node:crypto'
 import path from 'node:path'
 import fs from 'fs-extra'
@@ -6,7 +7,7 @@ import userPath from '../../initPath.js'
 import dbInstance from '../../db/dbInstance.js'
 import store, { getDefaultDownloadRootPath } from '../../storage/store/index.js'
 import {
-  isPathInsideRoot,
+  isStoredPathInsideOrEqual,
   matchRunningThunderstoreProfiles,
   normalizePathMappings,
   rebaseThunderstorePath,
@@ -20,10 +21,6 @@ const LEGACY_THUNDERSTORE_ROOT = path.join(userPath, 'thunderstore')
 let activeStorageOperations = 0
 let migrationActive = false
 let protectedProfileRootsCache = { expiresAt: 0, roots: [] }
-
-function toSafeText(value = '') {
-  return String(value ?? '').trim()
-}
 
 function normalizePathKey(value = '') {
   const safeValue = toSafeText(value)
@@ -136,7 +133,7 @@ function listThunderstoreArchivePaths(previousDownloadRoot = '') {
     if (
       safeValue &&
       path.isAbsolute(safeValue) &&
-      isPathInsideRoot(safeValue, previousDownloadRoot)
+      isStoredPathInsideOrEqual(previousDownloadRoot, safeValue)
     ) {
       paths.push(path.resolve(safeValue))
     }
@@ -208,7 +205,7 @@ async function buildMigrationMappings(previousDownloadPath, nextDownloadPath) {
     const covered = mappings.some(
       (mapping) =>
         mapping.kind === 'root' &&
-        isPathInsideRoot(sourceRoot, mapping.from) &&
+        isStoredPathInsideOrEqual(mapping.from, sourceRoot) &&
         normalizePathKey(rebaseThunderstorePath(sourceRoot, [mapping])) === normalizePathKey(targetRoot)
     )
     if (!covered) mappings.push({ from: sourceRoot, to: targetRoot, kind: 'root' })
@@ -221,7 +218,7 @@ async function buildMigrationMappings(previousDownloadPath, nextDownloadPath) {
       path.relative(previousPaths.downloadRoot, archivePath)
     )
     const covered = mappings.some(
-      (mapping) => mapping.kind === 'root' && isPathInsideRoot(archivePath, mapping.from)
+      (mapping) => mapping.kind === 'root' && isStoredPathInsideOrEqual(mapping.from, archivePath)
     )
     if (!covered && normalizePathKey(archivePath) !== normalizePathKey(targetPath)) {
       mappings.push({ from: archivePath, to: targetPath, kind: 'file' })
@@ -319,7 +316,12 @@ async function cleanMigrationSources(mappings) {
     }
   }
   for (const mapping of roots) {
-    if (roots.some((parent) => parent !== mapping && isPathInsideRoot(mapping.from, parent.from))) continue
+    if (
+      roots.some(
+        (parent) => parent !== mapping && isStoredPathInsideOrEqual(parent.from, mapping.from)
+      )
+    )
+      continue
     try {
       if (await pathExists(mapping.from)) await fs.remove(mapping.from)
     } catch (error) {
@@ -389,7 +391,10 @@ export async function migrateThunderstoreStorage(nextDownloadPath = '', options 
     }
 
     for (const mapping of mappings) {
-      if (isPathInsideRoot(mapping.to, mapping.from) || isPathInsideRoot(mapping.from, mapping.to)) {
+      if (
+        isStoredPathInsideOrEqual(mapping.from, mapping.to) ||
+        isStoredPathInsideOrEqual(mapping.to, mapping.from)
+      ) {
         throw createStorageError(
           'thunderstore_invalid_migration_target',
           `目标目录与现有 Thunderstore 目录互相包含，无法安全迁移：${mapping.to}`
@@ -498,7 +503,7 @@ export async function migrateThunderstoreStorage(nextDownloadPath = '', options 
           : '下载路径与 Thunderstore 文件迁移完成',
       downloadPath: path.resolve(targetDownloadPath),
       migratedProfileCount: listThunderstoreProfiles().filter((profile) =>
-        mappings.some((mapping) => isPathInsideRoot(profile.profile_root, mapping.to))
+        mappings.some((mapping) => isStoredPathInsideOrEqual(mapping.to, profile.profile_root))
       ).length,
       migratedFileCount: copyPlan.length,
       copiedFileCount: copiedCount,
@@ -595,5 +600,5 @@ export function isProtectedThunderstoreProfilePath(targetPath = '') {
     }
   }
   const roots = protectedProfileRootsCache.roots
-  return roots.some((root) => root && isPathInsideRoot(safeTarget, root))
+  return roots.some((root) => root && isStoredPathInsideOrEqual(root, safeTarget))
 }

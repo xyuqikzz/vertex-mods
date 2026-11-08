@@ -1,4 +1,6 @@
 <script setup>
+import { useModalKeyboard } from '@renderer/composables/useModalKeyboard.js'
+
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   getVxModalZIndex,
@@ -93,21 +95,12 @@ const dialogStyle = computed(() => ({
 
 const shouldShowClose = computed(() => props.showClose && !props.plain)
 
-function getFocusableElements() {
-  if (!panelRef.value) return []
-  return Array.from(
-    panelRef.value.querySelectorAll(
-      [
-        'a[href]',
-        'button:not([disabled])',
-        'textarea:not([disabled])',
-        'input:not([disabled])',
-        'select:not([disabled])',
-        '[tabindex]:not([tabindex="-1"])'
-      ].join(',')
-    )
-  ).filter((element) => !element.hasAttribute('disabled') && element.offsetParent !== null)
-}
+const { getFocusableElements, handleKeydown } = useModalKeyboard({
+  panelRef,
+  isActive: () => props.modelValue && isRegistered && isTopVxModal(modalId),
+  onClose: closeDialog,
+  closeOnEsc: () => props.closeOnEsc
+})
 
 function focusDialog() {
   nextTick(() => {
@@ -128,34 +121,6 @@ function closeDialog() {
 function handleOverlayClick(event) {
   if (props.closeOnOverlay && event.target === event.currentTarget && isTopVxModal(modalId)) {
     closeDialog()
-  }
-}
-
-function handleKeydown(event) {
-  if (!props.modelValue || !isRegistered || !isTopVxModal(modalId)) return
-
-  if (props.closeOnEsc && event.key === 'Escape') {
-    closeDialog()
-    return
-  }
-
-  if (event.key !== 'Tab') return
-
-  const focusableElements = getFocusableElements()
-  if (!focusableElements.length) {
-    event.preventDefault()
-    panelRef.value?.focus()
-    return
-  }
-
-  const firstElement = focusableElements[0]
-  const lastElement = focusableElements[focusableElements.length - 1]
-  if (event.shiftKey && document.activeElement === firstElement) {
-    event.preventDefault()
-    lastElement.focus()
-  } else if (!event.shiftKey && document.activeElement === lastElement) {
-    event.preventDefault()
-    firstElement.focus()
   }
 }
 

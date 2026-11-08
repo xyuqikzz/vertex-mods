@@ -1,3 +1,5 @@
+import { toSafeNumber } from '../../../shared/utils/values.js'
+import { normalizeCommunityIdentifier } from '../../../shared/sources/thunderstore-identifiers.js'
 import { clientI18n } from '../i18n/index.js'
 const uiText = (key, params) => clientI18n.i18n.global.t(key, params)
 import { createMainHttp } from './main-network.js'
@@ -95,43 +97,6 @@ function normalizeR2modmanEcosystemData(data = {}) {
  * - /c/lethal-company/
  * - https://thunderstore.io/c/lethal-company/
  */
-function normalizeCommunityIdentifier(community) {
-  const raw = String(community || '').trim()
-  if (!raw) {
-    return ''
-  }
-
-  // 处理完整 URL
-  if (/^https?:\/\//i.test(raw)) {
-    try {
-      const url = new URL(raw)
-      const parts = url.pathname.split('/').filter(Boolean)
-      const cIndex = parts.findIndex((p) => p.toLowerCase() === 'c')
-      if (cIndex >= 0 && parts[cIndex + 1]) {
-        return decodeURIComponent(parts[cIndex + 1])
-          .trim()
-          .toLowerCase()
-      }
-      if (parts[0]) {
-        return decodeURIComponent(parts[0]).trim().toLowerCase()
-      }
-    } catch {
-      return ''
-    }
-  }
-
-  // 处理 /c/xxx 或 c/xxx
-  const normalized = raw.replace(/^\/+|\/+$/g, '')
-  const segments = normalized.split('/').filter(Boolean)
-  if (segments.length >= 2 && segments[0].toLowerCase() === 'c') {
-    return decodeURIComponent(segments[1]).trim().toLowerCase()
-  }
-
-  return decodeURIComponent(segments[segments.length - 1] || '')
-    .trim()
-    .toLowerCase()
-}
-
 /**
  * 基础二进制请求（社区分片索引/分片内容使用）
  */
@@ -305,11 +270,6 @@ export async function getCommunityDetailWithCover(community) {
 
     return hit
   }
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
 }
 
 function toSafeStringList(input) {

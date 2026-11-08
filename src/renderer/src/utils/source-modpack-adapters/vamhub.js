@@ -1,3 +1,4 @@
+import { parseVamPackageReference as parseVamPackage } from '../../../../shared/sources/vamhub-identifiers.js'
 import { clientI18n } from '../../i18n/index.js'
 const uiText = (key, params) => clientI18n.i18n.global.t(key, params)
 import { resolveSourcePlatformLabel } from '../../../../shared/sources/source-platform-registry.js'
@@ -49,33 +50,6 @@ function normalizeVarFileName(value = '') {
   const text = toText(value)
   if (!text) return ''
   return text.toLowerCase().endsWith('.var') ? text : `${text}.var`
-}
-
-function parseVamPackage(value = '', fallbackVersion = '') {
-  const base = toText(value).replace(/\.var$/i, '')
-  const parts = base.split('.').filter(Boolean)
-  if (parts.length < 2) {
-    return {
-      creator: '',
-      name: base,
-      version: toText(fallbackVersion),
-      sourceModKey: base,
-      id: base
-    }
-  }
-  const creator = parts[0]
-  const last = parts.at(-1)
-  const hasVersion = /^\d+$/.test(last) || last.toLowerCase() === 'latest'
-  const version = hasVersion ? last : toText(fallbackVersion)
-  const name = (hasVersion ? parts.slice(1, -1) : parts.slice(1)).join('.')
-  const sourceModKey = [creator, name || parts.slice(1).join('.')].filter(Boolean).join('.')
-  return {
-    creator,
-    name: name || parts.slice(1).join('.'),
-    version,
-    sourceModKey,
-    id: [sourceModKey, version].filter(Boolean).join('.')
-  }
 }
 
 function createVamHubError(code, message) {

@@ -1,4 +1,19 @@
 <script setup>
+import {
+  useSystemConfig,
+  normalizeSourceSystemConfig
+} from '@renderer/composables/useSystemConfig.js'
+
+import ipcRenderer, { invokeSafe as invokeIpc } from '@renderer/common/ipcRenderer.js'
+
+import { useSourceModTranslation, useSourceTranslationActions } from '@renderer/composables/useSourceModTranslation.js'
+
+import { useModSourceProfileFiles } from '@renderer/hooks/useModSourceProfileFiles.js'
+
+import { useModSourceProfileActions } from '@renderer/hooks/useModSourceProfileActions.js'
+
+import { toSafeNumber } from '../../../../../shared/utils/values.js'
+
 import { useI18n } from 'vue-i18n'
 const { t: uiText } = useI18n()
 import { uiMessage } from '../../../i18n/message.js'
@@ -9,11 +24,11 @@ import { createDescriptionTranslationPlan } from '@renderer/utils/mod-descriptio
 import { computed, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import PageBody from '@renderer/component/page-body.vue'
-import ipcRenderer from '@renderer/common/ipcRenderer.js'
+
 import { useAsyncAction } from '@renderer/composables/useAsyncAction.js'
 import { $message } from '@renderer/common/message.js'
 import { sanitizeIpcPayload } from '@renderer/utils/ipc-payload.js'
-import { requestSystemConfigSettings } from '@renderer/utils/config-request.js'
+
 import { resolveGameNameFromDict } from '@renderer/utils/game-name-dict.js'
 import SourceModpackShareCodeModal from '@renderer/views/game/component/source-modpack-share-code-modal.vue'
 import SourceModpackUpdateModal from '@renderer/views/game/sourceModpack/component/SourceModpackUpdateModal.vue'
@@ -32,22 +47,17 @@ import { requestSourceModpackInspectionConfirmation } from '@renderer/utils/sour
 import ModSourceProfileModal from '@renderer/views/game/component/profile/mod-source-profile-modal.vue'
 import ModSourceCreateProfileModal from '@renderer/views/game/component/profile/mod-source-create-profile-modal.vue'
 import { useModSourceProfiles } from '@renderer/hooks/useModSourceProfiles.js'
-import { buildCsmPayload, signCsmPayload } from '@renderer/utils/cross-source-modpack-schema.js'
+
 import {
   openOfflinePackExportDialog,
   openOfflinePackImportDialog,
   pickOfflinePackImportFile
 } from '@renderer/views/game/vxpack/vxpack-service.js'
 import { Modal } from 'ant-design-vue'
-import {
-  isAiTranslationAvailable,
-  queryCachedTextBatch as queryCachedTextBatchService,
-  resolveEdgeSearchKeyword,
-  resolveAiTranslationConfig,
-  translateTextBatch as translateTextBatchService,
-  translateTextBatchByEdge
-} from '@renderer/utils/ai-translation.js'
-import { waitForUiRender } from '@renderer/utils/ui-render.js'
+import { openLocalModsWithGameRootCheck } from '@renderer/views/game/source/local-mod-binding.js'
+import { openSourceModpackUpdate } from '@renderer/views/game/source/source-list-navigation.js'
+import { isAiTranslationAvailable, resolveEdgeSearchKeyword, resolveAiTranslationConfig } from '@renderer/utils/ai-translation.js'
+
 import {
   createSourceInstallTaskRefreshScheduler,
   createSourceInstallTaskSubscriptions,
@@ -138,119 +148,34 @@ function openProfileSchemeModal() {
 function closeProfileSchemeModal() {
   profileConfigModal.value.open = false
 }
-function openCreateProfileModal() {
-  createProfileModal.value = { open: true, confirmLoading: false, name: '' }
-}
+const {
+  openCreateProfileModal,
+  confirmCreateProfileModal,
+  handleProfileRename,
+  handleProfileSwitch,
+  handleProfileDelete
+} = useModSourceProfileActions({
+  profileState: modioProfileState,
+  resolveTarget: () => ({
+    source: 'modio',
+    appId: 0,
+    sourceId: String(getCurrentGameId() || route.params.id || '')
+  }),
+  refreshInstalled: () => refreshInstalledModioMods(),
+  message: $message,
+  confirm: (options) => Modal.confirm(options),
+  profileSwitching,
+  profileSwitchProgress,
+  createProfileModal
+})
 function closeCreateProfileModal() {
   if (createProfileModal.value.confirmLoading) return
   createProfileModal.value = { open: false, confirmLoading: false, name: '' }
 }
-async function confirmCreateProfileModal() {
-  const validation = modioProfileState.validateNewProfileName(createProfileModal.value.name)
-  if (!validation.ok) {
-    $message.warning(validation.reason)
-    return
-  }
-  createProfileModal.value.confirmLoading = true
-  try {
-    modioProfileState.ensureProfile(validation.name, { select: false })
-    $message.success(uiMessage('ui.profileCreatedValue', { value1: (validation.name) }))
-    createProfileModal.value = { open: false, confirmLoading: false, name: '' }
-  } catch (error) {
-    console.error('新增 Mod.io 配置失败', error)
-    createProfileModal.value = { ...createProfileModal.value, confirmLoading: false }
-    $message.error(uiMessage('ui.couldNotCreateProfileValue', { value1: (error?.message || uiText('tools.unknownError')) }))
-  }
-}
+
 async function handleInlineCreateProfile(name = '') {
   createProfileModal.value = { ...createProfileModal.value, name, confirmLoading: false }
   await confirmCreateProfileModal()
-}
-async function handleProfileRename(payload = {}) {
-  if (profileSwitching.value) return
-  const currentName = modioProfileState.resolveProfileNameInList(payload?.profileName)
-  const validation = modioProfileState.validateProfileRename(currentName, payload?.name)
-  if (!validation.ok) {
-    $message.warning(validation.reason)
-    return
-  }
-  try {
-    const sourceId = String(getCurrentGameId() || route.params.id || '')
-    const result = await ipcRenderer.invoke('sourceProfile:rename', {
-      appId: 0,
-      source: 'modio',
-      sourceId,
-      previousProfile: currentName,
-      nextProfile: validation.name,
-      endpointType: 0
-    })
-    if (!result?.success) throw new Error(result?.message || uiText('ui.couldNotRenameProfile'))
-    modioProfileState.renameProfile(currentName, validation.name)
-    await refreshInstalledModioMods()
-    $message.success(result.message || uiText('ui.renamedToValue', { value1: (validation.name) }))
-  } catch (error) {
-    console.error('重命名 Mod.io 配置失败', error)
-    $message.error(uiMessage('ui.couldNotRenameValue', { value1: (error?.message || uiText('tools.unknownError')) }))
-  }
-}
-async function handleProfileSwitch(name) {
-  if (profileSwitching.value) return
-  profileSwitching.value = true
-
-  profileSwitchProgress.value = {
-    open: true,
-    stage: 'start',
-    targetProfile: name,
-    fromProfile: modioProfileState.activeProfileName.value,
-    current: 0,
-    total: 0,
-    modName: '',
-    disabledCount: 0,
-    enabledCount: 0
-  }
-
-  const onProgress = (_event, data) => {
-    if (data.stage === 'start') {
-      profileSwitchProgress.value.total = data.totalSteps || 0
-    } else if (data.stage === 'disabling' || data.stage === 'enabling') {
-      profileSwitchProgress.value.stage = data.stage
-      profileSwitchProgress.value.current = data.current || 0
-      profileSwitchProgress.value.total = data.total || 0
-      profileSwitchProgress.value.modName = data.modName || ''
-    } else if (data.stage === 'done') {
-      profileSwitchProgress.value.stage = 'done'
-      profileSwitchProgress.value.disabledCount = data.disabledCount || 0
-      profileSwitchProgress.value.enabledCount = data.enabledCount || 0
-    }
-  }
-  ipcRenderer.on('sourceProfile:switchProgress', onProgress)
-
-  try {
-    const result = await ipcRenderer.invoke('sourceProfile:switch', {
-      appId: 0,
-      source: 'modio',
-      sourceId: String(getCurrentGameId() || route.params.id || ''),
-      targetProfile: name,
-      currentProfile: modioProfileState.activeProfileName.value,
-      endpointType: 0
-    })
-    if (!result?.success) {
-      throw new Error(result?.message || uiText('ui.someOperationsFailedWhileSwitchingProfiles'))
-    }
-    modioProfileState.setSelectedProfile(name)
-    // 与 nexus 同：直接用后端 message（含按 profile 维度拆分的明细），避免前端再拼总数误导用户。
-    $message.success(result.message || uiText('ui.switchedToProfileValue', { value1: (modioProfileState.activeProfileName.value) }))
-    await refreshInstalledModioMods()
-  } catch (error) {
-    console.error('切换配置方案失败', error)
-    $message.error(uiMessage('ui.couldNotSwitchValue', { value1: (error?.message || uiText('tools.unknownError')) }))
-  } finally {
-    ipcRenderer.removeListener('sourceProfile:switchProgress', onProgress)
-    profileSwitching.value = false
-    setTimeout(() => {
-      profileSwitchProgress.value.open = false
-    }, 600)
-  }
 }
 
 async function prepareModioImportProfile(profileName = '') {
@@ -275,60 +200,13 @@ async function prepareModioImportProfile(profileName = '') {
     throw error
   }
 }
-function handleProfileDelete(name) {
-  const resolvedName = modioProfileState.resolveProfileNameInList(name)
-  if (resolvedName === modioProfileState.defaultProfileName.value) return
-  if (
-    String(resolvedName || '').toLowerCase() ===
-    String(modioProfileState.activeProfileName.value || '').toLowerCase()
-  ) {
-    $message.warning(uiMessage('ui.theCurrentProfileIsInUseAndCannotBeDeleted'))
-    return
-  }
-  Modal.confirm({
-    get title() { return uiText('ui.deleteThisProfile') },
-    content: uiText('ui.deletingProfileValueDisablesAndUninstallsAllItsModsAnd', { value1: (resolvedName) }),
-    get okText() { return uiText('ui.deleteProfile') },
-    get cancelText() { return uiText('ui.cancel') },
-    okButtonProps: { danger: true },
-    async onOk() {
-      const targetName = modioProfileState.resolveProfileNameInList(name)
-      if (
-        String(targetName || '').toLowerCase() ===
-        String(modioProfileState.activeProfileName.value || '').toLowerCase()
-      ) {
-        $message.warning(uiMessage('ui.theCurrentProfileIsInUseAndCannotBeDeleted'))
-        return
-      }
-      const deleteResult = await ipcRenderer.invoke('sourceProfile:delete', {
-        appId: 0,
-        source: 'modio',
-        sourceId: String(getCurrentGameId() || route.params.id || ''),
-        targetProfile: targetName,
-        isDefault: targetName === modioProfileState.defaultProfileName.value,
-        endpointType: 0
-      })
-      if (!deleteResult?.success) {
-        throw new Error(deleteResult?.message || uiText('ui.couldNotDeleteProfile'))
-      }
-      modioProfileState.removeProfile(targetName)
-      await refreshInstalledModioMods()
-      // 后端 message 已包含「清理 N 个模组及其源文件」之类的详情，直接透传
-      $message.success(deleteResult.message || uiText('ui.profileDeletedValue', { value1: (resolvedName) }))
-    }
-  })
-}
 
-async function handleExportToFile() {
-  try {
-    await refreshInstalledModioMods()
-    const items = buildModioSourceModpackShareItems()
-    if (!items.length) {
-      $message.warning(uiMessage('ui.noInstalledModIoModsAreAvailableToExport'))
-      return
-    }
-    const gameId = getCurrentGameId()
-    const csm = buildCsmPayload({
+async function prepareProfileFileExport() {
+  await refreshInstalledModioMods()
+  const items = buildModioSourceModpackShareItems()
+  const gameId = getCurrentGameId()
+  return {
+    manifest: {
       name: `${gameDisplayName.value || gameId} - ${modioProfileState.activeProfileName.value}`,
       description: `Mod.io Profile：${modioProfileState.activeProfileName.value}`,
       cover: String(gameBaseInfo.value.coverImage || '').trim(),
@@ -340,50 +218,31 @@ async function handleExportToFile() {
         sourceGameName: gameDisplayName.value || String(gameBaseInfo.value.name || '').trim()
       },
       items
-    })
-    csm.checksum = await signCsmPayload(csm)
-    openOfflinePackExportDialog({
-      profilePayload: csm,
+    },
+    options: {
       exportItems: items,
       gameName: gameDisplayName.value || String(gameBaseInfo.value.name || '').trim(),
       sourcePlatform: 'modio',
       sourceGameId: String(gameId || '').trim(),
       sourceGameSlug: String(gameBaseInfo.value.nameId || gameId || '').trim(),
       profileName: modioProfileState.activeProfileName.value
-    })
-  } catch (error) {
-    console.error('导出离线安装包失败', error)
-    $message.error(uiMessage('ui.exportFailedValue', { value1: (error?.message || uiText('tools.unknownError')) }))
+    }
   }
 }
 
-async function handleImportFromFile() {
-  try {
-    const result = await pickOfflinePackImportFile()
-    if (result?.canceled) return
-    if (!result?.success) {
-      $message.error(result?.message || '导入失败')
-      return
-    }
-    if (result.kind !== 'offline-pack') {
-      $message.error(uiMessage('ui.chooseAV2OfflinePackageVxpack'))
-      return
-    }
-    openOfflinePackImportDialog(result.packagePath || result.filePath)
-  } catch (error) {
-    console.error('导入离线安装包失败', error)
-    $message.error(uiMessage('ui.importFailedValue', { value1: (error?.message || uiText('tools.unknownError')) }))
-  }
-}
+const { handleExportToFile, handleImportFromFile } = useModSourceProfileFiles({
+  prepareExport: prepareProfileFileExport,
+  emptyMessage: () => uiMessage('ui.noInstalledModIoModsAreAvailableToExport'),
+  pickImport: pickOfflinePackImportFile,
+  openImport: openOfflinePackImportDialog,
+  openExport: openOfflinePackExportDialog,
+  message: $message
+})
 
 function getIpcFallback(payload) {
   if (Array.isArray(payload)) return []
   if (payload && typeof payload === 'object') return {}
   return payload
-}
-
-function invokeIpc(channel, payload, fallback = getIpcFallback(payload)) {
-  return ipcRenderer.invoke(channel, sanitizeIpcPayload(payload, fallback))
 }
 
 function sendIpc(channel, payload, fallback = getIpcFallback(payload)) {
@@ -955,35 +814,6 @@ function buildModioFileTranslationKey(file = {}) {
   return `file:${modId}:${fileId}:name`
 }
 
-function mergeTranslationResultMap(resultMap = new Map(), textStateRef, resolvedStateRef) {
-  if (!(resultMap instanceof Map) || resultMap.size <= 0) {
-    return 0
-  }
-
-  const nextTextState = {
-    ...(textStateRef?.value || {})
-  }
-  const nextResolvedState = {
-    ...(resolvedStateRef?.value || {})
-  }
-  let updatedCount = 0
-
-  resultMap.forEach((text, key) => {
-    const safeKey = String(key || '').trim()
-    if (!safeKey) {
-      return
-    }
-
-    nextTextState[safeKey] = String(text || '')
-    nextResolvedState[safeKey] = true
-    updatedCount += 1
-  })
-
-  textStateRef.value = nextTextState
-  resolvedStateRef.value = nextResolvedState
-  return updatedCount
-}
-
 function isModioTranslationKeyResolved(translationKey = '') {
   return !!modioTranslationResolvedMap.value[String(translationKey || '').trim()]
 }
@@ -1171,23 +1001,12 @@ const listItems = computed(() => {
   })
 })
 
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
-
 function formatNumber(value) {
   return toSafeNumber(value, 0).toLocaleString('zh-CN')
 }
 
 function normalizeSystemConfig(data) {
-  const target = data && typeof data === 'object' ? data : {}
-  const modioApi = target.modioApi && typeof target.modioApi === 'object' ? target.modioApi : {}
-  return {
-    ...target,
-    modioApi: getModioApiConfig(modioApi),
-    aiTranslation: normalizeAiTranslationConfig(target.aiTranslation)
-  }
+  return normalizeSourceSystemConfig(data, { nexus: false, modio: true, translation: true })
 }
 
 function getCurrentModioApiConfig() {
@@ -1197,13 +1016,10 @@ function getCurrentModioApiConfig() {
   )
 }
 
-function requestSystemConfig() {
-  return requestSystemConfigSettings({})
-}
-
-async function loadAiSystemConfig() {
-  systemConfig.value = normalizeSystemConfig(await requestSystemConfig())
-}
+const { load: loadAiSystemConfig } = useSystemConfig({
+  state: systemConfig,
+  normalize: normalizeSystemConfig
+})
 
 function getFileType(file = {}) {
   const source = String(file?.name || file?.downloadUrl || '').trim()
@@ -1298,81 +1114,34 @@ function setModioBatchBusy(files = [], value = false) {
   })
 }
 
+const sourceModTranslation = useSourceModTranslation({
+  source: 'modio',
+  systemConfig: () => systemConfig.value,
+  enabled: () => canUseModioAiTranslation.value,
+  getItems: () => pageMods.value,
+  buildItems: (list, _context, options) => buildModioTranslationRequestItems(list, options),
+  buildSignature: buildModioAutoTranslationSignature,
+  textState: modioTranslationMap,
+  resolvedState: modioTranslationResolvedMap,
+  getToken: () => modioTranslationToken,
+  advanceToken: () => ++modioTranslationToken,
+  inFlightSignature: modioAutoTranslationInFlightSignature,
+  completedSignature: modioAutoTranslationCompletedSignature
+})
+const sourceTranslationActions = useSourceTranslationActions({
+  translation: sourceModTranslation,
+  getItems: () => pageMods.value,
+  buildItems: buildModioTranslationRequestItems,
+  countUntranslated: countUntranslatedModioMods,
+  updateProgress: updateModioPageTranslationProgress,
+  resetProgress: resetModioPageTranslationProgress,
+  pageLoading: modioPageTranslationLoading,
+  itemLoading: modioItemTranslationLoadingMap,
+  itemKey: (item) => Math.max(toSafeNumber(item?.modId || item?.id, 0), 0),
+  message: $message
+})
 async function hydrateModioModTranslations(list = pageMods.value) {
-  const safeList = Array.isArray(list) ? list : []
-  modioTranslationToken += 1
-  const currentToken = modioTranslationToken
-
-  if (!canUseModioAiTranslation.value || !safeList.length) {
-    return
-  }
-
-  const requestItems = buildModioTranslationRequestItems(safeList)
-  if (!requestItems.length) {
-    return
-  }
-
-  try {
-    const translatedMap = await queryCachedTextBatchService({
-      systemConfig: systemConfig.value,
-      source: 'modio',
-      scene: 'mod_list_card',
-      items: requestItems
-    })
-
-    if (currentToken !== modioTranslationToken || !translatedMap.size) {
-      return
-    }
-
-    mergeTranslationResultMap(translatedMap, modioTranslationMap, modioTranslationResolvedMap)
-  } catch (error) {
-    console.warn('[MODIO] 模组翻译缓存读取失败', error)
-  }
-}
-
-async function translateModioMods(list = pageMods.value, options = {}) {
-  const onProgress = typeof options?.onProgress === 'function' ? options.onProgress : null
-  const edgeOnly = options?.edgeOnly === true
-  const shouldApplyResult =
-    typeof options?.shouldApplyResult === 'function' ? options.shouldApplyResult : () => true
-  const requestItems = buildModioTranslationRequestItems(list, {
-    unresolvedOnly: true
-  })
-
-  if ((!edgeOnly && !canUseModioAiTranslation.value) || !requestItems.length) {
-    return 0
-  }
-
-  const translateService = edgeOnly ? translateTextBatchByEdge : translateTextBatchService
-  const translatedMap = await translateService({
-    systemConfig: systemConfig.value,
-    source: 'modio',
-    scene: 'mod_list_card',
-    items: requestItems,
-    onChunkSettled: onProgress
-      ? ({ chunkResultMap }) => {
-          if (!shouldApplyResult()) {
-            return
-          }
-          mergeTranslationResultMap(
-            chunkResultMap,
-            modioTranslationMap,
-            modioTranslationResolvedMap
-          )
-          onProgress()
-        }
-      : null
-  })
-
-  if (onProgress) {
-    return 0
-  }
-
-  if (!shouldApplyResult()) {
-    return 0
-  }
-
-  return mergeTranslationResultMap(translatedMap, modioTranslationMap, modioTranslationResolvedMap)
+  return sourceModTranslation.hydrate(list)
 }
 
 function buildModioAutoTranslationSignature(list = pageMods.value) {
@@ -1387,39 +1156,7 @@ function buildModioAutoTranslationSignature(list = pageMods.value) {
 }
 
 async function autoTranslateModioMods(list = pageMods.value) {
-  const signature = buildModioAutoTranslationSignature(list)
-  if (
-    !signature ||
-    modioAutoTranslationCompletedSignature.value === signature ||
-    modioAutoTranslationInFlightSignature.value === signature
-  ) {
-    return
-  }
-
-  const requestItems = buildModioTranslationRequestItems(list, {
-    unresolvedOnly: true
-  })
-  if (!requestItems.length) {
-    modioAutoTranslationCompletedSignature.value = signature
-    return
-  }
-
-  modioAutoTranslationInFlightSignature.value = signature
-  try {
-    const translatedCount = await translateModioMods(list, {
-      edgeOnly: true,
-      shouldApplyResult: () => modioAutoTranslationInFlightSignature.value === signature
-    })
-    if (translatedCount > 0 && modioAutoTranslationInFlightSignature.value === signature) {
-      modioAutoTranslationCompletedSignature.value = signature
-    }
-  } catch (error) {
-    console.warn('[MODIO] 模组自动翻译失败', error)
-  } finally {
-    if (modioAutoTranslationInFlightSignature.value === signature) {
-      modioAutoTranslationInFlightSignature.value = ''
-    }
-  }
+  return sourceModTranslation.autoTranslate(list)
 }
 
 function resetModioPageTranslationProgress() {
@@ -1441,72 +1178,28 @@ function countUntranslatedModioFiles(list = downloadModal.value.files) {
     .length
 }
 
+const sourceFileTranslation = useSourceModTranslation({
+  source: 'modio',
+  scene: 'file_list',
+  systemConfig: () => systemConfig.value,
+  enabled: () => canUseModioAiTranslation.value,
+  getItems: () => [],
+  buildItems: buildModioFileTranslationRequestItems,
+  buildSignature: buildModioFileAutoTranslationSignature,
+  textState: modioFileTranslationMap,
+  resolvedState: modioFileTranslationResolvedMap,
+  getToken: () => modioFileTranslationToken,
+  advanceToken: () => ++modioFileTranslationToken,
+  inFlightSignature: modioFileAutoTranslationInFlightSignature,
+  completedSignature: modioFileAutoTranslationCompletedSignature,
+  loading: modioFileTranslationLoading
+})
 async function hydrateModioFileTranslations(list = [], mod = {}) {
-  const safeList = Array.isArray(list) ? list : []
-  modioFileTranslationToken += 1
-  const currentToken = modioFileTranslationToken
-
-  if (!canUseModioAiTranslation.value || !safeList.length) {
-    return
-  }
-
-  const requestItems = buildModioFileTranslationRequestItems(safeList, mod)
-  if (!requestItems.length) {
-    return
-  }
-
-  try {
-    const translatedMap = await queryCachedTextBatchService({
-      systemConfig: systemConfig.value,
-      source: 'modio',
-      scene: 'file_list',
-      items: requestItems
-    })
-
-    if (currentToken !== modioFileTranslationToken || !translatedMap.size) {
-      return
-    }
-
-    mergeTranslationResultMap(
-      translatedMap,
-      modioFileTranslationMap,
-      modioFileTranslationResolvedMap
-    )
-  } catch (error) {
-    console.warn('[MODIO] 文件列表翻译缓存读取失败', error)
-  }
+  return sourceFileTranslation.hydrate(list, mod)
 }
 
 async function translateModioFileList(list = [], mod = {}, options = {}) {
-  const currentToken = modioFileTranslationToken
-  const edgeOnly = options?.edgeOnly === true
-  const shouldApplyResult =
-    typeof options?.shouldApplyResult === 'function' ? options.shouldApplyResult : () => true
-  const requestItems = buildModioFileTranslationRequestItems(list, mod, {
-    unresolvedOnly: true
-  })
-
-  if ((!edgeOnly && !canUseModioAiTranslation.value) || !requestItems.length) {
-    return 0
-  }
-
-  const translateService = edgeOnly ? translateTextBatchByEdge : translateTextBatchService
-  const translatedMap = await translateService({
-    systemConfig: systemConfig.value,
-    source: 'modio',
-    scene: 'file_list',
-    items: requestItems
-  })
-
-  if (currentToken !== modioFileTranslationToken || !shouldApplyResult()) {
-    return 0
-  }
-
-  return mergeTranslationResultMap(
-    translatedMap,
-    modioFileTranslationMap,
-    modioFileTranslationResolvedMap
-  )
+  return sourceFileTranslation.translate(list, mod, options)
 }
 
 function buildModioFileAutoTranslationSignature(list = [], mod = {}) {
@@ -1519,43 +1212,7 @@ function buildModioFileAutoTranslationSignature(list = [], mod = {}) {
 }
 
 async function autoTranslateModioFileList(list = [], mod = {}) {
-  const signature = buildModioFileAutoTranslationSignature(list, mod)
-  if (
-    !signature ||
-    modioFileAutoTranslationCompletedSignature.value === signature ||
-    modioFileAutoTranslationInFlightSignature.value === signature
-  ) {
-    return
-  }
-
-  const requestItems = buildModioFileTranslationRequestItems(list, mod, {
-    unresolvedOnly: true
-  })
-  if (!requestItems.length) {
-    modioFileAutoTranslationCompletedSignature.value = signature
-    return
-  }
-
-  modioFileAutoTranslationInFlightSignature.value = signature
-  const currentToken = modioFileTranslationToken
-  modioFileTranslationLoading.value = true
-  try {
-    const translatedCount = await translateModioFileList(list, mod, {
-      edgeOnly: true,
-      shouldApplyResult: () => modioFileAutoTranslationInFlightSignature.value === signature
-    })
-    if (translatedCount > 0 && modioFileAutoTranslationInFlightSignature.value === signature &&
-        !buildModioFileTranslationRequestItems(list, mod, { unresolvedOnly: true }).length) {
-      modioFileAutoTranslationCompletedSignature.value = signature
-    }
-  } catch (error) {
-    console.warn('[MODIO] 文件列表自动翻译失败', error)
-  } finally {
-    if (currentToken === modioFileTranslationToken && modioFileAutoTranslationInFlightSignature.value === signature) {
-      modioFileAutoTranslationInFlightSignature.value = ''
-    }
-    if (currentToken === modioFileTranslationToken) modioFileTranslationLoading.value = false
-  }
+  return sourceFileTranslation.autoTranslate(list, mod)
 }
 
 function parseModioRuleJson(rawRuleJson) {
@@ -1695,7 +1352,7 @@ function buildModioInstallConfigMatchParams() {
   const modioGameId = getCurrentGameId()
   return {
     sourcePlatform: 'modio',
-    gameKey: route.query?.gameKey ||  modioGameId ? `modio:${modioGameId}` : '',
+    gameKey: route.query?.gameKey || (modioGameId ? `modio:${modioGameId}` : ''),
     gameId: null,
     nexusGameId: null,
     domainName: getCurrentNameId(),
@@ -2165,18 +1822,13 @@ async function shareModioSourceModpack() {
   }
 }
 
-async function updateModioSourceModpack() {
-  if (sourceModpackSharing.value) return
-  sourceModpackSharing.value = true
-  try {
-    const snapshot = await prepareModioSourceModpackSnapshot()
-    sourceModpackUpdateModal.value = { open: true, snapshot }
-  } catch (error) {
-    console.error('准备 Mod.io 分享更新失败', error)
-    $message.error(uiMessage('ui.couldNotUpdateShareValue', { value1: (String(error?.message || uiText('tools.unknownError'))) }))
-  } finally {
-    sourceModpackSharing.value = false
-  }
+function updateModioSourceModpack() {
+  return openSourceModpackUpdate({
+    busyFlags: [sourceModpackSharing],
+    prepareSnapshot: prepareModioSourceModpackSnapshot,
+    modal: sourceModpackUpdateModal,
+    sourceLabel: 'Mod.io'
+  })
 }
 
 function openSourceModpackImportModal() {
@@ -2542,26 +2194,12 @@ async function selectGameRootByRule() {
 }
 
 function openLocalBindingWithGameRootCheck() {
-  if (detectStatus.value === 'scanning') {
-    return
-  }
-
-  if (canInstallByRule.value) {
-    openInstalledManager({ action: 'manage-local-mod' })
-    return
-  }
-
-  Modal.confirm({
-    get title() { return uiText('ui.noGameDetected') },
-    content: '当前还未识别游戏目录，是否先绑定游戏根目录？绑定完成后才能管理本地模组。',
-    get okText() { return uiText('ui.chooseFolder') },
-    get cancelText() { return uiText('ui.cancel') },
-    async onOk() {
-      const success = await selectGameRootByRule()
-      if (success && canInstallByRule.value) {
-        openInstalledManager({ action: 'manage-local-mod' })
-      }
-    }
+  openLocalModsWithGameRootCheck({
+    isBusy: () => detectStatus.value === 'scanning',
+    isGameReady: () => canInstallByRule.value,
+    openManager: openInstalledManager,
+    bindGameRoot: selectGameRootByRule,
+    shouldOpenAfterBind: (success) => !!success && canInstallByRule.value
   })
 }
 
@@ -3457,89 +3095,11 @@ async function handleDownloadSelectionSubmit(actionMode = 'install', includeDepe
 }
 
 async function handleTranslateModioCurrentPage() {
-  if (modioPageTranslationLoading.value) {
-    return
-  }
-
-  const requestItems = buildModioTranslationRequestItems(pageMods.value, {
-    unresolvedOnly: true
-  })
-  if (!requestItems.length) {
-    $message.info(uiMessage('ui.modsOnThisPageTranslated'))
-    return
-  }
-
-  const totalCount = countUntranslatedModioMods(pageMods.value)
-  updateModioPageTranslationProgress(totalCount)
-  modioPageTranslationLoading.value = true
-  try {
-    await waitForUiRender()
-    await translateModioMods(pageMods.value, {
-      onProgress: () => {
-        updateModioPageTranslationProgress(totalCount)
-      }
-    })
-    const completedCount = Math.max(totalCount - countUntranslatedModioMods(pageMods.value), 0)
-    if (completedCount > 0) {
-      $message.success(uiMessage('ui.translatedValueValueModsOnThisPage', { value1: (completedCount), value2: (totalCount) }))
-      return
-    }
-    $message.info(uiMessage('ui.noNewTranslationsForThisPage'))
-  } catch (error) {
-    console.error('[MODIO] 当前页模组翻译失败', error)
-    $message.error(uiMessage('ui.couldNotTranslateThisPageValue', { value1: (String(error?.message || uiText('tools.unknownError'))) }))
-  } finally {
-    modioPageTranslationLoading.value = false
-    resetModioPageTranslationProgress()
-  }
+  return sourceTranslationActions.translatePage()
 }
 
 async function handleTranslateModioSingleMod(card = {}) {
-  const rawItem = card?.raw || card
-  const modId = toSafeNumber(rawItem?.modId || rawItem?.id, 0)
-  if (modId <= 0) {
-    return
-  }
-
-  const requestItems = buildModioTranslationRequestItems([rawItem], {
-    unresolvedOnly: true
-  })
-  if (!requestItems.length) {
-    return
-  }
-
-  modioItemTranslationLoadingMap.value = {
-    ...modioItemTranslationLoadingMap.value,
-    [modId]: true
-  }
-
-  try {
-    const translatedMap = await translateTextBatchService({
-      systemConfig: systemConfig.value,
-      source: 'modio',
-      scene: 'mod_list_card',
-      items: requestItems
-    })
-
-    const translatedCount = mergeTranslationResultMap(
-      translatedMap,
-      modioTranslationMap,
-      modioTranslationResolvedMap
-    )
-    if (translatedCount > 0) {
-      $message.success(uiMessage('ui.modTranslationComplete'))
-    } else {
-      $message.info(uiMessage('ui.noNewTranslationsForThisMod'))
-    }
-  } catch (error) {
-    console.error('[MODIO] 单模组翻译失败', error)
-    $message.error(uiMessage('ui.couldNotTranslateModValue', { value1: (String(error?.message || uiText('tools.unknownError'))) }))
-  } finally {
-    modioItemTranslationLoadingMap.value = {
-      ...modioItemTranslationLoadingMap.value,
-      [modId]: false
-    }
-  }
+  return sourceTranslationActions.translateItem(card)
 }
 
 async function handleTranslateModioFiles() {

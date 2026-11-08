@@ -1,3 +1,4 @@
+import { toSafeNumber, toTextOrFallback as toSafeText } from '../../../../shared/utils/values.js'
 import path from 'path'
 import {
   collectCandidateExeHints,
@@ -9,16 +10,6 @@ import {
 } from './ruleKernel.js'
 
 const DIRECTORY_SCAN_MAX_ENTRIES = 200000
-
-function toSafeNumber(value, defaultValue = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : defaultValue
-}
-
-function toSafeText(value, defaultValue = '') {
-  const text = String(value ?? '').trim()
-  return text || defaultValue
-}
 
 function isDirectoryEntry(entry = {}) {
   return typeof entry.isDirectory === 'function' ? entry.isDirectory() : entry.isDirectory === true

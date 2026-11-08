@@ -1,6 +1,4 @@
-function toSafeText(value = '') {
-  return String(value ?? '').trim()
-}
+import { toTrimmedString as toSafeText } from '../utils/values.js'
 
 function stripWrappingQuotes(value = '') {
   return toSafeText(value).replace(/^['"]+|['"]+$/g, '')

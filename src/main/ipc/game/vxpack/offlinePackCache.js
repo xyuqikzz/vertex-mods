@@ -1,3 +1,4 @@
+import { isPathInside } from '../../../utils/path-boundary.js'
 import fs from 'fs-extra'
 import path from 'path'
 import userPath from '../../../initPath.js'
@@ -13,11 +14,6 @@ const OFFLINE_PACK_CACHE_DIR_NAME = 'offline-pack-cache'
 
 export function getOfflinePackCacheRoot() {
   return path.join(userPath, OFFLINE_PACK_CACHE_DIR_NAME)
-}
-
-function isPathInside(parentPath = '', childPath = '') {
-  const relative = path.relative(parentPath, childPath)
-  return !!relative && !relative.startsWith('..') && !path.isAbsolute(relative)
 }
 
 function normalizePackageSha256List(value = []) {

@@ -1,4 +1,6 @@
 <script setup>
+import { toPlainJson, toSafeText } from '../../../../../shared/utils/values.js'
+
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -226,20 +228,6 @@ const createApiModelHintText = computed(() => {
 
 function isAiApiConfigReady(config = {}) {
   return Boolean(config?.baseURL && config?.apiKey && config?.model)
-}
-
-function toPlainJson(data, fallback = {}) {
-  try {
-    const text = JSON.stringify(data ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
-}
-
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || String(fallback ?? '').trim()
 }
 
 function normalizeCreateApiModelOption(record = {}) {

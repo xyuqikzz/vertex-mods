@@ -1,3 +1,4 @@
+import { toTrimmedString as toSafeText, toSafeNumber } from '../../../../../shared/utils/values.js'
 /**
  * 已安装模组只读工具：
  * - vertex.mod.installed_list  → listInstalledModsTool
@@ -5,15 +6,6 @@
  */
 
 const MAX_MANIFEST_PREVIEW = 30
-
-function toSafeText(value = '') {
-  return String(value ?? '').trim()
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
 
 function parseJsonSafe(value, fallback) {
   try {

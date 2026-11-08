@@ -1,36 +1,8 @@
+import { toTextOrFallback as toSafeText, toSafeNumber } from '../../../../shared/utils/values.js'
 import path from 'path'
 import { getModListByAppIdSql } from '../../../db/games/game.js'
 import { findLocalModLibraryDuplicate, resolveGameRow } from '../../../db/mods/localModLibrary.js'
-
-function toSafeText(value, fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || fallback
-}
-
-function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
-
-function parseJsonObject(value = '') {
-  if (value && typeof value === 'object' && !Array.isArray(value)) return value
-  try {
-    const parsed = JSON.parse(String(value || '{}'))
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
-  } catch {
-    return {}
-  }
-}
-
-function parseJsonArray(value = '') {
-  if (Array.isArray(value)) return value
-  try {
-    const parsed = JSON.parse(String(value || '[]'))
-    return Array.isArray(parsed) ? parsed : []
-  } catch {
-    return []
-  }
-}
+import { parseJsonArray, parseJsonObject } from '../../../../shared/utils/json-values.js'
 
 function samePath(left = '', right = '') {
   if (!left || !right) return false

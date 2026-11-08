@@ -1,12 +1,14 @@
 <script setup>
+import ipcRenderer, { invokeSafe } from '@renderer/common/ipcRenderer.js'
+
 import { useI18n } from 'vue-i18n'
 const { t: uiText } = useI18n()
 
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import ipcRenderer from '@renderer/common/ipcRenderer.js'
+
 import { useIpc } from '@renderer/hooks/useIpc.js'
 import { useAiAssistantStore } from '@renderer/store/aiAssistantStore.js'
-import { sanitizeIpcPayload } from '@renderer/utils/ipc-payload.js'
+
 import {
   AI_MASCOT_PET_ROWS,
   AI_MASCOT_ROW_FRAME_COUNTS,
@@ -359,14 +361,12 @@ function endDragging(event) {
 
 async function openAiAssistantEntry() {
   try {
-    await ipcRenderer.invoke(
+    await invokeSafe(
       'ai-assistant-window:open',
-      sanitizeIpcPayload(
-        {
-          source: 'mascot'
-        },
-        {}
-      )
+      {
+        source: 'mascot'
+      },
+      {}
     )
   } catch (error) {
     console.error('打开 AI 助手外置窗口失败:', error)

@@ -1,3 +1,4 @@
+import { toTrimmedString as toSafeText, toPlainJson } from '../../../../shared/utils/values.js'
 import { normalizeAiAgentAuthorizationMode } from '../../../../shared/ai/config/ai-agent-config.js'
 import { buildAiAgentConversationHistory } from '../../../../shared/ai/tools/ai-agent-tool-loop.js'
 import { resolveAiAgentOutcome, getAiAgentOutcomeLabel } from '../../../../shared/ai/conversation/ai-agent-outcome.js'
@@ -10,19 +11,6 @@ const AGENT_TASK_STAGE = Object.freeze({
   FAILED: 'failed',
   CANCELLED: 'cancelled'
 })
-
-function toSafeText(value = '') {
-  return String(value ?? '').trim()
-}
-
-function toPlainJson(value, fallback = {}) {
-  try {
-    const text = JSON.stringify(value ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
-}
 
 function truncateTaskTarget(value = '') {
   const text = toSafeText(value)

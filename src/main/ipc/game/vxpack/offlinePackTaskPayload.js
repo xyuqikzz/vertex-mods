@@ -1,18 +1,7 @@
-function toSafeText(value, fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || fallback
-}
+import { toTextOrFallback as toSafeText, toPlainJson } from '../../../../shared/utils/values.js'
 
 function toSafeObject(value) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : {}
-}
-
-function toPlainJson(value, fallback = {}) {
-  try {
-    return JSON.parse(JSON.stringify(value ?? fallback))
-  } catch {
-    return fallback
-  }
 }
 
 function normalizeSource(value = '') {

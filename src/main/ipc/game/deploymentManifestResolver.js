@@ -1,4 +1,6 @@
 import path from 'node:path'
+import { isPathInside as isWithinPath } from '../../utils/path-boundary.js'
+import { parseJsonObject } from '../../../shared/utils/json-values.js'
 
 function toText(value) {
   return String(value ?? '').trim()
@@ -7,16 +9,6 @@ function toText(value) {
 function toNumber(value, fallback = 0) {
   const number = Number(value)
   return Number.isFinite(number) ? number : fallback
-}
-
-function parseJsonObject(value) {
-  if (value && typeof value === 'object' && !Array.isArray(value)) return value
-  try {
-    const parsed = JSON.parse(toText(value) || '{}')
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
-  } catch {
-    return {}
-  }
 }
 
 function normalizeRelativePath(value) {
@@ -30,11 +22,7 @@ function isSafeRelativePath(value) {
 }
 
 function isPathInsideOrEqual(rootPath, candidatePath) {
-  const safeRootPath = toText(rootPath)
-  const safeCandidatePath = toText(candidatePath)
-  if (!safeRootPath || !safeCandidatePath) return false
-  const relativePath = path.relative(path.resolve(safeRootPath), path.resolve(safeCandidatePath))
-  return !relativePath || (!relativePath.startsWith('..') && !path.isAbsolute(relativePath))
+  return isWithinPath(toText(rootPath), toText(candidatePath), { allowEqual: true })
 }
 
 function isSamePath(leftPath, rightPath) {

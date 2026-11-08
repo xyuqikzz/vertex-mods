@@ -1,21 +1,8 @@
+import { toSafeText, toPlainJson } from '../../utils/values.js'
 export const DEFAULT_AGENT_PERMISSION_GRANT_TTL_MS = 24 * 60 * 60 * 1000
-
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || String(fallback ?? '').trim()
-}
 
 function isPlainObject(value = null) {
   return !!value && typeof value === 'object' && !Array.isArray(value)
-}
-
-function toPlainJson(value, fallback = {}) {
-  try {
-    const text = JSON.stringify(value ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
 }
 
 function findNestedText(value, keys = new Set(), depth = 0) {

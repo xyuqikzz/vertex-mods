@@ -1,11 +1,7 @@
+import { toSafeNumber } from '../../../../../shared/utils/values.js'
 import { clientI18n } from '../../../i18n/index.js'
 const uiText = (key, params) => clientI18n.i18n.global.t(key, params)
 import { NEXUS_MOD_FILE_CATEGORY_ID } from '../../../../../shared/sources/nexus-file-category.js'
-
-function toSafeNumber(value, defaultValue = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : defaultValue
-}
 
 function toSafeText(value = '') {
   return String(value || '').trim()

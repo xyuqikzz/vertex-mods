@@ -1,3 +1,4 @@
+import { toNullishFallbackText } from '../../../../shared/utils/values.js'
 import { createAgentTaskProjectionFromSourceInstallJob } from '../../../../shared/ai/installation/ai-agent-install-projection.js'
 import {
   applyDownloadedArtifactsToInstallPlan,
@@ -8,7 +9,7 @@ import {
 const activePreflightRefreshes = new Set()
 
 function toSafeText(value = '', fallback = '') {
-  return String(value ?? fallback).trim()
+  return toNullishFallbackText(value, fallback)
 }
 
 function toPlainObject(value = null) {

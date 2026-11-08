@@ -1,3 +1,4 @@
+import { toSafeText, toPlainJson } from '../../utils/values.js'
 const CONFIRMATION_SENSITIVE_KEY_PATTERN =
   /(apiKey|api_key|token|cookie|secret|password|authorization|authHeader|auth_header|session|credential)/i
 const CONFIRMATION_PRIVATE_LOCATION_KEYS = new Set([
@@ -28,20 +29,6 @@ const CONFIRMATION_SECRET_ASSIGNMENT_PATTERN =
   /\b(api[_-]?key|token|cookie|secret|password|authorization|session)=([^&\s,，;；]+)/gi
 const CONFIRMATION_WINDOWS_PATH_PATTERN = /\b[A-Za-z]:[\\/][^\s<>"'，,；;]+/g
 const CONFIRMATION_UNC_PATH_PATTERN = /\\\\[^\\/\s]+\\[^\s<>"'，,；;]+/g
-
-function toSafeText(value = '', fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || String(fallback ?? '').trim()
-}
-
-function toPlainJson(value, fallback = {}) {
-  try {
-    const text = JSON.stringify(value ?? fallback)
-    return typeof text === 'undefined' ? fallback : JSON.parse(text)
-  } catch {
-    return fallback
-  }
-}
 
 function isPlainObject(value = null) {
   return !!value && typeof value === 'object' && !Array.isArray(value)

@@ -1,3 +1,4 @@
+import { formatDateTime as formatLocalizedDateTime } from '@renderer/utils/format.js'
 import { clientI18n } from '../../../../i18n/index.js'
 const uiText = (key, params) => clientI18n.i18n.global.t(key, params)
 import { isLegacyManifestOnlyRecord } from '../../../../../../shared/sources/retired-source-policy.js'
@@ -1534,15 +1535,8 @@ export function useModManagementList({
     return common.formatBytes(bytes)
   }
 
-  function formatDate(dateString) {
-    if (!dateString) return '--'
-    const date = new Date(dateString)
-    if (Number.isNaN(date.getTime())) return '--'
-    return (
-      date.toLocaleDateString() +
-      ' ' +
-      date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    )
+  function formatDate(value) {
+    return formatLocalizedDateTime(value || '', {})
   }
 
   return {

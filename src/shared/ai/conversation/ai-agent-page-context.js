@@ -1,3 +1,5 @@
+import { toTrimmedString as toSafeText, pickFirstText } from '../../utils/values.js'
+import { redactSensitiveText } from '../tools/ai-agent-text-redaction.js'
 import {
   getSourcePlatformCapabilityFlags,
   getSourcePlatformDefinition,
@@ -7,12 +9,6 @@ import {
 
 const SENSITIVE_KEY_PATTERN =
   /(api.?key|token|cookie|secret|password|authorization|auth.?header|session)/i
-const SENSITIVE_URL_PARAM_PATTERN =
-  /(api.?key|token|cookie|secret|password|authorization|auth.?header|session|access.?token|refresh.?token|signature|credential|policy|expires|key.?pair.?id|^key$|^sig$)/i
-const INLINE_URL_PATTERN = /https?:\/\/[^\s"'<>;,，。；、）)\]}]+/gi
-const SENSITIVE_TEXT_ASSIGNMENT_PATTERN =
-  /((?:api.?key|access.?token|refresh.?token|token|cookie|secret|password|authorization(?!\s*[:=]\s*bearer\b)|auth.?header|session|signature|credential|xf_[a-z0-9_]+)\s*[:=]\s*)[^\s&;；]+/gi
-const BEARER_TOKEN_PATTERN = /(authorization\s*[:=]\s*bearer\s+)[^\s&;；]+/gi
 const PRIVATE_PATH_LIST_KEY_PATTERN = /^(private.?paths?|path.?list|paths?)$/i
 const ALLOWED_CONTEXT_PATH_FIELD_KEYS = Object.freeze(
   new Set([
@@ -271,10 +267,6 @@ const ROUTE_PAGE_MAP = Object.freeze({
   Download: { type: 'download', title: '下载中心', scene: 'download' }
 })
 
-function toSafeText(value = '') {
-  return String(value ?? '').trim()
-}
-
 function toPlainJson(value, fallback = {}) {
   try {
     const text = JSON.stringify(value)
@@ -288,64 +280,10 @@ function isPlainObject(value) {
   return !!value && typeof value === 'object' && !Array.isArray(value)
 }
 
-function sanitizeUrlHashValue(hash = '') {
-  const text = String(hash || '')
-  if (!text || !SENSITIVE_URL_PARAM_PATTERN.test(text)) return hash
-
-  const body = text.startsWith('#') ? text.slice(1) : text
-  if (!body) return '#[redacted]'
-
-  const questionIndex = body.indexOf('?')
-  if (questionIndex < 0 && body.startsWith('/')) return '#[redacted]'
-
-  const prefix = questionIndex >= 0 ? body.slice(0, questionIndex) : ''
-  const queryText = questionIndex >= 0 ? body.slice(questionIndex + 1) : body
-  if (!queryText || (!queryText.includes('=') && !queryText.includes('&'))) {
-    return '#[redacted]'
-  }
-
-  const params = new URLSearchParams(queryText)
-  let changed = false
-  for (const key of [...params.keys()]) {
-    const value = params.get(key)
-    if (SENSITIVE_URL_PARAM_PATTERN.test(key) || SENSITIVE_URL_PARAM_PATTERN.test(value || '')) {
-      params.set(key, '[redacted]')
-      changed = true
-    }
-  }
-  if (!changed) return '#[redacted]'
-
-  const nextQuery = params.toString()
-  return `#${prefix ? `${prefix}?` : ''}${nextQuery}`
-}
-
+// 没有需要遮蔽的内容时返回原值，保持调用方对原对象的引用比较。
 function sanitizeTextValue(value = '') {
   const text = String(value ?? '')
-  const sanitizeUrlValue = (rawUrl = '') => {
-    try {
-      const parsed = new URL(rawUrl)
-      let changed = false
-      for (const key of [...parsed.searchParams.keys()]) {
-        if (SENSITIVE_URL_PARAM_PATTERN.test(key)) {
-          parsed.searchParams.set(key, '[redacted]')
-          changed = true
-        }
-      }
-      if (parsed.hash && SENSITIVE_URL_PARAM_PATTERN.test(parsed.hash)) {
-        parsed.hash = sanitizeUrlHashValue(parsed.hash)
-        changed = true
-      }
-      return changed ? parsed.toString() : rawUrl
-    } catch {
-      return rawUrl
-    }
-  }
-
-  const sanitizedText = text
-    .replace(INLINE_URL_PATTERN, (matched) => sanitizeUrlValue(matched))
-    .replace(BEARER_TOKEN_PATTERN, '$1[redacted]')
-    .replace(SENSITIVE_TEXT_ASSIGNMENT_PATTERN, '$1[redacted]')
-
+  const sanitizedText = redactSensitiveText(text)
   return sanitizedText === text ? value : sanitizedText
 }
 
@@ -448,14 +386,6 @@ export function normalizeAiPageContextPatch(value = {}, options = {}) {
     [],
     options
   )
-}
-
-function pickFirstText(...values) {
-  for (const value of values) {
-    const text = toSafeText(value)
-    if (text) return text
-  }
-  return ''
 }
 
 function normalizeSourceKey(value = '') {

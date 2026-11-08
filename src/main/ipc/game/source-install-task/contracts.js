@@ -1,3 +1,7 @@
+import { sha1Hex } from '../../../utils/hash.js'
+import { toTextOrFallback as toSafeText, toSafeNumber } from '../../../../shared/utils/values.js'
+import { parseJsonArray, parseJsonObject } from '../../../../shared/utils/json-values.js'
+export { toSafeText, toSafeNumber }
 import crypto from 'crypto'
 
 export const SOURCE_INSTALL_TASK_CHANNELS = Object.freeze({
@@ -151,16 +155,6 @@ export function createId(prefix = 'id') {
   return `${prefix}_${Date.now()}_${Math.random().toString(16).slice(2)}`
 }
 
-export function toSafeText(value, fallback = '') {
-  const text = String(value ?? '').trim()
-  return text || fallback
-}
-
-export function toSafeNumber(value, fallback = 0) {
-  const number = Number(value)
-  return Number.isFinite(number) ? number : fallback
-}
-
 export function toPlainJson(value, fallback = {}) {
   try {
     const parsed = JSON.parse(JSON.stringify(value ?? fallback))
@@ -229,38 +223,6 @@ export function buildDownloadHistoryUrlProjection(task = {}) {
   return downloadUrl
 }
 
-export function parseJsonObject(value, fallback = {}) {
-  if (value && typeof value === 'object' && !Array.isArray(value)) {
-    return value
-  }
-  const text = toSafeText(value)
-  if (!text) {
-    return fallback
-  }
-  try {
-    const parsed = JSON.parse(text)
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : fallback
-  } catch {
-    return fallback
-  }
-}
-
-export function parseJsonArray(value, fallback = []) {
-  if (Array.isArray(value)) {
-    return value
-  }
-  const text = toSafeText(value)
-  if (!text) {
-    return fallback
-  }
-  try {
-    const parsed = JSON.parse(text)
-    return Array.isArray(parsed) ? parsed : fallback
-  } catch {
-    return fallback
-  }
-}
-
 export function stringifyJson(value, fallback = '{}') {
   try {
     return JSON.stringify(value ?? null)
@@ -278,11 +240,7 @@ export function normalizeSourceAdapter(value = '', fallback = 'nexus') {
 }
 
 export function hashText(value = '') {
-  return crypto
-    .createHash('sha1')
-    .update(String(value || ''))
-    .digest('hex')
-    .slice(0, 16)
+  return sha1Hex(value, 16)
 }
 
 function compactKeyPart(value = '') {
@@ -585,3 +543,5 @@ export function buildArtifactRecord(payload = {}, entry = {}) {
     state: ARTIFACT_STATE.CREATED
   }
 }
+
+export { parseJsonArray, parseJsonObject }

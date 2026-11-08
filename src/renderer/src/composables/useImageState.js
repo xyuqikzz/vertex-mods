@@ -2,7 +2,7 @@ import { ref, watch } from 'vue'
 
 /**
  * 图片加载状态管理 composable
- * 提供统一的加载中/成功/失败三态管理，AppImage 和 ImageViewer 共享逻辑
+ * 提供统一的加载中/成功/失败三态管理，图片组件共享逻辑
  * @param {import('vue').Ref<string>} srcRef - 图片地址的响应式引用
  */
 export function useImageState(srcRef) {

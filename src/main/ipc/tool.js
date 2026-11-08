@@ -21,9 +21,9 @@ import { uninstallFileByJson } from '../utils/uninstall.js'
 import {
   assertSafeRemovablePath,
   copyDirectoryBounded,
-  isPathInside,
   normalizeComparablePath
 } from '../services/storage-migration/cacheMigrationCore.js'
+import { isPathInside } from '../utils/path-boundary.js'
 
 const debounce = (func, delay) => {
   let timeout
@@ -288,12 +288,12 @@ async function migrateData(sourceDir, targetDir, options = {}) {
     }
   }
 
-  if (src && isPathInside(finalTarget, src)) {
+  if (src && isPathInside(src, finalTarget)) {
     const error = new Error('新缓存路径不能位于旧缓存目录内部')
     error.code = 'invalid_nested_cache_target'
     throw error
   }
-  if (src && isPathInside(src, finalTarget)) {
+  if (src && isPathInside(finalTarget, src)) {
     const error = new Error('旧缓存路径不能位于新缓存目录内部')
     error.code = 'invalid_overlapping_cache_source'
     throw error

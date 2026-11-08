@@ -1,4 +1,6 @@
 <script setup>
+import { formatDateTime as formatLocalizedDateTime } from '@renderer/utils/format.js'
+
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { VxButton, VxProgress } from '@renderer/component/vertex-ui'
@@ -245,10 +247,12 @@ function checkIcon(tone = '') {
 }
 
 function formatTime(value = '') {
-  const date = new Date(value || 0)
-  return Number.isNaN(date.getTime()) || date.getTime() <= 0
-    ? '—'
-    : date.toLocaleString(locale.value, { hour12: false })
+  return formatLocalizedDateTime(value || '', {
+    locale: locale.value,
+    empty: '—',
+    positiveOnly: true,
+    seconds: true
+  })
 }
 </script>
 

@@ -1,3 +1,5 @@
+import { modOperationMessages } from './mod-operation-messages.js'
+import { sourceRuleMessages } from './source-rule-messages.js'
 import { interfaceMessages } from './interface-messages.js'
 import { modelSettingsMessages } from './model-settings-messages.js'
 // Keep message keys stable; user content and service responses are not translation keys.
@@ -15,6 +17,8 @@ import { mcpMessages } from '../../../shared/mcp/messages.js'
 
 export const messages = {
   'zh-CN': {
+    modOperations: modOperationMessages['zh-CN'],
+    sourceRules: sourceRuleMessages['zh-CN'],
     mcp: mcpMessages['zh-CN'],
     trainer: trainerMessages['zh-CN'],
     updates: appUpdateMessages['zh-CN'],
@@ -364,6 +368,8 @@ export const messages = {
     startup: { failed: '客户端连接初始化失败，请重新加载。' }
   },
   'en-US': {
+    modOperations: modOperationMessages['en-US'],
+    sourceRules: sourceRuleMessages['en-US'],
     mcp: mcpMessages['en-US'],
     trainer: trainerMessages['en-US'],
     updates: appUpdateMessages['en-US'],

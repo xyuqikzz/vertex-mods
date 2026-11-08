@@ -1,3 +1,4 @@
+import { toSafeNumber } from '../../../shared/utils/values.js'
 import fs from 'fs'
 import os from 'os'
 import axios from 'axios'
@@ -52,11 +53,6 @@ function toSafeUrlText(value = '') {
 
 function normalizeUrlCompareKey(value = '') {
   return toSafeUrlText(value)
-}
-
-function toSafeNumber(value, defaultValue = 0) {
-  const result = Number(value)
-  return Number.isFinite(result) ? result : defaultValue
 }
 
 function normalizeProbeConfig(probeConfig = {}) {

@@ -1,15 +1,6 @@
+import { toSafeNumber, toTextOrFallback as toSafeText } from '../../../../shared/utils/values.js'
 import crypto from 'crypto'
 import dbInstance from '../../dbInstance.js'
-
-function toSafeNumber(value, defaultValue = 0) {
-  const result = Number(value)
-  return Number.isFinite(result) ? result : defaultValue
-}
-
-function toSafeText(value, defaultValue = '') {
-  const text = String(value ?? '').trim()
-  return text || defaultValue
-}
 
 // 计算规则 JSON 的 SHA-256 校验和，用于读取时校验完整性（B1）。
 function computeRuleChecksum(ruleJsonText = '') {
