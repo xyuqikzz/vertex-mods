@@ -3,7 +3,7 @@ import { toSafeNumber } from '../../../../../shared/utils/values.js'
 import { clientI18n } from '../../../i18n/index.js'
 const uiText = (key, params) => clientI18n.i18n.global.t(key, params)
 import { computed, ref } from 'vue'
-import ipcRenderer from '@renderer/common/ipcRenderer.js'
+import ipcRenderer, { invokeInstallWrite } from '@renderer/common/ipcRenderer.js'
 import {
   GET_SHARED_INSTALL_RULE,
 } from '@renderer/api/modules/game.js'
@@ -351,7 +351,7 @@ export function useModioRuleConfigPage(options = {}) {
     const currentRuleVersion = toSafeNumber(currentRule.value?.ruleVersion, 0)
     const nextRuleVersion = Math.max(toSafeNumber(payload?.ruleVersion, 0), currentRuleVersion + 1, 1)
     const sourceType = String(payload?.sourceType || 'local_override').trim() || 'local_override'
-    const result = await ipcRenderer.invoke('modioSaveGameRuleIfNewer', {
+    const result = await invokeInstallWrite('modioSaveGameRuleIfNewer', {
       modioGameId: gameBaseInfo.value.modioGameId,
       gameId: toSafeNumber(currentRule.value?.gameId || payload?.gameId || gameBaseInfo.value.backendGameId, 0),
       nameId: gameBaseInfo.value.nameId,
@@ -361,7 +361,7 @@ export function useModioRuleConfigPage(options = {}) {
     })
 
     if (!result?.success) {
-      throw new Error(String(result?.reason || uiText('ui.couldNotSaveModIoRules')))
+      throw new Error(String(result?.messageKey ? uiText(result.messageKey, result.messageParams) : result?.message || result?.reason || uiText('ui.couldNotSaveModIoRules')))
     }
 
     const savedRule = normalizeModioGameRulePayload(

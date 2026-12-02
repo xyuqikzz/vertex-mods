@@ -4,7 +4,6 @@ import dbInstance from '../../../db/dbInstance.js'
 import {
   appendAgentTaskLogToDatabase,
   createAgentTaskInDatabase,
-  ensureAgentTaskSchemaForDatabase,
   getAgentTaskFromDatabase,
   listAgentTasksFromDatabase,
   updateAgentTaskInDatabase
@@ -42,10 +41,6 @@ function sendToAllRenderer(channel = '', payload = {}) {
       window.webContents.send(safeChannel, safePayload)
     }
   })
-}
-
-export async function ensureAgentTaskSchema() {
-  ensureAgentTaskSchemaForDatabase(dbInstance)
 }
 
 export async function createAgentTask(options = {}) {

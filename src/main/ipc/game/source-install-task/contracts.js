@@ -306,7 +306,11 @@ export function normalizeCreatePayload(payload = {}) {
 }
 
 export function resolveEntryDownloadTask(entry = {}) {
-  return resolveEntryObject(entry).item || {}
+  const { item } = resolveEntryObject(entry)
+  const filePath = item.filePath || item.finalFilePath || item.file_path
+  const downloadUrl = item.download_url || item.downloadUrl
+  if (filePath === item.filePath && downloadUrl === item.download_url) return item
+  return { ...item, filePath, download_url: downloadUrl }
 }
 
 export function resolveEntryMeta(entry = {}) {
@@ -348,23 +352,27 @@ export function resolveItemVersion(entry = {}) {
   )
 }
 
-export function resolveSourceModKey(entry = {}) {
-  const { item, meta } = resolveEntryObject(entry)
+export function resolveSourceModKey(entry = {}, jobSource = '') {
+  const item = resolveEntryDownloadTask(entry)
+  const meta = resolveEntryMeta(entry)
   const installPayload = resolveInstallPayload(entry)
   const dependencyRef =
     meta.dependencyRef && typeof meta.dependencyRef === 'object' ? meta.dependencyRef : {}
-  return (
+  const explicitKey =
     toSafeText(installPayload.sourceModKey || installPayload.source_mod_key) ||
     toSafeText(dependencyRef.sourceModKey || dependencyRef.source_mod_key) ||
-    toSafeText(item.sourceModKey || item.source_mod_key) ||
-    [
-      normalizeSource(item.sourceType || item.sourcePlatform || installPayload.sourceType),
-      toSafeText(installPayload.modId || item.sourceModId || item.modId),
-      toSafeText(installPayload.id || item.sourceFileId || item.fileId)
-    ]
-      .filter(Boolean)
-      .join(':')
-  )
+    toSafeText(item.sourceModKey || item.source_mod_key)
+  if (explicitKey) return explicitKey
+  const itemSource = item.sourceType || item.sourcePlatform || installPayload.sourceType
+  const ids = [
+    toSafeText(installPayload.modId || item.sourceModId || item.modId),
+    toSafeText(installPayload.id || item.sourceFileId || item.fileId)
+  ].filter(Boolean)
+  const location = item.download_url || installPayload.downloadUrl || item.filePath
+  if (!ids.length && location) {
+    return [normalizeSource(itemSource || jobSource), hashText(location)].join(':')
+  }
+  return [normalizeSource(itemSource), ...ids].join(':')
 }
 
 export function resolveItemType(entry = {}) {
@@ -396,7 +404,8 @@ export function resolveItemType(entry = {}) {
 }
 
 export function buildArtifactKey(payload = {}, entry = {}) {
-  const { item, meta } = resolveEntryObject(entry)
+  const item = resolveEntryDownloadTask(entry)
+  const meta = resolveEntryMeta(entry)
   const installPayload = resolveInstallPayload(entry)
   const explicitKey = toSafeText(meta.artifactKey || item.artifactKey || installPayload.artifactKey)
   if (explicitKey) {
@@ -417,20 +426,21 @@ export function buildArtifactKey(payload = {}, entry = {}) {
     toSafeText(item.sourceModKey || installPayload.sourceModKey) ||
     [item.sourceModId || installPayload.modId, item.sourceFileId || installPayload.id]
       .filter(Boolean)
-      .join('-') ||
-    hashText(item.download_url || installPayload.downloadUrl)
+      .join('-')
+  // 已有来源标识的包沿用旧键。只有位置的旧任务用路径或 URL 区分包。
+  const location = item.download_url || installPayload.downloadUrl || (!providerId && item.filePath) || ''
   const versionOrHash =
     toSafeText(installPayload.fileMd5 || installPayload.file_md5) ||
     toSafeText(installPayload.sha256 || item.sha256) ||
     resolveItemVersion(entry) ||
-    hashText(item.download_url || installPayload.downloadUrl)
+    hashText(location)
 
   return [
     'artifact',
     source,
     gameKey,
     compactKeyPart(provider),
-    compactKeyPart(providerId),
+    compactKeyPart(providerId || hashText(location)),
     compactKeyPart(versionOrHash)
   ].join(':')
 }
@@ -453,7 +463,7 @@ export function buildDependencyKey(payload = {}, entry = {}) {
   const dependencyId =
     toSafeText(metadata.dependencyId) ||
     toSafeText(dependencyRef.sourceModKey || dependencyRef.source_mod_key) ||
-    resolveSourceModKey(entry)
+    resolveSourceModKey(entry, source)
   const version = resolveItemVersion(entry) || 'latest'
 
   return [
@@ -476,7 +486,7 @@ export function buildInstallKey(payload = {}, entry = {}) {
       installPayload.clientRootPath ||
       installPayload.client_root_path
   )
-  const sourceModKey = resolveSourceModKey(entry) || hashText(resolveItemTitle(entry))
+  const sourceModKey = resolveSourceModKey(entry, source) || hashText(resolveItemTitle(entry))
   const version = resolveItemVersion(entry) || 'unknown'
   const targetHash = hashText(
     [
@@ -499,12 +509,20 @@ export function buildInstallKey(payload = {}, entry = {}) {
   ].join(':')
 }
 
+// 旧版 Thunderstore 任务重试时，产物地址可能已清空，但原任务仍保留版本化的下载地址。
+export function resolveArtifactDownloadUrl(entry = {}, artifact = {}) {
+  return toSafeText(resolveEntryDownloadTask(entry).download_url) ||
+    toSafeText(artifact.download_url) ||
+    (artifact.source === 'thunderstore' ? toSafeText(resolveInstallPayload(entry).downloadUrl) : '')
+}
+
 export function buildDownloadTaskPayload(entry = {}, artifact = {}) {
   const task = {
     ...resolveEntryDownloadTask(entry)
   }
   return {
     ...task,
+    download_url: resolveArtifactDownloadUrl(entry, artifact),
     id: toSafeText(artifact.download_task_id) || createId('download'),
     fun: task.fun && typeof task.fun === 'object' ? task.fun : { type: 0 },
     showOpenInDownloadList: task.showOpenInDownloadList === true,
@@ -534,7 +552,7 @@ export function buildArtifactRecord(payload = {}, entry = {}) {
     provider_id: providerId,
     version: resolveItemVersion(entry),
     file_name: toSafeText(task.fileName || task.task_name || installPayload.name),
-    file_path: toSafeText(task.filePath || task.finalFilePath),
+    file_path: toSafeText(task.filePath),
     download_task_id: toSafeText(task.id),
     download_url: toSafeText(task.download_url || installPayload.downloadUrl),
     file_size: toSafeNumber(task.file_size || installPayload.fileSize, 0),

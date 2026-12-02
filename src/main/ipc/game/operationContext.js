@@ -13,6 +13,8 @@ export function createGameOperationContext(event) {
   // 缺少 sender 时不伪造授权接收方；现有生命周期授权层仍按原策略拒绝。
   if (typeof sender?.send === 'function') {
     context.sender = Object.freeze({
+      id: sender.id,
+      isDestroyed,
       send(channel, ...args) {
         if (isDestroyed()) throw new Error('操作窗口已关闭')
         return sender.send(channel, ...args)

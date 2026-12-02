@@ -45,7 +45,7 @@ Vertex 将游戏库、多来源模组、下载与安装任务放在同一个桌�
 | Ficsit | 从聚合来源进入，支持 Satisfactory 模组浏览、依赖和安装。 |
 | VAM-Hub | 浏览、文件选择和规则安装；受限内容需要有效的来源授权。 |
 | GameBanana | 游戏目录与模组浏览、文件下载；有适用公共安装规则且识别到游戏目录时可安装，否则仅下载。 |
-| Steam Workshop | 工坊浏览与下载，按内容要求进行 Steam 授权；有适用公共规则和游戏目录时可安装，否则仅下载。 |
+| Steam Workshop | 支持浏览和搜索。首次进入时可下载插件，准备好后即可下载模组和扫码授权；有适用公共规则和游戏目录时可安装。 |
 
 来源浏览、下载、规则安装和 AI 支持是不同能力，不代表所有游戏或模组都可自动安装。旧 Vertex 自有在线模组来源已停用，历史安装记录仍可在本地管理中维护。
 
@@ -87,6 +87,10 @@ npm run dev
 
 远程使用统计和错误报告默认关闭，可在隐私设置中开启。本地诊断日志与远程上报分别管理。
 
+客户端启动时按 SQLite `PRAGMA user_version` 顺序升级本地数据库。升级已有库前，Vertex 在应用数据目录的 `db-backup/` 中生成包含已提交 WAL 数据的在线备份并检查完整性。备份或迁移失败时，客户端会提示并停止启动，下次启动会从上次提交的迁移继续。
+
+Thunderstore 安装和本地模组导入会流式读取 ZIP，在暂存目录中校验文件大小和 CRC 后提交。单个 ZIP 的压缩大小与展开总量各限 64 GiB，最多 100,000 个条目及 64 MiB 目录信息。取消或失败会清理本次暂存文件。
+
 ### 构建与更新
 
 | 命令 | 结果 |
@@ -96,19 +100,21 @@ npm run dev
 | `npm run build:unpack` | 构建 Windows 目录包，输出到 `dist/`。 |
 | `npm run build:win` | 构建 Windows NSIS 安装包，输出到 `dist/`。 |
 
-两个打包入口均使用 `--publish never`，不会自动上传发行物。打包会准备并校验固定版本的 DLSS5 组件，首次运行可能需要联网下载；校验失败会中止打包。开发时需要这些组件，可运行 `node scripts/prepare-dlss-payload.mjs` 单独准备。
+两个客户端打包入口均使用 `--publish never`。Steam 创意工坊插件和 DLSS5 组件作为对应版本 GitHub Release 的独立 ZIP 附件提供。首次进入创意工坊时可下载 Steam 插件，也可以导入从发布页下载的 ZIP，校验完成即可下载模组或扫码登录。DLSS5 在游戏工具页下载或导入后，仍需点击激活。旧版游戏安装可通过备份离线还原。
 
-[Build Windows 工作流](./.github/workflows/build-windows.yml) 在推送 `v*` 标签时自动运行，也可在 GitHub Actions 中手动触发。标签须与 `package.json` 和 `.env.example` 的版本一致，例如 `v2.0.0`。工作流在 Windows x64 环境扫描源码凭据、安装锁定依赖并审计依赖，然后生成安装包、SHA-256 文件和 `latest.yml` 自动更新元数据，保存为 `Vertex-2.0.0-windows-x64`（版本号随源码变化）产物，保留 30 天。标签构建成功后，独立发布任务再次校验安装包 SHA-256，并将安装包、校验文件及 `latest.yml` 作为附件发布到对应的 GitHub Release；在普通分支上手动运行时只生成 Actions 产物。当前未配置代码签名证书，产物为未签名安装包。已有 Release 不会被静默覆盖。
+运行 `npm run build:dlss-component` 可生成独立组件 ZIP 和 SHA-256 文件，默认输出到 `artifacts/dlss-component/`。脚本使用锁定的组件文件构建并验证 ZIP。
+
+[Build Windows 工作流](./.github/workflows/build-windows.yml) 在推送 `v*` 标签时自动运行，也可在 GitHub Actions 中手动触发。标签须与 `package.json` 和 `.env.example` 的版本一致，例如 `v2.0.0`。Windows x64 构建会扫描源码凭据、安装并审计锁定依赖，生成安装包、DLSS5 组件、Steam 插件与对应源码、各自的 SHA-256 文件和 `latest.yml`。Actions 产物保留 30 天。标签构建成功后，发布任务再次校验 SHA-256，将这些文件附到对应的 GitHub Release。普通分支手动运行仅生成 Actions 产物。当前产物为未签名安装包，发布流程会保留已有 Release。
 
 普通构建直接使用 [resources/node](./resources/node) 中的原生模块，不自动重建或替换它们。只有需要更新原生能力时，才先从匹配版本的原生源码构建，再运行 `node scripts/sync-node-api.cjs --check` 检查，最后通过 `npm run sync:napi` 同步；其他源码位置可由 `VERTEX_NODE_API_ROOT` 指定。
 
 原生源码已在 [GitHub](https://github.com/xyuqikzz/vertex-node-api) 开源；公开快照与当前随包原生模块存在接口差异，构建及兼容性边界见 [NATIVE_BUILD.md](./NATIVE_BUILD.md)。Windows 打包固定使用 electron-builder 26.18.1；打包钩子包含该版本 npm 依赖 JSON 输出的兼容处理，升级构建器时需一并复核。
 
-Steam 工具的源码包、许可证和摘要清单位于 [resources/workshop](./resources/workshop)。需要重建时使用 `node scripts/build-workshop-tool.mjs`；这一步另需匹配上游项目要求的 .NET SDK，并会更新工具包和摘要清单。
+Steam 工具的源码包、许可证和摘要清单位于 [resources/workshop](./resources/workshop)。使用 `npm run build:workshop-component -- artifacts/windows` 校验并生成插件和对应源码附件。要重建工具，请用匹配上游项目要求的 .NET SDK 运行 `node scripts/build-workshop-tool.mjs`，同时更新工具包和摘要清单。
 
 发行渠道由 [release-config.json](./src/shared/app/release-config.json) 管理。默认社区渠道检查本仓库的 GitHub 正式 Release。发布说明支持安全 Markdown；提供匹配的 Windows 安装包和 `latest.yml` 时可点击“下载并安装”，通过摘要、签名及发布者校验后自动退出、安装并重新打开；关闭下载弹窗或选择“稍后安装”会保留下载但取消自动安装。缺少更新元数据时仍可打开发布页查看。没有公开 Release、网络失败和限流会作为独立状态提示。`official` / `custom` 渠道可配置 HTTPS 更新源。安装包以 [Releases](https://github.com/xyuqikzz/vertex-mods/releases) 为准，尚未发布时可按上述步骤构建。
 
-原 DLSS NR 兼容归档的 GitHub 地址已不可用。云端工作流从 SourceForge 镜像获取同一版本，通过仓库锁定的大小和 SHA-256 校验后，使用 `VERTEX_DLSS_SWAPPER_ARCHIVE` 交给现有打包钩子。钩子只解包并验证所需组件，不运行该上游安装程序；本地打包也可通过这个变量指定已校验的归档。
+构建独立 DLSS5 组件时，云端工作流从 SourceForge 镜像获取 DLSS NR 兼容归档，按仓库锁定的大小和 SHA-256 校验后，通过 `VERTEX_DLSS_SWAPPER_ARCHIVE` 传给组件构建脚本。脚本提取并验证所需文件。本地组件构建也可用此变量指定匹配的归档。
 
 社区版 NSIS 打包会写入指向本仓库的 `app-update.yml`，供更新器读取下载缓存配置；打包命令仍使用 `--publish never`。
 
@@ -116,6 +122,7 @@ Steam 工具的源码包、许可证和摘要清单位于 [resources/workshop](.
 
 ### 开发与验证
 
+- `npm run typecheck:ipc` 用 TypeScript 检查安装任务创建、Nexus 与 Mod.io 规则写入的共享 JavaScript 契约。
 - `npm run lint`：代码检查；`npm run lint:format`：同时检查格式。
 - `npm run format`：格式化代码，会修改文件，提交前核对差异。
 - `npm run build`：构建客户端；`npm run check:bundle-size`：检查构建产物体积。
@@ -188,7 +195,7 @@ This repository contains the desktop client, essential build and packaging tools
 | Ficsit | Available through aggregated sources for Satisfactory mod browsing, dependencies, and installation. |
 | VAM-Hub | Browsing, file selection, and rule-based installation. Restricted content requires valid source authorization. |
 | GameBanana | Game and mod browsing with file downloads. Installation requires an applicable shared rule and an identified game directory; otherwise, files are downloaded only. |
-| Steam Workshop | Workshop browsing and downloads, with Steam authorization when required. Installation needs an applicable shared rule and a game directory; otherwise, files are downloaded only. |
+| Steam Workshop | Browse and search the Workshop. Set up the plug-in to download mods or sign in with a Steam QR code. Installation requires an applicable shared rule and a game directory. |
 
 Browsing, downloading, rule-based installation, and AI support are separate capabilities. Support for a source does not mean every game or mod can be installed automatically. The former Vertex-hosted online mod source has been retired; existing installation records remain manageable locally.
 
@@ -230,6 +237,10 @@ The interface supports switching between Chinese and English, with page coverage
 
 Remote usage statistics and error reporting are disabled by default and can be enabled in privacy settings. Local diagnostic logs are managed separately from remote reporting.
 
+On startup, Vertex upgrades the local SQLite database in `PRAGMA user_version` order. Before an existing database is upgraded, Vertex creates an online backup in the application data folder under `db-backup/`, including committed WAL data, and checks its integrity. If backup or migration fails, startup stops. The next launch resumes from the last committed migration.
+
+Thunderstore installs and local mod imports stream ZIP files through staging and verify each file's size and CRC before committing. The archive and its expanded contents each have a 64 GiB limit, with up to 100,000 entries and 64 MiB of directory metadata. Cancellation or failure cleans up the staging files for that operation.
+
 ### Building and updates
 
 | Command | Result |
@@ -239,19 +250,21 @@ Remote usage statistics and error reporting are disabled by default and can be e
 | `npm run build:unpack` | Build an unpacked Windows application into `dist/`. |
 | `npm run build:win` | Build a Windows NSIS installer into `dist/`. |
 
-Both packaging commands use `--publish never` and do not upload releases. Packaging prepares and verifies pinned DLSS5 components; the first run may need network access. Verification failures stop packaging. To prepare these components for development, run `node scripts/prepare-dlss-payload.mjs` separately.
+Both client packaging commands use `--publish never`. The Steam Workshop plug-in and DLSS5 component are separate ZIP assets on the matching GitHub Release. Set up Steam Workshop when you first open the page, or import the ZIP from the release. Once verified, the plug-in is ready for downloads and QR sign-in. Use the DLSS5 page in Game Tools to download or import and activate its component. Existing game installations can be restored from backups offline.
 
-The [Build Windows workflow](./.github/workflows/build-windows.yml) runs when a `v*` tag is pushed and can also be started manually in GitHub Actions. The tag must match the versions in `package.json` and `.env.example`, for example `v2.0.0`. On Windows x64, it scans source history for credentials, installs and audits locked dependencies, and packages the installer with a SHA-256 file and `latest.yml` auto-update metadata. The `Vertex-2.0.0-windows-x64` artifact (named for the source version) is retained for 30 days. After a successful tag build, a separate publishing job verifies the installer SHA-256 again and attaches the installer, checksum, and `latest.yml` to the corresponding GitHub Release. Manual runs on ordinary branches only produce Actions artifacts. No code-signing certificate is configured, so the installer is unsigned. Existing releases are not silently overwritten.
+Run `npm run build:dlss-component` to build the separate ZIP and its SHA-256 file in `artifacts/dlss-component/`. The build verifies the archive against the pinned component files.
+
+The [Build Windows workflow](./.github/workflows/build-windows.yml) runs when a `v*` tag is pushed and can also be started manually in GitHub Actions. The tag must match the versions in `package.json` and `.env.example`, for example `v2.0.0`. On Windows x64 it scans for credentials, installs and audits locked dependencies, then builds the installer, DLSS5 component, Steam Workshop plug-in and corresponding source, their SHA-256 files, and `latest.yml`. Actions artifacts are retained for 30 days. After a successful tag build, the publishing job verifies the hashes and attaches the files to the corresponding GitHub Release. Manual branch runs produce Actions artifacts only. The installer is unsigned, and the workflow preserves existing releases.
 
 Normal builds use the native modules in [resources/node](./resources/node) without rebuilding or replacing them. To update native functionality, build matching native sources first, validate them with `node scripts/sync-node-api.cjs --check`, then run `npm run sync:napi`. Set `VERTEX_NODE_API_ROOT` when the native project is in a different location.
 
 The native source is open on [GitHub](https://github.com/xyuqikzz/vertex-node-api). The published snapshot has interface differences from the bundled binaries; see [NATIVE_BUILD.md](./NATIVE_BUILD.md) for build and compatibility limitations. Windows packaging pins electron-builder to 26.18.1. Its packaging hook handles extra text around npm's dependency JSON for this version; review that compatibility handling when upgrading the builder.
 
-The Steam tool's source archive, license, and hash manifest are in [resources/workshop](./resources/workshop). Rebuild it with `node scripts/build-workshop-tool.mjs` when needed. This requires a .NET SDK compatible with the upstream project and updates the tool archive and hash manifests.
+The Steam tool's source archive, license, and hash manifest are in [resources/workshop](./resources/workshop). Run `npm run build:workshop-component -- artifacts/windows` to verify and prepare the plug-in and corresponding source assets. To rebuild the tool and refresh its hash manifests, run `node scripts/build-workshop-tool.mjs` with a .NET SDK compatible with the upstream project.
 
 [release-config.json](./src/shared/app/release-config.json) controls the release channel. The default community channel checks this repository's stable GitHub Releases and renders release notes as safe Markdown. When the release includes the matching Windows installer and `latest.yml`, Download and install verifies the checksum, signature, and publisher, then exits, installs, and reopens Vertex automatically. Closing the download dialog or choosing Install later keeps the download but cancels automatic installation. Releases without update metadata retain the release-page fallback. Missing public releases, network errors, and rate limits are reported separately. The `official` and `custom` channels can use an HTTPS update feed. Check [Releases](https://github.com/xyuqikzz/vertex-mods/releases) for installers, or build from source if no release is available.
 
-The original GitHub URL for the DLSS NR compatibility archive is no longer available. The workflow obtains the same version from SourceForge, checks its size and SHA-256 against the repository's lock, and supplies it to the existing packaging hook through `VERTEX_DLSS_SWAPPER_ARCHIVE`. The hook extracts and verifies only the required components; it does not run the upstream installer. Local builds can use the same variable to supply a verified archive.
+The workflow fetches the pinned DLSS NR compatibility archive from SourceForge when building the separate component. It checks the size and SHA-256 and supplies the archive to the component build via `VERTEX_DLSS_SWAPPER_ARCHIVE`. The script extracts and verifies the required files. Local component builds can supply a matching archive using the same variable.
 
 Community NSIS builds include an `app-update.yml` pointing to this repository, which also supplies the updater's download cache configuration. Packaging commands still use `--publish never`.
 
@@ -259,6 +272,7 @@ Anonymous clients cannot access releases while the repository is private; this f
 
 ### Development and verification
 
+- `npm run typecheck:ipc` checks the shared JavaScript contracts for installation task creation and Nexus and Mod.io rule writes.
 - `npm run lint` checks code; `npm run lint:format` also checks formatting.
 - `npm run format` rewrites files. Review the diff before committing.
 - `npm run build` builds the client; `npm run check:bundle-size` checks output size budgets.
@@ -314,13 +328,25 @@ T=$(curl.exe -fsS -X POST http://127.0.0.1:38477/pair/XXXX-XXXX) && {
 }
 ```
 
-能力分三类：查询（游戏、已装模组、来源搜索与详情、更新检查、依赖、冲突、任务状态，始终开启）、安装模组、编写安装规则。所有写入都在 Vertex 的全局审批窗里由用户批准；有新请求时会发系统通知，标题栏显示待批准数量。在线模组只需批准一次“下载并安装”：Vertex 下载后自动预检，实际变更在批准范围内（单项、只新增文件、无脚本、无风险项）时直接部署，否则生成第二张审批单。本地安装包由智能体调用 `vertex_archive_request`，用户在 Vertex 中选择文件，智能体只拿到文件名和大小。编写规则时，智能体读取当前规则、检查样本包、反复预演匹配，再提交草案；用户在审批窗里查看规则差异和预演映射后保存为本机规则（仅 Nexus / Mod.io）。智能体用 `vertex_operation_wait` 等待审批和后台进度。
+连接始终可以查询（游戏、已装模组、来源搜索与详情、更新检查、依赖、冲突、任务状态）。安装模组、编写规则和管理已安装模组分别授权。所有写入都在 Vertex 的全局审批窗里由用户批准；有新请求时会发系统通知，标题栏显示待批准数量。在线模组只需批准一次“下载并安装”：Vertex 下载后自动预检，实际变更在批准范围内（单项、只新增文件、无脚本、无风险项）时直接部署，否则生成第二张审批单。本地安装包由智能体调用 `vertex_archive_request`，用户在 Vertex 中选择文件，智能体只拿到文件名和大小。编写规则时，智能体读取当前规则、检查样本包、反复预演匹配，再提交草案；用户在审批窗里查看规则差异和预演映射后保存为本机规则（仅 Nexus / Mod.io）。智能体用 `vertex_operation_wait` 等待审批和后台进度。
 
-Capabilities: query (games, installed mods, source search and details, update checks, dependencies, conflicts and task status; always on), install mods, and write install rules. Every write is approved by the user in Vertex's global approval dialog; new requests trigger a system notification and a pending count next to the tabs. Online mods need a single "download and install" approval: after the download Vertex runs preflight and deploys directly when the actual changes stay within the approved scope (single item, only new files, no scripts, no risks); otherwise it opens a second approval. For a local archive the agent calls `vertex_archive_request` and the user picks the file in Vertex; the agent only gets its name and size. For rules, the agent reads the current rule, inspects a sample archive, iterates on previews and submits a draft; the user reviews the diff and preview mapping before it is saved as a local rule (Nexus / Mod.io only). Agents wait for approvals and background progress with `vertex_operation_wait`.
+Connections can query games, installed mods, source search and details, update checks, dependencies, conflicts and task status. Installing mods, writing rules, and managing installed mods are separate permissions. Every write is approved by the user in Vertex's global approval dialog; new requests trigger a system notification and a pending count next to the tabs. Online mods need a single "download and install" approval: after the download Vertex runs preflight and deploys directly when the actual changes stay within the approved scope (single item, only new files, no scripts, no risks); otherwise it opens a second approval. For a local archive the agent calls `vertex_archive_request` and the user picks the file in Vertex; the agent only gets its name and size. For rules, the agent reads the current rule, inspects a sample archive, iterates on previews and submits a draft; the user reviews the diff and preview mapping before it is saved as a local rule (Nexus / Mod.io only). Agents wait for approvals and background progress with `vertex_operation_wait`.
 
-仍未开放：多安装项依赖计划、生命周期脚本、任意脚本、修改器运行、凭据修改、游戏目录绑定、已装模组的启用 / 禁用 / 卸载、自动修复与回滚。入队不代表部署完成，部署完成也不代表已通过游戏内加载验证。普通工具调用不需要 Vertex 模型配置；外部连接不继承内置智能体的自动授权。未批准的请求和后台跟进在应用重启后中断；已入队的任务可由同一连接在当前账号下重新查询。
+仍未开放：多安装项依赖计划、生命周期脚本、任意脚本、修改器运行、凭据修改、游戏目录绑定、卸载模组、自动修复和通用回滚。入队不代表部署完成，部署完成也不代表已通过游戏内加载验证。普通工具调用不需要 Vertex 模型配置；外部连接不继承内置智能体的自动授权。未批准的请求和后台跟进在应用重启后中断；已入队的任务可由同一连接在当前账号下重新查询。
 
-Not exposed yet: multi-item dependency plans, lifecycle scripts, arbitrary scripts, trainers, credential changes, game folder binding, enabling / disabling / uninstalling installed mods, automatic repair and rollback. Queued is not deployed, and deployed does not mean verified in game. Ordinary tool calls do not need a Vertex model configuration, and external connections never inherit built-in agent grants. Unapproved requests and background follow-up are interrupted by an app restart; queued tasks remain discoverable by the same connection under the current account.
+Not exposed yet: multi-item dependency plans, lifecycle scripts, arbitrary scripts, trainers, credential changes, game folder binding, uninstalling mods, automatic repair and general-purpose rollback. Queued is not deployed, and deployed does not mean verified in game. Ordinary tool calls do not need a Vertex model configuration, and external connections never inherit built-in agent grants. Unapproved requests and background follow-up are interrupted by an app restart; queued tasks remain discoverable by the same connection under the current account.
+
+开启「管理已安装模组」后，连接可以用 `vertex_profile_list` 分页读取配置和模组编号。启停单个模组使用 `vertex_mod_set_enabled`，统一部署来源的完整配置排序使用 `vertex_mod_reorder`，切换已有配置使用 `vertex_profile_switch`。每个写入请求都先展示受影响的模组和预计变化的文件。Thunderstore 启停使用独立配置目录，保留不同内容的同名文件，由用户处理冲突。配置切换失败时，活动记录列出逐项结果；补偿未完成时，可用原操作编号请求 `vertex_profile_restore` 并再次审批。现有连接的模组管理权限默认关闭。
+
+在任务中心打开一个失败任务，点击「查看可分享的诊断证据」，选择连接并分享。该连接在 30 分钟内可通过 `vertex_install_tasks` 发现这个任务，用返回的 `taskRef` 读取脱敏证据。可以随时撤回。规则原因可基于该任务样本预演，在任务详情查看差异和文件去向后决定是否保存。重试由用户单独发起。内置 AI 使用同一份诊断证据和预演。
+
+Enable **Manage installed mods** on a connection to request changes. Use `vertex_profile_list` to page through profile members, `vertex_mod_set_enabled` to toggle one mod, `vertex_mod_reorder` to order a full profile on a source with shared priority support, and `vertex_profile_switch` to change profiles. Vertex shows affected mods and expected file changes before approval. Thunderstore toggles use its separate profile directory. If a different file already occupies the destination, Vertex preserves it and reports the conflict. A failed switch records individual steps and attempts to restore the original state. Use `vertex_profile_restore` with the previous operation ID if recovery is incomplete. Existing connections start with management disabled.
+
+In a failed task’s details, review the redacted evidence, select a connection, and share that task for 30 minutes. The recipient finds its reference in `vertex_install_tasks`. You can revoke access at any time. For rule failures, inspect the proposed rule diff and sample file mappings in the task, then decide whether to save. Retrying the installation is a separate action. The built-in assistant uses the same evidence and preview.
+
+诊断返回 `draftMode: "patch"` 时，样本或规则含有脱敏、截断内容。向 `vertex_rule_preview` 和 `vertex_rule_submit` 传入同一个 `taskRef` 与 `rulePatch`。例如 `{"id":"plugins","set":{"target":{"type":"game_relative","path":"Mods"}}}` 只修改该规则的目标。也可用 `{"add":{...}}` 添加一条具有唯一 ID 的规则。样本必须命中改动的规则，本机保存时保留其他字段和规则。
+
+When diagnosis returns `draftMode: "patch"`, submit a `rulePatch` with the shared `taskRef` for both preview and submission. Use `id` and `set` to change visible `match`, `source`, `target` or `routes` fields, or `add` for one new rule with a unique ID. Approval requires a matching sample and preserves the rest of the local rule document.
 
 <details>
 <summary>维护者附录：AI 工具与来源范围 / Maintainer appendix: AI tools and sources</summary>

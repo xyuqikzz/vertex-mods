@@ -4,7 +4,7 @@ import { clientI18n } from '../../../i18n/index.js'
 const uiText = (key, params) => clientI18n.i18n.global.t(key, params)
 import { describeSharedRuleFailure, sharedRuleError } from '../../../../../shared/installation/shared-install-rule.js'
 import { computed, ref } from 'vue'
-import ipcRenderer from '@renderer/common/ipcRenderer.js'
+import ipcRenderer, { invokeInstallWrite } from '@renderer/common/ipcRenderer.js'
 import {
   GET_SHARED_INSTALL_RULE,
 } from '@renderer/api/modules/game.js'
@@ -326,10 +326,14 @@ export function useNexusRuleConfigPage(options = {}) {
       dismissedRuleJson: toSerializableJsonValue(payload?.dismissedRuleJson, {})
     }
 
-    const result = await ipcRenderer.invoke('nexusUpsertGameRuleOverride', serializedPayload)
+    const result = await invokeInstallWrite('nexusUpsertGameRuleOverride', serializedPayload)
 
     if (!result?.success || !result?.override) {
-      throw new Error(String(result?.reason || uiText('ui.saveFailed')))
+      throw new Error(
+        result?.messageKey
+          ? uiText(result.messageKey, result.messageParams)
+          : result?.message || result?.reason || uiText('ui.saveFailed')
+      )
     }
 
     localRuleOverride.value = normalizeNexusGameRulePayload(result.override, gameBaseInfo.value)

@@ -5,6 +5,7 @@
  * 情形下按策略推导的动作/备份/风险。默认策略为 backup（覆盖并备份 + 提示确认），
  * 与历史默认行为完全等价，因此未声明 conflict_policy 时行为零变更。
  */
+import { lstat, stat } from 'node:fs/promises'
 import { toSafeText } from './contracts.js'
 import { InstallEngineError } from './installEngineError.js'
 
@@ -70,6 +71,25 @@ export function resolveExistingFileOutcome(policy = DEFAULT_CONFLICT_POLICY) {
     default:
       return { action: 'overwrite', backupRequired: true, riskLevel: 'warning' }
   }
+}
+
+// A dangling link occupies its destination. Only ENOENT means that nothing is there.
+export async function readInstallTargetStat(target) {
+  let entry
+  try { entry = await lstat(target) } catch (error) {
+    if (error.code === 'ENOENT') return null
+    throw error
+  }
+  if (!entry.isSymbolicLink()) return entry
+  try { return await stat(target) } catch (error) {
+    if (error.code === 'ENOENT') return entry
+    throw error
+  }
+}
+
+// Both preview and deployment compare the requested kind with the current filesystem.
+export function hasTargetTypeConflict(kind, stat) {
+  return !!stat && !(kind === 'dir' ? stat.isDirectory() : stat.isFile())
 }
 
 /**

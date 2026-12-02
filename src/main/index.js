@@ -49,7 +49,7 @@ import './storage/store/index'
 import store, { initializeSecureSettings } from './storage/store/index.js'
 import { debounce } from './ipc/tool.js'
 import { createTray, registerAgreement } from './system/index.js'
-import './db/index.js'
+import { initializeDatabase } from './db/index.js'
 import './utils/require.js'
 import { initUpdater } from './update/index.js'
 import { clearTempFiles } from './ipc/download/method.js'
@@ -76,11 +76,11 @@ import {
   lockModSource,
   repairModSourceLock,
   unlockModSource
-} from './services/modSourceFileLock.js'
+} from './services/deployment/modSourceFileLock.js'
 import {
   getElevatedModSourceRepairRequestPath,
   runElevatedModSourceRepairHelper
-} from './services/modSourceProtectionElevation.js'
+} from './services/deployment/modSourceProtectionElevation.js'
 
 installWindowSecurity()
 
@@ -586,6 +586,22 @@ if (elevatedModSourceRepairRequestPath) {
       app.quit()
       return
     }
+      try {
+        await initializeDatabase()
+      } catch (error) {
+        console.error('[数据库] 启动迁移失败', error?.message || error)
+        dialog.showMessageBoxSync({
+          type: 'error',
+          title: nativeText('databaseStartupTitle'),
+          message: nativeText(
+            error?.message === 'database_version_unsupported'
+              ? 'databaseVersionUnsupported'
+              : 'databaseMigrationFailed'
+          )
+        })
+        app.exit(1)
+        return
+      }
     // 设置 Windows 应用模型 ID
     electronApp.setAppUserModelId(VITE_APP_ID)
     if (!(is.dev && process.env['ELECTRON_RENDERER_URL'])) {

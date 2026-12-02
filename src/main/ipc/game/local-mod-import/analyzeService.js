@@ -2,7 +2,8 @@ import { toTextOrFallback as toSafeText, toSafeNumber } from '../../../../shared
 import crypto from 'crypto'
 import fs from 'fs-extra'
 import path from 'path'
-import AdmZip from 'adm-zip'
+import { nativeText } from '../../../services/uiLanguage.js'
+import { withModZip } from '../../../utils/modZip.js'
 
 export const ARCHIVE_EXTENSIONS = new Set(['.zip', '.rar', '.7z'])
 
@@ -10,19 +11,14 @@ function normalizeSlash(value = '') {
   return String(value || '').replace(/\\/g, '/').replace(/^\/+/, '')
 }
 
-function isSafeRelativePath(value = '') {
-  const normalized = normalizeSlash(value)
-  return !!normalized && !normalized.startsWith('../') && !path.isAbsolute(normalized)
-}
-
 export function isArchivePath(filePath = '') {
   return ARCHIVE_EXTENSIONS.has(path.extname(String(filePath || '')).toLowerCase())
 }
 
-export async function hashFile(filePath = '') {
+export async function hashFile(filePath = '', { signal } = {}) {
   const hash = crypto.createHash('sha1')
   await new Promise((resolve, reject) => {
-    const stream = fs.createReadStream(filePath)
+    const stream = fs.createReadStream(filePath, { signal })
     stream.on('data', (chunk) => hash.update(chunk))
     stream.on('error', reject)
     stream.on('end', resolve)
@@ -48,8 +44,10 @@ async function scanDirectoryEntries(rootPath = '', options = {}) {
         truncated = true
         return
       }
+      options.signal?.throwIfAborted()
       const absolutePath = path.join(currentPath, name)
-      const stat = await fs.stat(absolutePath)
+      const stat = await fs.lstat(absolutePath)
+      if (stat.isSymbolicLink()) throw new Error(nativeText('localImportLink'))
       const relativePath = normalizeSlash(path.relative(root, absolutePath))
       entries.push({
         relativePath,
@@ -70,22 +68,20 @@ async function scanDirectoryEntries(rootPath = '', options = {}) {
   }
 }
 
-function scanZipEntries(filePath = '') {
-  const zip = new AdmZip(filePath)
-  const entries = zip
-    .getEntries()
-    .map((entry) => ({
-      relativePath: normalizeSlash(entry.entryName),
-      entryType: entry.isDirectory ? 'dir' : 'file',
-      sizeBytes: entry.header?.size || 0,
-      fileHash: ''
-    }))
-    .filter((entry) => isSafeRelativePath(entry.relativePath))
-
-  return {
-    entries,
-    truncated: false
-  }
+function scanZipEntries(filePath, options) {
+  return withModZip(
+    filePath,
+    ({ entries }) => ({
+      entries: entries.map((entry) => ({
+        relativePath: entry.entryName,
+        entryType: entry.isDirectory ? 'dir' : 'file',
+        sizeBytes: entry.uncompressedSize,
+        fileHash: ''
+      })),
+      truncated: false
+    }),
+    options
+  )
 }
 
 export async function scanPathEntries(targetPath = '', options = {}) {
@@ -95,7 +91,7 @@ export async function scanPathEntries(targetPath = '', options = {}) {
   }
 
   if (isArchivePath(targetPath) && path.extname(targetPath).toLowerCase() === '.zip') {
-    return scanZipEntries(targetPath)
+    return scanZipEntries(targetPath, options)
   }
 
   return {
@@ -138,20 +134,20 @@ export function detectModType(entries = []) {
   return ''
 }
 
-export async function createPathFingerprint(targetPath = '') {
+export function fileFingerprint(name, contentHash) {
+  return crypto
+    .createHash('sha1')
+    .update('file:' + path.basename(name).toLowerCase() + ':' + contentHash)
+    .digest('hex')
+}
+
+export async function createPathFingerprint(targetPath = '', options = {}) {
   const stat = await fs.stat(targetPath)
-  const hash = crypto.createHash('sha1')
   const absolutePath = path.resolve(targetPath)
+  if (stat.isFile()) return fileFingerprint(absolutePath, await hashFile(absolutePath, options))
 
-  if (stat.isFile()) {
-    hash.update('file:')
-    hash.update(path.basename(absolutePath).toLowerCase())
-    hash.update(':')
-    hash.update(await hashFile(absolutePath))
-    return hash.digest('hex')
-  }
-
-  const scanned = await scanDirectoryEntries(absolutePath, { limit: 5000 })
+  const hash = crypto.createHash('sha1')
+  const scanned = await scanDirectoryEntries(absolutePath, { ...options, limit: 5000 })
   const fileEntries = scanned.entries
     .filter((entry) => entry.entryType === 'file')
     .sort((left, right) => left.relativePath.localeCompare(right.relativePath))
@@ -162,34 +158,34 @@ export async function createPathFingerprint(targetPath = '') {
     hash.update(':')
     hash.update(String(entry.sizeBytes || 0))
     hash.update(':')
-    hash.update(await hashFile(filePath))
+    hash.update(await hashFile(filePath, options))
     hash.update('\n')
   }
 
   return hash.digest('hex')
 }
 
-export async function analyzeSourcePath(targetPath = '') {
+export async function analyzeSourcePath(targetPath = '', options = {}) {
   const safePath = toSafeText(targetPath)
   if (!safePath) {
-    return { success: false, message: '路径为空' }
+    return { success: false, message: nativeText('localImportMissingPath') }
   }
   const exists = await fs.pathExists(safePath)
   if (!exists) {
-    return { success: false, message: '路径不存在', path: safePath }
+    return { success: false, message: nativeText('localImportMissingSource'), path: safePath }
   }
 
   const absolutePath = path.resolve(safePath)
   const stat = await fs.stat(absolutePath)
   const sourceType = stat.isDirectory() ? 'folder' : isArchivePath(absolutePath) ? 'archive' : 'file'
-  const scanResult = await scanPathEntries(absolutePath)
+  const scanResult = await scanPathEntries(absolutePath, options)
   const entries = scanResult.entries
   const fileCount = entries.filter((entry) => entry.entryType === 'file').length
   const dirCount = entries.filter((entry) => entry.entryType === 'dir').length
   const sizeBytes = stat.isDirectory()
     ? entries.reduce((sum, entry) => sum + toSafeNumber(entry.sizeBytes, 0), 0)
     : stat.size
-  const fingerprint = await createPathFingerprint(absolutePath)
+  const fingerprint = await createPathFingerprint(absolutePath, options)
   const displayName = path.basename(absolutePath, stat.isFile() ? path.extname(absolutePath) : '')
 
   return {

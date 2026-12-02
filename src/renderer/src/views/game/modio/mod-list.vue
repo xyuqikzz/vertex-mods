@@ -53,7 +53,7 @@ import {
   openOfflinePackImportDialog,
   pickOfflinePackImportFile
 } from '@renderer/views/game/vxpack/vxpack-service.js'
-import { Modal } from 'ant-design-vue'
+import { confirmDialog } from '@renderer/common/confirm-dialog.js'
 import { openLocalModsWithGameRootCheck } from '@renderer/views/game/source/local-mod-binding.js'
 import { openSourceModpackUpdate } from '@renderer/views/game/source/source-list-navigation.js'
 import { isAiTranslationAvailable, resolveEdgeSearchKeyword, resolveAiTranslationConfig } from '@renderer/utils/ai-translation.js'
@@ -163,7 +163,7 @@ const {
   }),
   refreshInstalled: () => refreshInstalledModioMods(),
   message: $message,
-  confirm: (options) => Modal.confirm(options),
+  confirm: confirmDialog,
   profileSwitching,
   profileSwitchProgress,
   createProfileModal
@@ -1889,7 +1889,7 @@ async function confirmModioSourceModpackImport() {
       closeSourceModpackImportModal()
       return
     }
-    if (!(await requestSourceModpackInspectionConfirmation(Modal, inspection))) return
+    if (!(await requestSourceModpackInspectionConfirmation(inspection))) return
     const profileName = inspection.profileTargets?.[0]?.profileName
     if (profileName) await prepareModioImportProfile(profileName)
     const result = await applyShareImport({ planToken: inspection.planToken, expectedPlanHash: inspection.planHash })

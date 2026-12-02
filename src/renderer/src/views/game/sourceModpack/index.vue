@@ -12,7 +12,7 @@ import { uiMessage } from '../../../i18n/message.js'
 
 import { computed, h, nextTick, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useUserStore } from '@renderer/store/userStore.js'
-import { Modal } from 'ant-design-vue'
+import { confirmDialog } from '@renderer/common/confirm-dialog.js'
 import UserLogin from '@renderer/component/auth/user-login.vue'
 import { VxButton, VxModal, VxSegmented, VxSelect } from '@renderer/component/vertex-ui'
 import ToolIcon from '@renderer/component/tool-page/ToolIcon.vue'
@@ -1747,9 +1747,9 @@ function isLocalInstanceBusy(pack = {}) {
 async function detachLocalShareInstance(pack = {}) {
   const instanceId = getPackDeviceInfo(pack)?.localInstance?.instanceId
   if (!instanceId) return
-  Modal.confirm({
+  confirmDialog({
     get title() { return uiText('ui.keepModsAndUnlinkVariant2') },
-    content: '本地模组和配置不会被删除，之后不再随该远程分享更新。',
+    get content() { return uiText('ui.unlinkSharedModpackDescription') },
     get okText() { return uiText('ui.unlink') },
     get cancelText() { return uiText('ui.cancel') },
     onOk: async () => {
@@ -1764,9 +1764,9 @@ async function detachLocalShareInstance(pack = {}) {
 async function removeLocalShareInstance(pack = {}) {
   const instanceId = getPackDeviceInfo(pack)?.localInstance?.instanceId
   if (!instanceId) return
-  Modal.confirm({
+  confirmDialog({
     get title() { return uiText('ui.uninstallTheModsManagedByThisInstance') },
-    content: '只会卸载该实例独占管理且通过安全预检的模组；用户模组和共享模组会保留。',
+    get content() { return uiText('ui.uninstallSharedModpackDescription') },
     get okText() { return uiText('ui.uninstallSafely') },
     okType: 'danger',
     get cancelText() { return uiText('ui.cancel') },
@@ -1858,10 +1858,10 @@ function updatePublish(pack = {}, publish = true) {
   const id = getPackId(pack)
   if (!id) return
   
-  Modal.confirm({
-    title: publish ? uiText('ui.confirmListing') : uiText('ui.confirmUnlisting'),
-    content: publish ? '上架后，其他用户将可以在公开列表中查看该整合包。' : '下架后，该内容将不再公开展示。',
-    okText: publish ? uiText('ui.listPublicly') : uiText('ui.unlistVariant2'),
+  confirmDialog({
+    get title() { return uiText(publish ? 'ui.confirmListing' : 'ui.confirmUnlisting') },
+    get content() { return uiText(publish ? 'ui.listSharedModpackDescription' : 'ui.unlistSharedModpackDescription') },
+    get okText() { return uiText(publish ? 'ui.listPublicly' : 'ui.unlistVariant2') },
     get cancelText() { return uiText('ui.cancel') },
     onOk: () => {
       UPDATE_SOURCE_MODPACK_PUBLISH(id, publish)
@@ -1881,9 +1881,9 @@ function deletePack(pack = {}) {
   if (!requireCloudAccount()) return
   const id = getPackId(pack)
   if (!id) return
-  Modal.confirm({
+  confirmDialog({
     get title() { return uiText('ui.deleteThisShare') },
-    content: uiText('ui.deletingValueCannotBeUndoneItsShareCodeWillStop', { value1: (getPackName(pack)) }),
+    get content() { return uiText('ui.deletingValueCannotBeUndoneItsShareCodeWillStop', { value1: getPackName(pack) }) },
     get okText() { return uiText('ui.confirmDeletion') },
     get cancelText() { return uiText('ui.cancel') },
     okType: 'danger',

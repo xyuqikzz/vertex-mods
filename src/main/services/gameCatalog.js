@@ -1,13 +1,13 @@
+import fs from 'node:fs/promises'
 import { getGameList, getModListByAppIdSql } from '../db/games/game.js'
 import {
-  getModCountByAppId,
   getAllModDataByAppId,
   getRecentClientModsByGameIds
 } from '../db/mods/mods.js'
-import { pathExistsSync } from '../ipc/tool.js'
-import { discoverLocalGames, registerLocalGameProvider } from './localGameLibrary.js'
-import { gameLibraryKey, isSameGameInstallation } from '../../shared/games/game-library.js'
+import { gamePathAvailability, readLocalGames, registerLocalGameProvider } from './localGameLibrary.js'
+import { createGameInstallationIndex, gameLibraryKey } from '../../shared/games/game-library.js'
 import store from '../storage/store/index.js'
+import { nativeText } from './uiLanguage.js'
 registerLocalGameProvider('managed-mods', getGameList)
 
 const REMOVED_MISSING_GAME_KEYS = 'gameLibrary.removedMissingGameKeys'
@@ -17,11 +17,18 @@ function getRemovedMissingGameKeys() {
   return new Set(Array.isArray(keys) ? keys.filter((key) => typeof key === 'string') : [])
 }
 
-export function removeMissingDiscoveredGame(id) {
+export async function removeMissingDiscoveredGame(id) {
   const game = readGameListSnapshot().find((entry) => entry.discovered && entry.id === id)
   if (!game) return { success: false, code: 'game_not_found', message: '游戏库记录已变化，请刷新后重试' }
-  if (game.isGameFolderExist || game.isGameLocalPathExist) {
+  const candidates = [game.client_root_path, game.client_exe_path].filter(Boolean)
+  const availability = await Promise.all(candidates.map(target => fs.access(target).then(() => true, error =>
+    ['ENOENT', 'ENOTDIR'].includes(error.code) ? false : null
+  )))
+  if (availability.includes(true)) {
     return { success: false, code: 'game_directory_available', message: '游戏目录已恢复，未移除自动识别记录，请刷新后重试' }
+  }
+  if (availability.includes(null)) {
+    return { success: false, code: 'game_directory_unverified', message: nativeText('gameFolderCheckFailed') }
   }
   const keys = getRemovedMissingGameKeys()
   keys.add(gameLibraryKey(game))
@@ -38,42 +45,34 @@ export function readGameAppIds() {
 
 export function readGameListSnapshot() {
   const gameList = getGameList()
+  const index = createGameInstallationIndex()
 
   gameList.forEach((game) => {
-    game.isGameLocalPathExist = Boolean(game.client_exe_path?.trim()) && pathExistsSync(game.client_exe_path)
-    game.isGameFolderExist = Boolean(game.client_root_path?.trim()) && pathExistsSync(game.client_root_path)
+    game.isGameLocalPathExist = gamePathAvailability(game.client_exe_path)
+    game.isGameFolderExist = gamePathAvailability(game.client_root_path)
     if (game.is_server_installed) {
-      game.isServerPathExist = Boolean(game.server_exe_path?.trim()) && pathExistsSync(game.server_exe_path)
+      game.isServerPathExist = gamePathAvailability(game.server_exe_path)
     }
-    const {
-      clientModCount = 0,
-      serverModCount = 0,
-      clientActiveModCount = clientModCount
-    } = getModCountByAppId(game.app_id, {
-      source: game.source,
-      sourceId: game.source_id,
-      appId: game.app_id
-    })
-    game.clientModCount = clientModCount
-    game.serverModCount = serverModCount
-    game.clientActiveModCount = clientActiveModCount
+    index.add(game)
   })
 
   const removedKeys = getRemovedMissingGameKeys()
   try {
-    for (const game of discoverLocalGames()) {
+    for (const game of readLocalGames(gameList)) {
       const key = gameLibraryKey(game)
-      if (gameList.some(record => isSameGameInstallation(record, game))) continue
-      const rootExists = Boolean(game.gameRoot) && pathExistsSync(game.gameRoot)
+      if (index.matches(game).length) continue
+      const rootExists = gamePathAvailability(game.gameRoot)
       // 只隐藏已移除且仍失效的自动识别条目；重新安装到原目录后允许重新出现。
       if (removedKeys.has(key) && !rootExists) continue
-      gameList.push({
+      const record = {
         id: `discovered:${key}`, name: game.name, app_id: game.steamAppId,
         client_root_path: game.gameRoot, client_exe_path: game.exePath || '', source: '', source_id: '',
         launcher: game.sourcePlatform, discovered: true,
-        isGameLocalPathExist: (Boolean(game.exePath) && pathExistsSync(game.exePath)) || (Boolean(game.steamAppId) && rootExists), isGameFolderExist: rootExists,
+        isGameLocalPathExist: gamePathAvailability(game.exePath) || (Boolean(game.steamAppId) && rootExists), isGameFolderExist: rootExists,
         clientModCount: 0, serverModCount: 0
-      })
+      }
+      index.add(record)
+      gameList.push(record)
     }
   } catch (error) { console.warn('[游戏库] 启动器扫描失败，保留本地管理记录', error.message) }
   return gameList

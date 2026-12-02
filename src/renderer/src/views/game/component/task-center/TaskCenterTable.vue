@@ -5,6 +5,7 @@ import { VxButton, VxCheckbox, VxProgress } from '@renderer/component/vertex-ui'
 import { ToolEmpty, ToolIcon } from '@renderer/component/tool-page'
 import TaskCenterGameTile from './TaskCenterGameTile.vue'
 import TaskCenterStatePill from './TaskCenterStatePill.vue'
+import { WORKSHOP_COMPONENT_REQUIRED } from '../../../../../../shared/i18n/workshop-component-messages.js'
 import {
   isInstallPhaseTask,
   resolveTaskRowAction,
@@ -48,6 +49,7 @@ function stateText(task = {}) {
 
 // 失败原因、警告数量放在状态胶囊的悬停提示里，任务名下面不再重复写状态。
 function stateTip(task = {}) {
+  if (task.failureStage === WORKSHOP_COMPONENT_REQUIRED) return t('workshopComponent.errors.workshop_component_required')
   if (task.stateGroup === 'failed' && task.failureMessage) return task.failureMessage
   if (task.state === 'completed_with_warning' && task.warningCount > 0) {
     return t('taskCenter.table.warningTip', { count: task.warningCount })
@@ -75,7 +77,7 @@ function rowAction(task = {}) {
 function runRowAction(task = {}) {
   const action = rowAction(task)
   if (['handle', 'select'].includes(action)) emit('open', task)
-  else emit('action', action === 'recheck' ? 'retry' : action, task)
+  else emit('action', ['recheck', 'prepare_workshop'].includes(action) ? 'retry' : action, task)
 }
 
 function formatUpdated(value = '') {

@@ -11,6 +11,8 @@ import { resolveAdaptiveConcurrency, runWithConcurrencyLimit } from './concurren
 import { isPathInsideOrEqual } from './pathSafety.js'
 import {
   DEFAULT_CONFLICT_POLICY,
+  hasTargetTypeConflict,
+  readInstallTargetStat,
   assertExecutableConflictPolicy,
   resolveExistingFileOutcome
 } from './conflictPolicyResolver.js'
@@ -114,24 +116,30 @@ async function collectFileOperationsFromRoot(sourceRoot = '', targetRoot = '') {
 function normalizeOperationList(plan = {}) {
   return (Array.isArray(plan.operations) ? plan.operations : [])
     .map((operation) => ({
-      type: toSafeText(operation.type || 'copy'),
-      kind: toSafeText(operation.kind || (operation.type === 'mkdir' ? 'dir' : 'file')),
-      sourcePath: toSafeText(operation.sourcePath || operation.from || operation.source),
-      originalSourcePath: toSafeText(operation.originalSourcePath || operation.originalSource || ''),
-      targetPath: toSafeText(operation.targetPath || operation.to || operation.target),
-      relativePath: normalizeRelativeRulePath(operation.relativePath || operation.relative || ''),
-      sourceRelativePath: normalizeRelativeRulePath(operation.sourceRelativePath || ''),
-      routeId: toSafeText(operation.routeId),
-      ruleId: toSafeText(operation.ruleId),
+      type: toSafeText(operation?.type || 'copy'),
+      kind: toSafeText(operation?.kind || (operation?.type === 'mkdir' ? 'dir' : 'file')),
+      sourcePath: toSafeText(operation?.sourcePath || operation?.from || operation?.source),
+      originalSourcePath: toSafeText(operation?.originalSourcePath || operation?.originalSource || ''),
+      targetPath: toSafeText(operation?.targetPath || operation?.to || operation?.target),
+      relativePath: normalizeRelativeRulePath(operation?.relativePath || operation?.relative || ''),
+      sourceRelativePath: normalizeRelativeRulePath(operation?.sourceRelativePath || ''),
+      routeId: toSafeText(operation?.routeId),
+      ruleId: toSafeText(operation?.ruleId),
       conflictPolicy:
         assertExecutableConflictPolicy(
-          operation.conflictPolicy ?? operation.conflict_policy ?? operation.appliedPolicy
+          operation?.conflictPolicy ?? operation?.conflict_policy ?? operation?.appliedPolicy
         ) || ''
     }))
-    .filter((operation) => operation.sourcePath && operation.targetPath)
 }
 
 async function buildChangeSetEntry(operation = {}, targetRoot = '', context = {}) {
+  const invalidSource = async () => {
+    const { nativeText } = await import('../../../services/uiLanguage.js')
+    return Object.assign(new Error(nativeText('installPlanSourceInvalid', {
+      path: operation.sourcePath || operation.targetPath || targetRoot
+    })), { code: 'invalid_install_operation' })
+  }
+  if (!operation.sourcePath || !operation.targetPath) throw await invalidSource()
   const sourcePath = path.resolve(operation.sourcePath)
   const targetPath = path.resolve(operation.targetPath)
   const relativePath =
@@ -144,10 +152,10 @@ async function buildChangeSetEntry(operation = {}, targetRoot = '', context = {}
   const sourceStat = await fs.stat(sourcePath).catch(() => null)
   const isDirOperation = operation.kind === 'dir' || operation.type === 'mkdir'
   if (isDirOperation) {
-    if (!sourceStat?.isDirectory()) return null
-    const targetStat = await fs.stat(targetPath).catch(() => null)
+    if (!sourceStat?.isDirectory()) throw await invalidSource()
+    const targetStat = await readInstallTargetStat(targetPath)
     return {
-      action: targetStat?.isDirectory() ? 'skip_existing_dir' : 'mkdir',
+      action: hasTargetTypeConflict('dir', targetStat) ? 'fail' : targetStat ? 'skip_existing_dir' : 'mkdir',
       kind: 'dir',
       sourcePath,
       originalSourcePath: operation.originalSourcePath,
@@ -162,14 +170,14 @@ async function buildChangeSetEntry(operation = {}, targetRoot = '', context = {}
       targetSha256: '',
       owner: null,
       exists: !!targetStat,
-      backupRequired: targetStat && !targetStat.isDirectory(),
-      riskLevel: targetStat && !targetStat.isDirectory() ? 'warning' : 'none'
+      backupRequired: false,
+      riskLevel: hasTargetTypeConflict('dir', targetStat) ? 'blocker' : 'none'
     }
   }
 
-  if (!sourceStat?.isFile()) return null
+  if (!sourceStat?.isFile()) throw await invalidSource()
 
-  const targetStat = await fs.stat(targetPath).catch(() => null)
+  const targetStat = await readInstallTargetStat(targetPath)
   const fileSize = toSafeNumber(sourceStat.size, 0)
   let sourceHash = ''
   let targetHash = ''
@@ -214,7 +222,10 @@ async function buildChangeSetEntry(operation = {}, targetRoot = '', context = {}
     assertExecutableConflictPolicy(operation.conflictPolicy) || DEFAULT_CONFLICT_POLICY
   let backupRequired = false
   let riskLevel = 'none'
-  if (action === 'overwrite') {
+  if (hasTargetTypeConflict('file', targetStat)) {
+    action = 'fail'
+    riskLevel = 'blocker'
+  } else if (targetStat && (action === 'overwrite' || ['skip', 'fail'].includes(conflictPolicy))) {
     const outcome = resolveExistingFileOutcome(conflictPolicy)
     action = outcome.action
     backupRequired = outcome.backupRequired
@@ -247,8 +258,12 @@ async function buildChangeSetEntry(operation = {}, targetRoot = '', context = {}
 export async function buildPlanChangeSet(plan = {}, context = {}) {
   const sourceRoot = toSafeText(plan.sourceRoot || context.sourceRoot)
   const targetRoot = toSafeText(plan.targetRoot || context.targetRoot)
+  if (Object.hasOwn(plan, 'operations') && !Array.isArray(plan.operations)) {
+    const { nativeText } = await import('../../../services/uiLanguage.js')
+    throw Object.assign(new Error(nativeText('installPlanSourceInvalid', { path: sourceRoot })), { code: 'invalid_install_operations' })
+  }
   let operations = normalizeOperationList(plan)
-  if (!operations.length && sourceRoot && targetRoot) {
+  if (!Object.hasOwn(plan, 'operations') && sourceRoot && targetRoot) {
     operations = await collectFileOperationsFromRoot(sourceRoot, targetRoot)
   }
 
@@ -263,6 +278,7 @@ export async function buildPlanChangeSet(plan = {}, context = {}) {
   const summary = {
     addCount: entries.filter((item) => item.action === 'add').length,
     overwriteCount: entries.filter((item) => item.action === 'overwrite').length,
+    skipPolicyCount: entries.filter((item) => item.action === 'skip').length,
     skipSameHashCount: entries.filter((item) => item.action === 'skip_same_hash').length,
     deleteCount: 0,
     mkdirCount: entries.filter((item) => item.action === 'mkdir').length,
@@ -278,7 +294,7 @@ export async function buildPlanChangeSet(plan = {}, context = {}) {
       ...summary,
       add: summary.addCount,
       overwrite: summary.overwriteCount,
-      skip: summary.skipSameHashCount,
+      skip: summary.skipSameHashCount + summary.skipPolicyCount,
       delete: summary.deleteCount,
       risk: summary.backupRequiredCount
     }

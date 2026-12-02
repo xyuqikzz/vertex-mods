@@ -5,7 +5,7 @@ import { useRouter } from 'vue-router'
 import { VxButton, VxModal } from '@renderer/component/vertex-ui'
 import { ToolIcon, ToolNotice } from '@renderer/component/tool-page'
 import McpRuleDiff from './McpRuleDiff.vue'
-import { mcpRequest, mcpState, refreshMcpState, startMcpState } from './mcp-state.js'
+import { mcpRequest, mcpState, refreshMcpState } from './mcp-state.js'
 import { formatCountdown, initials, sourceLabel } from './mcp-view.js'
 
 // 全局审批：外部智能体发起的写入都在这里由用户批准。挂在主窗口，任何页面都能弹出。
@@ -43,7 +43,10 @@ const title = computed(() =>
     ? t(`mcp.approval.title.${kindKey.value}`, {
         client: clientName.value,
         game: gameName.value,
-        action: t(`mcp.approval.control.${preview.value.action || 'pause'}`)
+        action:
+          item.value.kind === 'install_control'
+            ? t(`mcp.approval.control.${preview.value.action || 'pause'}`)
+            : ''
       })
     : ''
 )
@@ -83,7 +86,16 @@ const warnings = computed(() => notes(preview.value.warnings))
 const risks = computed(() => notes(preview.value.risks))
 const approveText = computed(() => {
   if (item.value?.kind === 'rule_submit') return t('mcp.approval.saveRule')
-  if (item.value?.kind === 'install_control') return t('mcp.approval.approve')
+  if (
+    [
+      'install_control',
+      'mod_set_enabled',
+      'mod_reorder',
+      'profile_switch',
+      'profile_restore'
+    ].includes(item.value?.kind)
+  )
+    return t('mcp.approval.approve')
   if (kindKey.value === 'download_install') return t('mcp.approval.approveDownload')
   return t('mcp.approval.approveInstall')
 })
@@ -191,16 +203,20 @@ function onOpenChange(value) {
   if (!value) close()
 }
 
-watch(pending, (list) => {
-  syncQueue()
-  const fresh = list.filter((entry) => !seen.has(entry.id))
-  for (const entry of list) seen.add(entry.id)
-  // Vertex 在前台时直接弹出；在后台时只靠系统通知和标题栏提醒，不抢焦点。
-  if (fresh.length && !mcpState.approvalsOpen && document.hasFocus()) {
-    mcpState.focusId = fresh[0].id
-    mcpState.approvalsOpen = true
-  }
-})
+watch(
+  pending,
+  (list) => {
+    syncQueue()
+    const fresh = list.filter((entry) => !seen.has(entry.id))
+    for (const entry of list) seen.add(entry.id)
+    // Vertex 在前台时直接弹出；在后台时只靠系统通知和标题栏提醒，不抢焦点。
+    if (fresh.length && !mcpState.approvalsOpen && document.hasFocus()) {
+      mcpState.focusId = fresh[0].id
+      mcpState.approvalsOpen = true
+    }
+  },
+  { immediate: true }
+)
 
 watch(
   () => [mcpState.approvalsOpen, mcpState.focusId],
@@ -213,7 +229,8 @@ watch(
     }
     if (id) focusItem(id)
     mcpState.focusId = ''
-  }
+  },
+  { immediate: true }
 )
 
 watch(
@@ -224,11 +241,11 @@ watch(
     // 弹出后 1 秒内不能批准，防止用户正在打字时回车或误点。
     unlockedAt.value = Date.now() + UNLOCK_DELAY
     now.value = Date.now()
-  }
+  },
+  { immediate: true }
 )
 
 onMounted(() => {
-  startMcpState()
   clock = setInterval(() => {
     if (mcpState.approvalsOpen || pendingCount.value) now.value = Date.now()
   }, 250)
@@ -277,6 +294,16 @@ onBeforeUnmount(() => {
       >
         {{ outcomeText }}
       </ToolNotice>
+
+      <section v-if="preview.configChanges?.length" class="mcp-approval__changes">
+        <h4 class="mcp-approval__label">{{ t('mcp.approval.configFields', { count: preview.configChanges.length }) }}</h4>
+        <ul>
+          <li v-for="(change, changeIndex) in preview.configChanges" :key="changeIndex">
+            {{ t('mcp.approval.fieldBase.' + change.base) }} / {{ change.path }} · {{ change.field }} · {{ t('mcp.approval.fieldAction.' + change.action) }}
+            <template v-if="change.value !== undefined"> · {{ change.value === '[redacted]' ? t('mcp.approval.privateValue') : change.value }}</template>
+          </li>
+        </ul>
+      </section>
 
       <!-- 安装 -->
       <template v-if="item.kind === 'install_submit'">
@@ -368,6 +395,49 @@ onBeforeUnmount(() => {
       </template>
 
       <!-- 任务控制 -->
+      <template
+        v-else-if="
+          ['mod_set_enabled', 'mod_reorder', 'profile_switch', 'profile_restore'].includes(
+            item.kind
+          )
+        "
+      >
+        <p>
+          {{ t('mcp.management.profile', { profile: preview.profile }) }}
+          <span v-if="preview.targetProfile">→ {{ preview.targetProfile }}</span>
+        </p>
+        <ul>
+          <li v-for="mod in preview.mods" :key="mod.id">
+            {{ mod.name }} (#{{ mod.id }}) · {{ mod.profile }} ·
+            <template v-if="item.kind === 'mod_reorder'"
+              >{{ mod.previousPriority }} → {{ mod.priority }}</template
+            >
+            <template v-else
+              >{{ t(mod.before ? 'mcp.management.on' : 'mcp.management.off') }} →
+              {{ t(mod.after ? 'mcp.management.on' : 'mcp.management.off') }}</template
+            >
+          </li>
+        </ul>
+        <p>{{ t('mcp.management.files', preview.changes) }}</p>
+        <p v-if="preview.changes.paths.length < preview.changes.add + preview.changes.overwrite + preview.changes.remove + (preview.changes.adopt || 0)">
+          {{ t('mcp.approval.shownFiles', { shown: preview.changes.paths.length,
+            total: preview.changes.add + preview.changes.overwrite + preview.changes.remove + (preview.changes.adopt || 0) }) }}
+        </p>
+        <p v-if="preview.changes.adopt">{{ t('mcp.approval.adoptedFiles', { count: preview.changes.adopt }) }}</p>
+        <details v-if="preview.changes.paths.length">
+          <summary>{{ t('mcp.management.paths') }}</summary>
+          <ul>
+            <li v-for="(file, i) in preview.changes.paths" :key="i">
+              {{ file.path }} ·
+              {{ file.unmanaged ? t('mcp.management.existing') : file.before || '—' }} →
+              {{ file.after || '—' }}<template v-if="file.intermediate"> · {{ t('mcp.approval.intermediateFile') }}</template>
+            </li>
+          </ul>
+        </details>
+        <p v-if="preview.changes.missingManifest.length">
+          {{ t('mcp.management.missing', { count: preview.changes.missingManifest.length }) }}
+        </p>
+      </template>
       <template v-else-if="item.kind === 'install_control'">
         <section class="mcp-approval__mod">
           <strong>{{ t(`mcp.approval.control.${preview.action}`) }}</strong>

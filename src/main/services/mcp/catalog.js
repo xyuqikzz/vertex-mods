@@ -12,10 +12,21 @@ const selection = z
   .object({ binding: z.string().min(1).max(512), selected: z.array(z.string().max(200)).max(100) })
   .strict()
 const ruleJson = z.record(z.string(), z.unknown())
+const rulePatch = z.union([
+  z.object({ add: ruleJson }).strict(),
+  z.object({ id: ref, set: ruleJson }).strict()
+]).describe('For a shared recovery task, add one rule or set visible match, source, target or routes fields by rule ID.')
 // 规则工具的样本包：用户在 Vertex 中选择的本地包（archiveRef）或本连接创建的下载任务（taskRef）。
 const sample = { archiveRef: ref.optional(), taskRef: ref.optional() }
 
 // [id, 所需能力, 入参, 只读, 对应的内置工具]。query 对所有连接开放；install / rules 需要连接开启对应能力。
+export const MANAGEMENT_TOOLS = [
+  'mod_set_enabled',
+  'mod_reorder',
+  'profile_switch',
+  'profile_restore'
+]
+const management = { ...workspace, idempotencyKey: ref }
 const definitions = [
   ['status', ['query'], {}, true],
   ['workspace_open', ['query'], { gameId: z.number().int().positive().optional() }, false],
@@ -83,6 +94,35 @@ const definitions = [
     'vertex.install.resolve_dependencies'
   ],
   ['source_capabilities', ['query'], workspace, true, 'vertex.source.capabilities'],
+  ['profile_list', ['query'], { ...workspace, ...page, profileName: text.default('') }, true],
+  [
+    'mod_set_enabled',
+    ['manage'],
+    { ...management, installedModId: z.number().int().positive(), enabled: z.boolean() },
+    false,
+    'vertex.mod.lifecycle_execute'
+  ],
+  [
+    'mod_reorder',
+    ['manage'],
+    { ...management, ids: z.array(z.number().int().positive()).min(2).max(500) },
+    false,
+    'vertex.mod.lifecycle_execute'
+  ],
+  [
+    'profile_switch',
+    ['manage'],
+    { ...management, profileName: z.string().trim().min(1).max(32) },
+    false,
+    'vertex.mod.lifecycle_execute'
+  ],
+  [
+    'profile_restore',
+    ['manage'],
+    { ...management, operationId: ref },
+    false,
+    'vertex.mod.lifecycle_execute'
+  ],
   ['conflict_detect', ['query'], workspace, true, 'vertex.conflict.detect'],
   [
     'rule_reference',
@@ -192,7 +232,8 @@ const definitions = [
     {
       ...workspace,
       ...sample,
-      ruleJson,
+      ruleJson: ruleJson.optional(),
+      rulePatch: rulePatch.optional(),
       offset: page.offset,
       maxResults: z.number().int().min(1).max(50).default(20)
     },
@@ -205,7 +246,8 @@ const definitions = [
     {
       ...workspace,
       ...sample,
-      ruleJson,
+      ruleJson: ruleJson.optional(),
+      rulePatch: rulePatch.optional(),
       reason: z.string().max(300).optional(),
       idempotencyKey: ref
     },
@@ -214,6 +256,7 @@ const definitions = [
   ]
 ]
 export const WRITE_TOOLS = Object.freeze([
+  ...MANAGEMENT_TOOLS,
   'archive_request',
   'install_prepare',
   'install_submit',
@@ -246,7 +289,12 @@ export function publicTool(definition, locale) {
     outputSchema: resultSchema,
     annotations: {
       readOnlyHint: definition.readonly,
-      destructiveHint: ['install_submit', 'install_control', 'rule_submit'].includes(definition.id),
+      destructiveHint: [
+        ...MANAGEMENT_TOOLS,
+        'install_submit',
+        'install_control',
+        'rule_submit'
+      ].includes(definition.id),
       idempotentHint: definition.readonly || WRITE_TOOLS.includes(definition.id),
       openWorldHint: [
         'mod_search',

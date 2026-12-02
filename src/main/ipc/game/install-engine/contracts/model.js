@@ -36,6 +36,7 @@ export function createEmptyChangeSet(payload = {}) {
     summary: {
       addCount: toSafeNumber(summary.addCount ?? summary.add, 0),
       overwriteCount: toSafeNumber(summary.overwriteCount ?? summary.overwrite, 0),
+      skipPolicyCount: toSafeNumber(summary.skipPolicyCount, 0),
       skipSameHashCount: toSafeNumber(summary.skipSameHashCount ?? summary.skip, 0),
       deleteCount: toSafeNumber(summary.deleteCount ?? summary.delete, 0),
       mkdirCount: toSafeNumber(summary.mkdirCount ?? summary.mkdir, 0),

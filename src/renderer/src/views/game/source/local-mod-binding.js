@@ -1,4 +1,4 @@
-import { Modal } from 'ant-design-vue'
+import { confirmDialog } from '@renderer/common/confirm-dialog.js'
 import { clientI18n } from '@renderer/i18n/index.js'
 
 const uiText = (key, params) => clientI18n.i18n.global.t(key, params)
@@ -21,7 +21,7 @@ export function openLocalModsWithGameRootCheck({
     openManager({ action: 'manage-local-mod' })
     return
   }
-  Modal.confirm({
+  confirmDialog({
     get title() {
       return uiText('ui.noGameDetected')
     },

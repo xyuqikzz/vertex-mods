@@ -6,7 +6,7 @@ Vertex 自有代码采用根目录的 GNU GPL 第 3 版许可证（仅第 3 版�
 
 | 项目 | 使用范围 | 许可及来源 |
 | --- | --- | --- |
-| DepotDownloader 3.4.0 | 独立进程执行 Steam 授权和工坊下载；Vertex 增加私有会话管道及授权入口 | GPL-2.0；原文、修改说明、完整对应源码及哈希位于 `resources/workshop/`；上游 https://github.com/SteamRE/DepotDownloader |
+| DepotDownloader 3.4.0 | Steam 创意工坊可选插件，执行 Steam 授权和工坊下载；Vertex 增加私有会话管道及授权入口 | GPL-2.0；许可证随插件分发，对应修改源码随同一 GitHub Release 的 `vertex-steam-workshop-*-win-x64-source.zip` 分发。仓库中的原文、修改说明、源码及哈希位于 `resources/workshop/`；上游 https://github.com/SteamRE/DepotDownloader |
 | aria2 1.37.0 | 独立下载进程 | GPL-2.0-or-later 及上游 OpenSSL 例外；见 `resources/licenses/aria2-1.37.0-*`；上游 https://github.com/aria2/aria2/tree/release-1.37.0 ，对应源码 https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0.tar.xz |
 | 7-Zip 26.00 | 归档读取与提取 | LGPL-2.1-or-later、部分 BSD 代码及 unRAR 限制；见 `resources/licenses/7-Zip-26.00-LICENSE.txt`；上游 https://github.com/ip7z/7zip/tree/26.00 ，对应源码 https://github.com/ip7z/7zip/releases/download/26.00/7z2600-src.tar.xz |
 | DLSS5-Swapper | 改编其部分实现以接入 Vertex 的 Vue、IPC、任务与文件管理 | MIT，Copyright (c) 2026 Rakan Alkhaldi；原文及上游第三方说明位于 `resources/licenses/DLSS5-Swapper-*`；来源、版本及修改记录见 `src/main/services/dlss/swapper/upstream.json` |

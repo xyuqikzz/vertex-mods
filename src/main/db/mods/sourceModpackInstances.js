@@ -121,102 +121,6 @@ function get(database, sql, params = []) {
   return database.get(sql, params)
 }
 
-export function ensureSourceModpackInstanceTables(database = dbInstance) {
-  run(database, `CREATE TABLE IF NOT EXISTS source_modpack_instances
-    (
-      instance_id TEXT PRIMARY KEY,
-      remote_pack_uid TEXT NOT NULL,
-      remote_pack_id INTEGER NOT NULL DEFAULT 0,
-      share_code TEXT NOT NULL DEFAULT '',
-      local_game_installation_id INTEGER NOT NULL,
-      endpoint_type INTEGER NOT NULL DEFAULT 0,
-      instance_slot TEXT NOT NULL DEFAULT 'default',
-      installed_revision INTEGER NOT NULL DEFAULT 0,
-      installed_manifest_hash TEXT NOT NULL DEFAULT '',
-      desired_revision INTEGER NOT NULL DEFAULT 0,
-      desired_manifest_hash TEXT NOT NULL DEFAULT '',
-      state TEXT NOT NULL DEFAULT 'installing',
-      last_error_code TEXT NOT NULL DEFAULT '',
-      last_error_message TEXT NOT NULL DEFAULT '',
-      last_checked_at TEXT NOT NULL DEFAULT '',
-      installed_at TEXT NOT NULL DEFAULT '',
-      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      UNIQUE (remote_pack_uid, local_game_installation_id, endpoint_type, instance_slot)
-    )`)
-  run(database, `CREATE TABLE IF NOT EXISTS source_modpack_instance_targets
-    (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      instance_id TEXT NOT NULL,
-      source_platform TEXT NOT NULL,
-      source_game_id TEXT NOT NULL DEFAULT '',
-      profile_id TEXT NOT NULL,
-      profile_name TEXT NOT NULL DEFAULT '',
-      game_root TEXT NOT NULL DEFAULT '',
-      metadata_json TEXT NOT NULL DEFAULT '{}',
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      UNIQUE (instance_id, source_platform, source_game_id, profile_id)
-    )`)
-  run(database, `CREATE TABLE IF NOT EXISTS source_modpack_instance_items
-    (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      instance_id TEXT NOT NULL,
-      item_key TEXT NOT NULL,
-      origin_item_key TEXT NOT NULL DEFAULT '',
-      source_platform TEXT NOT NULL,
-      source_game_id TEXT NOT NULL DEFAULT '',
-      source_mod_id TEXT NOT NULL DEFAULT '',
-      source_file_id TEXT NOT NULL DEFAULT '',
-      source_mod_key TEXT NOT NULL DEFAULT '',
-      version TEXT NOT NULL DEFAULT '',
-      name TEXT NOT NULL DEFAULT '',
-      cover TEXT NOT NULL DEFAULT '',
-      description TEXT NOT NULL DEFAULT '',
-      local_mod_id INTEGER,
-      dependency_role TEXT NOT NULL DEFAULT 'main',
-      ownership_mode TEXT NOT NULL DEFAULT 'referenced',
-      installed_item_hash TEXT NOT NULL DEFAULT '',
-      installed_payload_json TEXT NOT NULL DEFAULT '{}',
-      state TEXT NOT NULL DEFAULT 'installed',
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      UNIQUE (instance_id, item_key, dependency_role, origin_item_key)
-    )`)
-  run(database, `CREATE TABLE IF NOT EXISTS source_modpack_instance_plans
-    (
-      plan_token TEXT PRIMARY KEY,
-      plan_hash TEXT NOT NULL,
-      instance_id TEXT NOT NULL,
-      remote_pack_uid TEXT NOT NULL,
-      remote_revision INTEGER NOT NULL DEFAULT 0,
-      base_state_hash TEXT NOT NULL DEFAULT '',
-      mode TEXT NOT NULL,
-      state TEXT NOT NULL DEFAULT 'inspected',
-      plan_json TEXT NOT NULL DEFAULT '{}',
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      expires_at TEXT NOT NULL
-    )`)
-  run(database, `CREATE TABLE IF NOT EXISTS source_modpack_instance_jobs
-    (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      instance_id TEXT NOT NULL,
-      plan_token TEXT NOT NULL,
-      job_id TEXT NOT NULL UNIQUE,
-      source_platform TEXT NOT NULL DEFAULT '',
-      state TEXT NOT NULL DEFAULT 'queued',
-      result_json TEXT NOT NULL DEFAULT '{}',
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`)
-  run(database, `CREATE INDEX IF NOT EXISTS idx_source_modpack_instances_remote
-    ON source_modpack_instances (remote_pack_uid, local_game_installation_id, endpoint_type)`)
-  run(database, `CREATE INDEX IF NOT EXISTS idx_source_modpack_instance_items_mod
-    ON source_modpack_instance_items (local_mod_id, ownership_mode, state)`)
-  run(database, `CREATE INDEX IF NOT EXISTS idx_source_modpack_instance_jobs_instance
-    ON source_modpack_instance_jobs (instance_id, plan_token, state)`)
-}
-
 function normalizeInstance(row) {
   if (!row) return null
   return {
@@ -270,7 +174,6 @@ function normalizeItem(row) {
 }
 
 export function getSourceModpackInstanceByIdentity(identity = {}, database = dbInstance) {
-  ensureSourceModpackInstanceTables(database)
   return normalizeInstance(get(database, `SELECT * FROM source_modpack_instances
     WHERE remote_pack_uid = ? AND local_game_installation_id = ? AND endpoint_type = ?
       AND instance_slot = ? LIMIT 1`, [
@@ -282,7 +185,6 @@ export function getSourceModpackInstanceByIdentity(identity = {}, database = dbI
 }
 
 export function getSourceModpackInstance(instanceId = '', database = dbInstance) {
-  ensureSourceModpackInstanceTables(database)
   const instance = normalizeInstance(get(database,
     `SELECT * FROM source_modpack_instances WHERE instance_id = ? LIMIT 1`, [toText(instanceId)]))
   if (!instance) return null
@@ -299,7 +201,6 @@ export function getSourceModpackInstance(instanceId = '', database = dbInstance)
 }
 
 export function upsertSourceModpackInstance(data = {}, database = dbInstance) {
-  ensureSourceModpackInstanceTables(database)
   const now = nowIso()
   run(database, `INSERT INTO source_modpack_instances
     (instance_id, remote_pack_uid, remote_pack_id, share_code, local_game_installation_id,
@@ -555,7 +456,6 @@ export function reconcileSourceModpackOwnershipModes(localModIds = [], database 
 }
 
 export function reconcileAllSourceModpackOwnershipModes(database = dbInstance) {
-  ensureSourceModpackInstanceTables(database)
   const localModIds = all(database, `SELECT DISTINCT local_mod_id
     FROM source_modpack_instance_items
     WHERE local_mod_id IS NOT NULL AND local_mod_id > 0

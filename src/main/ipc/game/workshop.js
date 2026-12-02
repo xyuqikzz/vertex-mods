@@ -1,7 +1,8 @@
 import { requestSourceNetwork } from '../../services/source-network/index.js'
 import { sourceNetworkMessage } from '../../../shared/sources/source-network.js'
-import { webContents } from 'electron'
+import { BrowserWindow, dialog, shell, webContents } from 'electron'
 import { ipcMain } from '../../security/ipc.js'
+import { assertLocalPath } from '../../security/ipcPolicy.js'
 import { parseCommunityModUrl } from '../../../shared/sources/community-source.js'
 import {
   normalizeWorkshopTarget,
@@ -12,10 +13,43 @@ import { createSourceInstallTask } from './source-install-task/orchestrator.js'
 import { getWorkshopQrStates, submitWorkshopAuth, rememberWorkshopAuth } from '../../services/workshop/authState.js'
 import { registerSteamAccountIpc } from '../../services/workshop/account.js'
 import { registerCommunityModIpc } from './communityMods.js'
+import { getWorkshopComponent } from '../../services/workshop/componentRuntime.js'
+import { nativeText } from '../../services/uiLanguage.js'
+import { workshopComponentErrorCode } from '../../../shared/i18n/workshop-component-messages.js'
+
+async function manageComponent(event, action) {
+  const component = getWorkshopComponent()
+  try {
+    if (action === 'status') return { success: true, data: await component.status() }
+    if (action === 'download') return { success: true, data: await component.download() }
+    if (action === 'cancel') {
+      component.cancel()
+      return { success: true }
+    }
+    if (action === 'openRelease') {
+      await shell.openExternal(component.releasePage)
+      return { success: true }
+    }
+    if (action === 'import') {
+      const { canceled, filePaths } = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), {
+        title: nativeText('workshopComponent.pick'),
+        properties: ['openFile'],
+        filters: [{ name: nativeText('workshopComponent.archive'), extensions: ['zip'] }]
+      })
+      if (canceled || !filePaths[0]) return { success: true, canceled: true }
+      return { success: true, data: await component.import(assertLocalPath(filePaths[0])) }
+    }
+    throw new Error('invalid_workshop_component_action')
+  } catch (error) {
+    const code = workshopComponentErrorCode(error)
+    return { success: false, code, message: nativeText(`workshopComponent.errors.${code}`) }
+  }
+}
 
 export function workshopIndex() {
   registerSteamAccountIpc()
   registerCommunityModIpc()
+  ipcMain.handle('workshop:component', manageComponent)
   ipcMain.handle('workshop:auth-state', (event) => getWorkshopQrStates(event.sender.id))
   ipcMain.handle('workshop:auth-submit', (event, payload) => submitWorkshopAuth(event.sender.id, payload))
   ipcMain.handle('workshop:auth-remember', (event, payload) => rememberWorkshopAuth(event.sender.id, payload))

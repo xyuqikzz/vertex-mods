@@ -71,6 +71,18 @@ async function writeTarget(file, text, root) {
     })
   } else await atomicWrite(file, text, root)
 }
+function journalFieldDescriptor(format, key) {
+  let descriptor
+  if (format === 'json') {
+    if (!Array.isArray(key) || !key.length || key.some((part) => typeof part !== 'string')) fail('配置恢复日志 JSON 字段无效')
+    descriptor = { pointer: '/' + key.map((part) => part.replace(/~/g, '~0').replace(/\//g, '~1')).join('/') }
+  } else if (format === 'ini') {
+    if (!Array.isArray(key) || key.length !== 2) fail('配置恢复日志 INI 字段无效')
+    descriptor = { section: key[0], key: key[1] }
+  } else descriptor = { line: key }
+  return descriptor
+}
+
 async function loadJournal(file, journalRoot, target, boundary, { readOnly = false, allowAncestorBoundary = false } = {}) {
   if (!(await createPlanningPathChecker()(journalRoot, file))) fail('配置恢复日志路径越界')
   const raw = await readText(file, 16 * MAX_BYTES)
@@ -91,14 +103,7 @@ async function loadJournal(file, journalRoot, target, boundary, { readOnly = fal
     for (const field of fields) {
       if (!/^[a-zA-Z0-9-]{1,128}$/.test(field.owner || '') || typeof field.key !== 'string') fail('配置恢复日志归属无效')
       const key = JSON.parse(field.key)
-      let descriptor
-      if (journal.format === 'json') {
-        if (!Array.isArray(key) || !key.length || key.some((part) => typeof part !== 'string')) fail('配置恢复日志 JSON 字段无效')
-        descriptor = { pointer: '/' + key.map((part) => part.replace(/~/g, '~0').replace(/\//g, '~1')).join('/') }
-      } else if (journal.format === 'ini') {
-        if (!Array.isArray(key) || key.length !== 2) fail('配置恢复日志 INI 字段无效')
-        descriptor = { section: key[0], key: key[1] }
-      } else descriptor = { line: key }
+      const descriptor = journalFieldDescriptor(journal.format, key)
       if (configFieldKey(journal.format, descriptor) !== field.key) fail('配置恢复日志字段不规范')
       if (field.createdParents !== undefined) {
         if (!Array.isArray(field.createdParents) || field.createdParents.length > 80) fail('配置恢复日志父路径无效')
@@ -410,6 +415,30 @@ export async function transitionManagedConfigs({
       })
     }
   }
+}
+
+// 配置切换预览只读取配置与归属日志，停用时按照实际归属列出将要恢复的字段。
+export async function inspectManagedConfigTransition(patches, gameRoot, { journalRoot, owner, active }) {
+  const evidence = [], changes = [], restores = []
+  for (const p of patches) {
+    const relative = configPath(p.path)
+    const { targetBoundaryRoot } = await resolveTargetBoundaryRoot(p.base || 'game', gameRoot)
+    const target = path.resolve(targetBoundaryRoot, ...relative.split('/'))
+    if (!owner || !(await createPlanningPathChecker()(targetBoundaryRoot, target))) fail('配置预览缺少可信归属或目录')
+    const journal = await loadJournal(path.join(journalRoot, hash(target.toLowerCase()) + '.json'),
+      journalRoot, target, targetBoundaryRoot, { readOnly: true })
+    const raw = await readText(target)
+    evidence.push(hash(JSON.stringify([target, raw, journal.fields, journal.transactions, p, active])))
+    const desired = active ? p.changes || [] : []
+    const keys = new Set(desired.map((c) => configFieldKey(p.format, c)))
+    const release = journal.fields.filter((field) => field.owner === owner && !keys.has(field.key)).map((field) => ({
+      ...journalFieldDescriptor(p.format, JSON.parse(field.key)),
+      ...(field.before?.exists ? { value: field.before.value, present: field.before.value !== false } : { remove: true })
+    }))
+    if (release.length) restores.push({ ...p, changes: release })
+    if (desired.length) changes.push({ ...p, changes: desired })
+  }
+  return { evidence, changes, restores }
 }
 
 export async function previewManagedConfigs(patches = [], gameRoot, { journalRoot = '', owner = '' } = {}) {

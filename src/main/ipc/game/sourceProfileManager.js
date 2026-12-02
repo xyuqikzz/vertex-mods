@@ -10,6 +10,10 @@
  * 2. 禁用所有不属于目标 profile 的激活模组
  * 3. 按 profile_enabled 恢复目标 profile 的模组状态
  */
+import { executeProfileSteps, modIdentity, modState, requiresFileRecovery } from '../../services/deployment/profileTransition.js'
+import { nativeText } from '../../services/uiLanguage.js'
+import { resolveModDeployDomain } from '../../db/mods/modDeployment.js'
+import { withDeploymentOperationContext, withDeploymentScopeMutationLocks } from './deploymentScopeMutationLock.js'
 import dbInstance from '../../db/dbInstance.js'
 import { toggleModState, uninstallModById } from './method.js'
 import { updateSourceModpackTargetProfileName } from '../../db/mods/sourceModpackInstances.js'
@@ -66,6 +70,14 @@ function buildSourceFilter(source = '') {
   }
 }
 
+export function planSourceProfileSwitch(activeMods, targetMods) {
+  const targetIds = new Set(targetMods.map(mod => mod.id))
+  return {
+    disable: sortModsForProfileDisable(activeMods.filter(mod => !targetIds.has(mod.id))),
+    enable: targetMods.filter(mod => Number(mod.is_active) !== 1 && Number(mod.profile_enabled) !== 0)
+  }
+}
+
 /**
  * 获取指定游戏 + 来源下某个 profile 的所有模组记录
  */
@@ -82,25 +94,6 @@ function getModsByProfile(gameId, profileName, endpointType = 0, source = '') {
        ${sourceFilter.clause}
      ORDER BY priority_order ASC, id ASC`,
       [gameId, endpointType, safeProfileName.toLowerCase(), ...sourceFilter.params]
-    ) || []
-  )
-}
-
-/**
- * 获取指定游戏 + 来源下所有激活的模组（不限 profile）
- */
-function getActiveModsByGame(gameId, endpointType = 0, source = '') {
-  const sourceFilter = buildSourceFilter(source)
-  return (
-    dbInstance.all(
-      `SELECT id, name, source_mod_key, is_active, profile_name, profile_enabled, type_id, metadata_json
-     FROM mods
-     WHERE game_id = ?
-       AND endpoint_type = ?
-       AND is_active = 1
-       ${sourceFilter.clause}
-     ORDER BY priority_order ASC, id ASC`,
-      [gameId, endpointType, ...sourceFilter.params]
     ) || []
   )
 }
@@ -308,304 +301,61 @@ export function renameSourceProfile(payload = {}) {
  */
 export async function switchSourceProfile(event, payload = {}) {
   const gameId = resolveGameId(payload)
-  if (!gameId) {
-    return {
-      success: false,
-      message: '未找到对应游戏记录'
-    }
-  }
-
-  const targetProfile = String(payload.targetProfile || 'default').trim()
+  if (!gameId) return { success: false, message: nativeText('profileSwitchMissingGame') }
+  const targetProfile = String(payload.targetProfile || 'default').trim() || 'default'
+  const current = String(payload.currentProfile || '').trim().toLowerCase()
   const endpointType = Number(payload.endpointType || 0)
-  const source = normalizeSource(payload.source || payload.sourcePlatform || '')
-  const currentProfile = String(payload.currentProfile || '').trim()
-  // 归一化：profile_name 在 DB 里有 ''/NULL/'default' 三种历史写法，统一按 lower-case 比较，
-  // 否则按 profile 分组时会把 ''、'default'、'Default' 当成三个不同 profile。
-  const normalizedTargetProfile = targetProfile.toLowerCase() || 'default'
-  const normalizedCurrentProfile = currentProfile.toLowerCase()
-
-  console.log('[ProfileSwitch] ========== 开始切换 ==========')
-  console.log(
-    '[ProfileSwitch] gameId:',
-    gameId,
-    'source:',
-    source || '(all)',
-    'currentProfile:',
-    currentProfile || '(unknown)',
-    'targetProfile:',
-    targetProfile
-  )
-
-  // 发送进度通知的辅助函数
-  const sendProgress = (data) => {
-    try {
-      if (event?.sender && !event.sender.isDestroyed()) {
-        event.sender.send('sourceProfile:switchProgress', data)
-      }
-    } catch {
-      // ignore
-    }
+  const source = normalizeSource(payload.source || payload.sourcePlatform)
+  const readRows = () => dbInstance.all('SELECT * FROM mods WHERE game_id=? AND endpoint_type=? ORDER BY priority_order,id',
+    [gameId, endpointType])
+  const domain = (m) => m.deploy_domain || resolveModDeployDomain(m)
+  const domains = new Set(readRows().map(domain))
+  const send = (data) => {
+    try { if (!event?.sender?.isDestroyed()) event?.sender?.send('sourceProfile:switchProgress', data) }
+    catch { /* Closing a progress window does not cancel the transaction. */ }
   }
-
-  // 1. 获取当前所有激活的模组 & 目标 profile 的模组
-  const activeMods = getActiveModsByGame(gameId, endpointType, source)
-  const targetMods = getModsByProfile(gameId, targetProfile, endpointType, source)
-
-  console.log(
-    '[ProfileSwitch] 当前激活模组:',
-    activeMods.map((m) => ({
-      id: m.id,
-      name: m.name,
-      profile: m.profile_name,
-      is_active: m.is_active,
-      profile_enabled: m.profile_enabled
-    }))
-  )
-  console.log(
-    '[ProfileSwitch] 目标配置模组:',
-    targetMods.map((m) => ({
-      id: m.id,
-      name: m.name,
-      profile: m.profile_name,
-      is_active: m.is_active,
-      profile_enabled: m.profile_enabled
-    }))
-  )
-
-  // 2. 确定需要禁用的模组（不属于目标 profile 的激活模组）
-  const targetModIdSet = new Set(targetMods.map((m) => m.id))
-  const modsToDisable = sortModsForProfileDisable(
-    activeMods.filter((m) => !targetModIdSet.has(m.id))
-  )
-  // 按 profile 维度分组：currentProfile 的活跃模组属于「正常切换被停用」，
-  // 既不是 currentProfile 也不是 target 的活跃模组属于「孤儿配置清理」。
-  // 没有 currentProfile（旧调用 / 直接 IPC）时所有禁用项都按孤儿处理。
-  const modsFromCurrentProfile = []
-  const modsFromOrphanProfiles = []
-  for (const mod of modsToDisable) {
-    const modProfile =
-      String(mod.profile_name || 'default')
-        .trim()
-        .toLowerCase() || 'default'
-    if (normalizedCurrentProfile && modProfile === normalizedCurrentProfile) {
-      modsFromCurrentProfile.push(mod)
-    } else if (modProfile !== normalizedTargetProfile) {
-      modsFromOrphanProfiles.push(mod)
-    }
+  let receipt
+  try {
+    receipt = await withDeploymentScopeMutationLocks(
+      [...domains, 'mcp-profile'].map((deployDomain) => ({ gameId, endpointType, deployDomain })),
+      (token) => withDeploymentOperationContext({ scopeLockToken: token }, async () => {
+        const rows = readRows()
+        if (rows.some((m) => !domains.has(domain(m)))) throw new Error(nativeText('profileSwitchStateChanged'))
+        const scoped = rows.filter((m) => !source || normalizeSource(m.source) === source)
+        const profile = (m) => String(m.profile_name || 'default').trim().toLowerCase() || 'default'
+        const target = scoped.filter((m) => profile(m) === targetProfile.toLowerCase())
+        const { disable, enable } = planSourceProfileSwitch(scoped.filter((m) => m.is_active), target)
+        const steps = [...disable.map((m) => ({ id: m.id, enabled: false, preference: Number(m.profile_enabled ?? 1) })),
+          ...enable.map((m) => ({ id: m.id, enabled: true, preference: Number(m.profile_enabled ?? 1) }))]
+        const byId = new Map(rows.map((m) => [m.id, m]))
+        send({ stage: 'start', targetProfile, totalDisable: disable.length, totalEnable: enable.length, totalSteps: steps.length })
+        await executeProfileSteps({
+          targetProfile, steps, baseline: rows.map((m) => ({ ...modState(m), identity: modIdentity(m) })),
+          get: (id) => dbInstance.get('SELECT * FROM mods WHERE id=?', [id]),
+          setPreference: (id, pref) => dbInstance.run('UPDATE mods SET profile_enabled=? WHERE id=?', [pref, id]),
+          progress: (step, index) => send({ stage: step.enabled ? 'enabling' : 'disabling',
+            current: index, total: steps.length, modName: byId.get(step.id)?.name || '' }),
+          toggle: async (id, isActive) => {
+            const result = await toggleModState(event, { id, isActive })
+            if (!result?.success) throw Object.assign(new Error(result?.message || nativeText('profileSwitchStateChanged')),
+              { needRecovery: requiresFileRecovery(result) })
+          }
+        })
+        const disabledFromCurrent = disable.filter((m) => profile(m) === current).length
+        const activatedCount = target.filter((m) => Number(m.profile_enabled) !== 0).length
+        return { success: true, targetProfile, disabledCount: disable.length, enabledCount: enable.length,
+          activatedCount, disabledFromCurrent, disabledOrphan: disable.length - disabledFromCurrent, errors: [],
+          message: nativeText('profileSwitchDone', { profile: targetProfile, active: activatedCount, disabled: disable.length }) }
+      }), { ownerId: 'profile-switch', operation: 'profile_switch' })
+  } catch (error) {
+    const detail = error.message === 'management_failed' ? nativeText('profileSwitchStateChanged') : error.message
+    receipt = { success: false, targetProfile, disabledCount: 0, enabledCount: 0, activatedCount: 0,
+      disabledFromCurrent: 0, disabledOrphan: 0, errors: [detail], rolledBack: error.rolledBack === true,
+      needRecovery: !!error.needRecovery, restored: error.restored || [],
+      message: nativeText(error.needRecovery ? 'profileSwitchRecovery' : error.rolledBack ? 'profileSwitchRestored' : 'profileSwitchFailed', { detail }) }
   }
-
-  // 3. 按 profile_enabled 确定目标 profile 中需要启用的模组
-  const modsToEnable = targetMods.filter(
-    (m) => Number(m.is_active) !== 1 && Number(m.profile_enabled) !== 0
-  )
-  // 目标配置「应当生效」的模组总数（含已经 active 的），用作 toast 给用户看的「已激活 N 个」。
-  // 与 modsToEnable.length 区别：modsToEnable 是「这次新启用的」，targetActiveTotal 是「目标配置完整的活跃集合」。
-  const targetActiveTotal = targetMods.filter((m) => Number(m.profile_enabled) !== 0).length
-
-  console.log(
-    '[ProfileSwitch] 需要禁用:',
-    modsToDisable.map((m) => ({ id: m.id, name: m.name, profile: m.profile_name }))
-  )
-  console.log(
-    '[ProfileSwitch] 禁用分组: 当前配置',
-    modsFromCurrentProfile.length,
-    '个 / 孤儿配置',
-    modsFromOrphanProfiles.length,
-    '个'
-  )
-  console.log(
-    '[ProfileSwitch] 需要启用:',
-    modsToEnable.map((m) => ({
-      id: m.id,
-      name: m.name,
-      profile: m.profile_name,
-      profile_enabled: m.profile_enabled
-    }))
-  )
-  console.log(
-    '[ProfileSwitch] 目标配置应当生效模组总数:',
-    targetActiveTotal,
-    '其中本次新启用',
-    modsToEnable.length,
-    '个'
-  )
-
-  const totalSteps = modsToDisable.length + modsToEnable.length
-  let completedSteps = 0
-  let disabledCount = 0
-  let enabledCount = 0
-  const disabledIds = []
-  const errors = []
-
-  sendProgress({
-    stage: 'start',
-    targetProfile,
-    totalDisable: modsToDisable.length,
-    totalEnable: modsToEnable.length,
-    totalSteps
-  })
-
-  // 4. 禁用非目标 profile 的激活模组
-  for (const mod of modsToDisable) {
-    sendProgress({
-      stage: 'disabling',
-      current: completedSteps + 1,
-      total: totalSteps,
-      modName: mod.name || mod.source_mod_key || ''
-    })
-    try {
-      const result = await toggleModState(event, { id: mod.id, isActive: false })
-      if (!result?.success) {
-        console.error(
-          '[ProfileSwitch] 禁用失败:',
-          mod.name || mod.id,
-          'profile:',
-          mod.profile_name,
-          'modId:',
-          mod.id,
-          'rawMessage:',
-          result?.message,
-          'fullResult:',
-          result
-        )
-        errors.push(`禁用 ${mod.name || mod.id} 失败：${result?.message || '未知错误'}`)
-      } else {
-        disabledIds.push(mod.id)
-        disabledCount++
-      }
-    } catch (error) {
-      console.error(
-        '[ProfileSwitch] 禁用异常:',
-        mod.name || mod.id,
-        'profile:',
-        mod.profile_name,
-        'modId:',
-        mod.id,
-        'errorMessage:',
-        error?.message,
-        'stack:',
-        error?.stack
-      )
-      errors.push(`禁用 ${mod.name || mod.id} 失败：${error?.message || '未知错误'}`)
-    }
-    completedSteps++
-  }
-
-  // 5. 恢复被禁用模组的 profile_enabled = 1（它们在自己的 profile 中本来是启用的）
-  //    toggleModState 会把 profile_enabled 设为 0，这里需要修正回来
-  if (disabledIds.length > 0) {
-    dbInstance.run(
-      `UPDATE mods SET profile_enabled = 1 WHERE id IN (${disabledIds.map(() => '?').join(',')})`,
-      disabledIds
-    )
-    console.log('[ProfileSwitch] 已恢复被禁用模组的 profile_enabled=1, ids:', disabledIds)
-  }
-
-  // 6. 启用目标 profile 中 profile_enabled = 1 的模组
-  for (const mod of modsToEnable) {
-    sendProgress({
-      stage: 'enabling',
-      current: completedSteps + 1,
-      total: totalSteps,
-      modName: mod.name || mod.source_mod_key || ''
-    })
-    try {
-      const result = await toggleModState(event, { id: mod.id, isActive: true })
-      if (!result?.success) {
-        errors.push(`启用 ${mod.name || mod.id} 失败：${result?.message || '未知错误'}`)
-      } else {
-        enabledCount++
-      }
-    } catch (error) {
-      console.error('[ProfileSwitch] 启用失败:', mod.name, error?.message)
-      errors.push(`启用 ${mod.name || mod.id} 失败：${error?.message || '未知错误'}`)
-    }
-    completedSteps++
-  }
-
-  // 最终状态验证
-  const finalState = (() => {
-    const sourceFilter = buildSourceFilter(source)
-    return (
-      dbInstance.all(
-        `SELECT id, name, source, is_active, profile_name, profile_enabled
-         FROM mods
-         WHERE game_id = ?
-           AND endpoint_type = ?
-           ${sourceFilter.clause}
-         ORDER BY id`,
-        [gameId, endpointType, ...sourceFilter.params]
-      ) || []
-    )
-  })()
-  console.log(
-    '[ProfileSwitch] 切换完成后最终状态:',
-    finalState.map((m) => ({
-      id: m.id,
-      name: m.name,
-      source: m.source,
-      is_active: m.is_active,
-      profile: m.profile_name,
-      profile_enabled: m.profile_enabled
-    }))
-  )
-  console.log(
-    '[ProfileSwitch] 结果: 禁用',
-    disabledCount,
-    '个, 启用',
-    enabledCount,
-    '个, 错误',
-    errors.length,
-    '个'
-  )
-  console.log('[ProfileSwitch] ========== 切换结束 ==========')
-
-  // 把刚刚的「禁用分组」结果与「实际成功 ID 集合」交叉一下，
-  // 得到「当前配置真实成功停用 / 孤儿真实成功清理」两个数字。
-  const disabledIdSet = new Set(disabledIds)
-  const disabledFromCurrentSuccess = modsFromCurrentProfile.filter((m) =>
-    disabledIdSet.has(m.id)
-  ).length
-  const disabledOrphanSuccess = modsFromOrphanProfiles.filter((m) => disabledIdSet.has(m.id)).length
-  // 「已激活」按用户心智 = 目标配置应当生效模组的完整数量。
-  // = 本次新启用成功数 + 切换前已经在 active 的目标模组数。
-  // 这样即使本次只新启用 1 个、另 2 个本来已 active，对用户来说目标配置就是「3 个生效」。
-  const keptActiveCount = Math.max(0, targetActiveTotal - modsToEnable.length)
-  const activatedCount = enabledCount + keptActiveCount
-
-  sendProgress({
-    stage: 'done',
-    disabledCount,
-    enabledCount,
-    activatedCount,
-    disabledFromCurrent: disabledFromCurrentSuccess,
-    disabledOrphan: disabledOrphanSuccess,
-    errors
-  })
-
-  // toast 只给最简结论：激活 N / 禁用 M。
-  // 按 profile 分组的明细（来自 currentProfile vs 孤儿）已经在上方 console.log 里完整输出，
-  // 不再塞进 toast 增加用户阅读负担。失败时仍把首条原始报错带出来。
-  const buildSwitchMessage = () => {
-    if (errors.length > 0) {
-      const firstReason = String(errors[0] || '').trim() || '未知错误'
-      if (errors.length === 1) return `切换失败：${firstReason}`
-      return `切换失败：${firstReason}（共 ${errors.length} 个错误，另 ${errors.length - 1} 个详见日志）`
-    }
-    return `已切换到"${targetProfile}"：激活 ${activatedCount} 个，禁用 ${disabledCount} 个`
-  }
-
-  return {
-    success: errors.length === 0,
-    message: buildSwitchMessage(),
-    disabledCount,
-    enabledCount,
-    activatedCount,
-    disabledFromCurrent: disabledFromCurrentSuccess,
-    disabledOrphan: disabledOrphanSuccess,
-    targetProfile,
-    errors
-  }
+  send({ ...receipt, stage: 'done' })
+  return receipt
 }
 
 /**
@@ -615,12 +365,11 @@ export async function switchSourceProfile(event, payload = {}) {
  *   ✓ 物理部署文件（游戏目录下的硬链接）— `uninstallModById` 内部 undeploy 处理
  *   ✓ `mods` 行 — `dbUninstallMod(id)` 删行
  *   ✓ `mod_file_owners` / `mod_file_manifest` — 卸载后 `reconcileDeploy` 重建会自动清理
- *   ✓ `mod.staging_path` 目录 — `uninstallSpecifiedModFile` 末段 `fs.rmSync(meta.stagingPath)`
+ *   ✓ `mod.staging_path` 目录 — 卸载完成后仅清理已核实为独占的受管暂存目录
  *   ✗ `mod.archive_path`（原始下载压缩包）— 与其他 profile / 其他 mod 行**共用**，不删
  *   ✗ 离线包缓存 `<offlinePackCache>/<sha>/` — 多次导入同 vxpack **共用**，由独立 retention 任务清理
  *
- * 隔离保证：每个 mod 行的 `staging_path` 是导入时生成的独立 uuid 目录（offline 和 online 都一样），
- * 所以删除本 profile 任何一个 mod 的 staging 都不会影响其他 profile 的同名同源 mod 的 staging。
+ * 历史记录可能共享目录；清理以当前数据库引用和磁盘真实路径为准。
  */
 export async function deleteSourceProfile(event, payload = {}) {
   const gameId = resolveGameId(payload)
@@ -746,7 +495,7 @@ export async function deleteSourceProfile(event, payload = {}) {
 
   return {
     success: true,
-    message: `已删除配置"${targetProfile}"：卸载 ${removedCount} 个模组及其 staging 目录（共享的下载压缩包与离线包缓存按来源保留）`,
+    message: nativeText('profileRemovedMods', { profile: targetProfile, count: removedCount }),
     targetProfile,
     removedCount,
     totalCount: sortedMods.length,

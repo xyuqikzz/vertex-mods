@@ -17,6 +17,34 @@ import createAnalysisWorker from '../../services/dlss/analysis-worker.js?nodeWor
 import { createAnalysisClient } from '../../services/dlss/analysis-client.js'
 import { createDropEnvironmentReader } from '../../services/desktop-drop.js'
 import { registerLocalGameProvider } from '../../services/localGameLibrary.js'
+import { createReleaseDlssComponent } from '../../services/dlss/component-release.js'
+import { fetchGithubComponentRelease } from '../../services/component-release-asset.js'
+import { requestSystemDownload, requestWithSystemNetwork } from '../../security/systemNetwork.js'
+import { nativeText } from '../../services/uiLanguage.js'
+import { dlssComponentErrorCode, dlssComponentMessages } from '../../../shared/i18n/dlss-component-messages.js'
+
+const managerRoot = path.join(userPath, 'dlss', 'swapper')
+const swapperPayload = createSwapperPayload({ root: managerRoot })
+let releaseComponent
+
+function getReleaseComponent() {
+  if (releaseComponent) return releaseComponent
+  releaseComponent = createReleaseDlssComponent({
+    root: managerRoot,
+    payload: swapperPayload,
+    supported: process.platform === 'win32' && process.arch === 'x64',
+    appVersion: app.getVersion(),
+    fetcher: requestSystemDownload,
+    getRelease: (url, signal) => fetchGithubComponentRelease(url, signal, requestWithSystemNetwork)
+  })
+  app.once('before-quit', releaseComponent.cancel)
+  return releaseComponent
+}
+
+function componentFailure(error) {
+  const code = dlssComponentErrorCode(error)
+  return { ok: false, code, message: nativeText(`dlssComponents.errors.${code}`) }
+}
 
 const errorMessages = {
   ENOENT: '文件或目录不存在，请重新定位',
@@ -62,8 +90,8 @@ export function getDlssManager() {
   if (managerInstance) return managerInstance
   analysis = createAnalysisClient(() => createAnalysisWorker({ name: 'vertex-dlss-analysis' }))
   app.once('before-quit', () => analysis.dispose())
-  const managerRoot = path.join(userPath, 'dlss', 'swapper')
   const repository = createDlssRepository(dbInstance.db)
+  const component = getReleaseComponent()
   registerLocalGameProvider('dlss', repository.list)
   managerInstance = createDlssManager({
     repository,
@@ -75,16 +103,7 @@ export function getDlssManager() {
     runtimeCheck: analysis.check,
     snapshot: analysis.snapshot,
     observe: analysis.observe,
-    payload: createSwapperPayload({
-      root: managerRoot,
-      bundledDirectory: app.isPackaged
-        ? path.join(process.resourcesPath, 'dlss/payload')
-        : undefined,
-      sevenZip: path.join(
-        app.isPackaged ? process.resourcesPath : app.getAppPath(),
-        'resources/node/7z.exe'
-      )
-    })
+    payload: { dlssVersion: swapperPayload.dlssVersion, ensure: component.assertActive, status: component.status }
   })
   return managerInstance
 }
@@ -93,6 +112,34 @@ export function registerDlssIpc() {
   const readDropEnvironment = createDropEnvironmentReader()
   const pendingAnalysis = new Map()
   const manager = getDlssManager()
+  const component = getReleaseComponent()
+  ipcMain.handle('dlss:component', async (event, { action } = {}) => {
+    try {
+      let value
+      switch (action) {
+        case 'status': value = await component.status(); break
+        case 'download': value = await component.download(); break
+        case 'activate': value = await component.activate(); break
+        case 'cancel': component.cancel(); value = await component.status(); break
+        case 'openRelease': await shell.openExternal(component.releasePage); break
+        case 'import': {
+          const result = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), {
+            title: nativeText('dlssComponents.pick'), properties: ['openFile'],
+            filters: [{ name: nativeText('dlssComponents.archive'), extensions: ['zip'] }]
+          })
+          if (result.canceled) return { ok: true, value: await component.status() }
+          const [file] = result.filePaths
+          assertLocalPath(file)
+          value = await component.import(file)
+          break
+        }
+        default: throw new Error('unknown_component_action')
+      }
+      return { ok: true, value }
+    } catch (error) {
+      return componentFailure(error)
+    }
+  })
   ipcMain.handle('dlss:manage', async (event, payload = {}) => {
     let analysisKey
     let analysisController
@@ -175,6 +222,7 @@ export function registerDlssIpc() {
           : await manager[payload.action](input)
       return { ok: true, value }
     } catch (error) {
+      if (Object.hasOwn(dlssComponentMessages['en-US'].errors, error.code)) return componentFailure(error)
       if (analysisController?.signal.aborted)
         return { ok: false, code: 'analysis_cancelled', message: '检测已停止' }
       return {
@@ -205,7 +253,10 @@ export function registerDlssIpc() {
     bind: (s, p) => s.bind(p),
     redetect: (s, p) => s.redetect(p.id),
     configure: (s, p) => s.configure(p.id, p.config),
-    prepare: (s, p) => s.prepare(p.id, p.sourceRoot),
+    prepare: async (s, p) => {
+      await component.assertActive()
+      return s.prepare(p.id, p.sourceRoot)
+    },
     preview: (s, p) => s.preview(p.id),
     apply: () => {
       throw Object.assign(new Error('安装流程已更新，请重新打开 DLSS5 配置'), {
@@ -232,6 +283,7 @@ export function registerDlssIpc() {
           if (payload[key]) assertLocalPath(payload[key])
         return { ok: true, value: await operation(await getService(), payload) }
       } catch (error) {
+        if (Object.hasOwn(dlssComponentMessages['en-US'].errors, error.code)) return componentFailure(error)
         return {
           ok: false,
           code: error.code || 'dlss_failed',

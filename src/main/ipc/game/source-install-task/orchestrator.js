@@ -1,4 +1,6 @@
 import { nativeText } from '../../../services/uiLanguage.js'
+import { getWorkshopComponentBlocker, requireWorkshopExecutable } from '../../../services/workshop/componentRuntime.js'
+import { WORKSHOP_COMPONENT_REQUIRED } from '../../../../shared/i18n/workshop-component-messages.js'
 import { getRetiredSourceFailure } from '../../../../shared/sources/retired-source-policy.js'
 import { assertInstallSourceAvailable } from '../retiredSourceInstallGuard.js'
 import fs from 'fs'
@@ -76,13 +78,7 @@ import {
 } from './orchestrator/jobAbortControl.js'
 import { sortItems } from './orchestrator/itemOrdering.js'
 import { evaluateItemDependencies } from './orchestrator/itemDependencyResolver.js'
-import {
-  compactChangeSet,
-  compactInstallPlan,
-  mergeDeployExecutionIntoPlan,
-  resolveInstallPlanFromResult,
-  resolveReconcileResultFromResult
-} from './orchestrator/installResultProjection.js'
+import { buildInstallPlanSnapshotPatch } from './orchestrator/installResultProjection.js'
 import { emitArtifact, emitItem, emitJob, emitLog } from './orchestrator/jobEvents.js'
 import {
   assertItemCanProceed,
@@ -101,7 +97,7 @@ import {
   assertInstallTaskActionAllowed,
   INSTALL_TASK_ACTION
 } from '../../../../shared/tasks/install-task-center-policy.js'
-import { lockModSource } from '../../../services/modSourceFileLock.js'
+import { lockModSource } from '../../../services/deployment/modSourceFileLock.js'
 import { updateModSourceLockState } from '../../../db/mods/mods.js'
 import { getSourceModpackInspectionPlan } from '../../../db/mods/sourceModpackInstances.js'
 import {
@@ -643,47 +639,10 @@ function isDownloadOnlyItem(item = {}) {
   ).toLowerCase() === 'download_only'
 }
 
-function persistInstallPlanSnapshot(item = {}, installResult = {}) {
-  const plan = resolveInstallPlanFromResult(installResult)
-  if (!plan || typeof plan !== 'object' || !Object.keys(plan).length) {
-    return
-  }
-  const transaction = plan.transactionPlan || plan.transaction || {}
-  const reconcileResult = resolveReconcileResultFromResult(installResult)
-  const planSnapshot = mergeDeployExecutionIntoPlan(plan, reconcileResult)
-  const transactionId = toSafeText(
-    reconcileResult.transactionId ||
-      reconcileResult.deployTransactionId ||
-      transaction.transactionId
-  )
-  const transactionStatus = toSafeText(
-    reconcileResult.success === false
-      ? reconcileResult.status || 'rolled_back'
-      : reconcileResult.success === true
-        ? reconcileResult.status || 'completed'
-        : transaction.state || 'prepared'
-  )
-  const rollbackStatus = toSafeText(
-    reconcileResult.success === false
-      ? 'rolled_back'
-      : reconcileResult.status === 'rolled_back'
-        ? 'rolled_back'
-        : transaction.rollbackPolicy
-          ? 'available'
-          : 'none'
-  )
-  updateItem(item.item_id, {
-    install_plan_json: stringifyJson(compactInstallPlan(planSnapshot), '{}'),
-    conflict_json: stringifyJson(planSnapshot.conflictResult || {}, '{}'),
-    change_set_json: stringifyJson(compactChangeSet(planSnapshot.changeSet || {}), '{}'),
-    transaction_id: transactionId,
-    transaction_status: transactionStatus,
-    rollback_status: rollbackStatus,
-    rollback_error:
-      reconcileResult.success === false
-        ? toSafeText(reconcileResult.message || '部署失败，已回滚')
-        : ''
-  })
+function persistInstallPlanSnapshot(item, result) {
+  const patch = buildInstallPlanSnapshotPatch(result)
+  if (!patch) return
+  updateItem(item.item_id, patch)
   emitItem(item.item_id)
 }
 
@@ -752,6 +711,17 @@ function updateItemFailure(item = {}, failure = {}) {
 }
 
 function buildPrecheckBlockedFailure(precheck = {}, context = {}) {
+  const component = precheck.blockers?.find(check => check.key.startsWith('workshop_component:'))
+  if (component) {
+    const code = component.detail.code
+    return {
+      stage: code,
+      message: component.message,
+      userAction: code === WORKSHOP_COMPONENT_REQUIRED ? nativeText('workshopComponent.resolveTask') : component.message,
+      recoverable: code === WORKSHOP_COMPONENT_REQUIRED,
+      detail: { ...context, errorCode: code }
+    }
+  }
   const firstBlocker = Array.isArray(precheck.blockers) ? precheck.blockers[0] : null
   return classifyInstallFailure(new Error(firstBlocker?.message || '预检发现阻断问题'), {
     ...context,
@@ -794,7 +764,12 @@ function runPrecheckForJob(jobId = '', options = {}) {
   const precheck = runInstallPrecheck({
     job: detail || {},
     items: Array.isArray(detail?.items) ? detail.items : [],
-    artifacts: Array.isArray(detail?.artifacts) ? detail.artifacts : []
+    artifacts: Array.isArray(detail?.artifacts) ? detail.artifacts : [],
+    workshopComponent: options.workshopComponentCode && {
+      code: options.workshopComponentCode,
+      title: nativeText('workshopComponent.title'),
+      message: nativeText(`workshopComponent.errors.${options.workshopComponentCode}`)
+    }
   })
   const precheckPatch = buildPrecheckResultPatch(precheck)
   emitLog(
@@ -848,13 +823,13 @@ function runPrecheckForJob(jobId = '', options = {}) {
   }
   updateJob(jobId, {
     state: JOB_STATE.PRECHECK_BLOCKED,
-    current_step: '预检阻断',
+    current_step: failure.stage === WORKSHOP_COMPONENT_REQUIRED ? nativeText('workshopComponent.taskWaiting') : '预检阻断',
     error_message: failure.message,
     failure_stage: failure.stage,
     failure_json: stringifyJson(failure, '{}')
   })
   const reportItem = items.find((item) => item.state === ITEM_STATE.PRECHECK_BLOCKED) || items[0]
-  if (reportItem) {
+  if (reportItem && ![WORKSHOP_COMPONENT_REQUIRED, 'component_platform_unsupported'].includes(failure.stage)) {
     reportRuleIssueForFailure({
       job,
       item: reportItem,
@@ -1055,6 +1030,8 @@ async function ensureArtifactReady(event, item = {}, renewed = false) {
   const metadata = parseItemMetadata(item)
   const entry = metadata.entry || {}
   if (metadata.source === 'steam-workshop' && entry.item?.workshopDownload) {
+    await requireWorkshopExecutable()
+    assertItemCanProceed(item.job_id, item.item_id, item)
     const [{ runWorkshopDownload }, { createWorkshopAuthSession }, { default: store }, { default: userPath }, { steamAccount }] = await Promise.all([
       import('../../../services/workshop/downloader.js'),
       import('../../../services/workshop/authState.js'),
@@ -1087,16 +1064,16 @@ async function ensureArtifactReady(event, item = {}, renewed = false) {
         updateArtifactState(artifactKey, { state: controlError.code === SOURCE_INSTALL_TASK_ERROR_CODE.PAUSED ? ARTIFACT_STATE.CREATED : ARTIFACT_STATE.CANCELLED, error_message: controlError.message })
         throw controlError
       }
-      updateArtifactState(artifactKey, { state: ARTIFACT_STATE.FAILED, error_message: error.message })
+      if (error.code === WORKSHOP_COMPONENT_REQUIRED) {
+        updateArtifactState(artifactKey, { state: ARTIFACT_STATE.CREATED, error_message: '' })
+      } else {
+        updateArtifactState(artifactKey, { state: ARTIFACT_STATE.FAILED, error_message: error.message })
+      }
       throw error
     } finally { auth?.close() }
   }
   const downloadTask = buildDownloadTaskPayload(entry, artifact)
-  let downloadUrl = toSafeText(
-    transientNexusDownloadUrlMap.get(artifactKey) ||
-      downloadTask.download_url ||
-      artifact.download_url
-  )
+  let downloadUrl = toSafeText(transientNexusDownloadUrlMap.get(artifactKey) || downloadTask.download_url)
   if (!downloadUrl) {
     const target = resolveNexusAuthorizationTarget({ ...item, metadata })
     if (target) {
@@ -1121,7 +1098,7 @@ async function ensureArtifactReady(event, item = {}, renewed = false) {
   updateArtifactState(artifactKey, {
     state: ARTIFACT_STATE.QUEUED,
     download_task_id: downloadTask.id,
-    download_url: '',
+    ...(artifact.source === 'thunderstore' ? {} : { download_url: '' }),
     error_message: ''
   })
   updateItemState(item, {
@@ -1308,8 +1285,10 @@ async function runJob(event, jobId = '') {
 
     assertSourceModpackTaskCanProceed(job)
     await assertInstallSourceAvailable({ ...parseJsonObject(job.payload_json, {}), source: job.source })
+    const workshopComponentCode = job.source === 'steam-workshop' ? await getWorkshopComponentBlocker() : ''
     if (isJobStopped(getJob(safeJobId))) return getJobDetail(safeJobId)
     const precheck = runPrecheckForJob(safeJobId, {
+      workshopComponentCode,
       nextState: JOB_STATE.RESOLVING,
       nextStep: '准备安装任务'
     })
@@ -1496,14 +1475,17 @@ async function runJob(event, jobId = '') {
     })
     emitJob(safeJobId)
     const healthDetail = getJobDetail(safeJobId)
-    const health = runInstallHealthCheck(healthDetail || {})
+    const health = runInstallHealthCheck({ ...healthDetail, findInstalledModByItem, translate: nativeText })
     updateJob(safeJobId, {
       health_status: health.status,
       health_json: stringifyJson(health, '{}')
     })
 
     for (const item of healthDetail?.items || []) {
+      const failedReuse = health.checks.find((c) => c.key === `reused_files:${item.item_id}` && c.status === HEALTH_STATUS.FAILED)
       updateItem(item.item_id, {
+        ...(failedReuse ? { state: ITEM_STATE.FAILED, error_message: failedReuse.message,
+          failure_stage: 'health_check_failed' } : {}),
         health_status: health.status,
         health_json: stringifyJson(
           {
@@ -1820,6 +1802,7 @@ export async function createSourceInstallTask(event, rawPayload = {}, internalHo
     }
   }
 
+  const workshopComponentCode = payload.source === 'steam-workshop' ? await getWorkshopComponentBlocker() : ''
   const jobId = createId('job')
   // A4：job + N items + artifacts 必须原子写入，任一步失败整体回滚，避免留下脏任务记录。
   // 注意 createJobItems / insertJob 内部均为同步 better-sqlite3 调用，可安全置于事务内。
@@ -1852,7 +1835,7 @@ export async function createSourceInstallTask(event, rawPayload = {}, internalHo
     }
   })
   const reusedInfo = collectReusedInfo(createdItems)
-  const precheck = runPrecheckForJob(jobId)
+  const precheck = runPrecheckForJob(jobId, { workshopComponentCode })
   emitLog(jobId, '', 'info', '安装任务已创建', {
     itemCount: createdItems.length,
     precheckStatus: precheck.status

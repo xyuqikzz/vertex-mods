@@ -201,6 +201,7 @@ export class BrowserDownloadManager {
     this.getRequestHeaders =
       typeof options.getRequestHeaders === 'function' ? options.getRequestHeaders : () => ({})
     this.onProgress = typeof options.onProgress === 'function' ? options.onProgress : noop
+    this.getOtherOccupiedSlots = options.getOtherOccupiedSlots || (() => 0)
     this.onSuccess = typeof options.onSuccess === 'function' ? options.onSuccess : noop
     this.onFailed = typeof options.onFailed === 'function' ? options.onFailed : noop
     this.onCanceled = typeof options.onCanceled === 'function' ? options.onCanceled : noop
@@ -940,6 +941,10 @@ export class BrowserDownloadManager {
     Promise.resolve()
       .then(() => this.prepareTask(nextTask) || nextTask)
       .then(async (preparedTask) => {
+        const launchUrl = this.prepareTaskDownloadUrl(preparedTask)
+        if (launchUrl && !this.pendingCancelTaskIds.has(safeTaskId)) {
+          await this.attachNetworkImpactDiagnosis(preparedTask, launchUrl)
+        }
         this.preparingTaskIds.delete(safeTaskId)
 
         if (this.pendingCancelTaskIds.has(safeTaskId)) {
@@ -950,7 +955,6 @@ export class BrowserDownloadManager {
           return
         }
 
-        const launchUrl = this.prepareTaskDownloadUrl(preparedTask)
         if (!launchUrl) {
           this.completedTaskIds.add(safeTaskId)
           this.onFailed(preparedTask, this.buildFailureMessage(preparedTask, '下载地址为空'), null)
@@ -958,7 +962,6 @@ export class BrowserDownloadManager {
           return
         }
 
-        await this.attachNetworkImpactDiagnosis(preparedTask, launchUrl)
         this.readyTaskQueue.push(preparedTask)
         this.processNext()
       })
@@ -1077,7 +1080,7 @@ export class BrowserDownloadManager {
       return
     }
 
-    while (this.getOccupiedSlotCount() < this.maxConcurrentDownloads) {
+    while (this.getOccupiedSlotCount() + this.getOtherOccupiedSlots() < this.maxConcurrentDownloads) {
       const nextTask = this.downloadQueue.shift()
       if (!nextTask) {
         break

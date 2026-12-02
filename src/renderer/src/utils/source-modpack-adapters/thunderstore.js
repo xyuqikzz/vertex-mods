@@ -7,10 +7,17 @@ import { getRemoteItems, taskEntryToCanonical, toNumber } from './common.js'
 async function resolveThunderstoreManifest({ detail, targetContext }) {
   const roots = getRemoteItems(detail, 'thunderstore')
   const result = new Map()
-  const pinnedVersions = new Map(roots.map((root) => [
-    String(root.sourceModId || root.sourceModKey || '').split(':').at(-1).toLowerCase(),
-    String(root.sourceFileId || root.version || '').trim()
-  ]))
+  const pinnedVersions = new Map()
+  for (const root of roots) {
+    const name = String(root.sourceModId || root.sourceModKey || '').split(':').at(-1).trim().toLowerCase()
+    const version = String(root.sourceFileId || root.version || '').trim()
+    const previous = pinnedVersions.get(name)
+    if (previous && version && previous !== version) {
+      throw new Error(uiText('ui.thunderstoreDependenciesRequireDifferentVersionsValue', { value1: name }))
+    }
+    pinnedVersions.set(name, version || previous || '')
+  }
+  const pins = Object.fromEntries(pinnedVersions)
 
   for (const root of roots) {
     const packageFullName = String(root.sourceModId || root.sourceModKey || '').split(':').at(-1).trim()
@@ -18,6 +25,9 @@ async function resolveThunderstoreManifest({ detail, targetContext }) {
         community: targetContext.sourceGameId || root.sourceGameId,
         packageFullName,
         versionNumber: root.sourceFileId || root.version,
+        dependencyPolicy: 'declared',
+        pinnedVersions: pins,
+        includeInstalled: true,
         profileName: targetContext.profileName,
         packageLoader: targetContext.packageLoader,
         appId: toNumber(targetContext.appId, 0)
@@ -32,7 +42,8 @@ async function resolveThunderstoreManifest({ detail, targetContext }) {
       if (pinnedVersion && pinnedVersion !== String(planItem.version)) {
         throw new Error(uiText('ui.thunderstoreDependencyVersionConflictsWithTheShareManifestValueRequires', { value1: (fullName), value2: (pinnedVersion), value3: (planItem.version) }))
       }
-      const existing = result.get(`thunderstore:${response.community}:${fullName}`.toLowerCase())
+      const packageKey = `thunderstore:${response.community}:${fullName}`.toLowerCase()
+      const existing = result.get(packageKey)
       if (existing && existing.version !== String(planItem.version)) {
         throw new Error(uiText('ui.thunderstoreDependenciesRequireDifferentVersionsValue', { value1: (fullName) }))
       }
@@ -49,6 +60,7 @@ async function resolveThunderstoreManifest({ detail, targetContext }) {
         modName: planItem.displayName, name: planItem.displayName, version: planItem.version,
         downloadUrl: planItem.downloadUrl, fileSize: planItem.fileSize,
         icon: planItem.icon, cover: planItem.icon, description: planItem.description,
+        taskDependencies: planItem.taskDependencies,
         dependencies: planItem.dependencies || [], sourceModKey, cleanupSourceArchiveAfterInstall: false,
         installRule: targetContext.installRule || {}, metadata: {
           category: 'thunderstore', community: response.community,
@@ -72,7 +84,7 @@ async function resolveThunderstoreManifest({ detail, targetContext }) {
         description: planItem.description, dependencies: planItem.dependencies,
         downloadUrl: planItem.downloadUrl, fileSize: planItem.fileSize
       })
-      result.set(canonical.itemKey, canonical)
+      result.set(packageKey, canonical)
     }
   }
 

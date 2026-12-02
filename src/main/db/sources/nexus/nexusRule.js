@@ -15,33 +15,6 @@ function deriveRuleTrustLevel(sourceType = '') {
   return 'community'
 }
 
-let nexusRuleTrustColumnsEnsured = false
-// 幂等补齐 rule_checksum / trust_level 两列；失败必须中止，避免继续执行依赖新列的 SQL。
-function ensureNexusRuleTrustColumns() {
-  if (nexusRuleTrustColumnsEnsured) return
-  if (!dbInstance.tableExists('nexus_game_rule')) {
-    return
-  }
-  try {
-    const columns = dbInstance.all(`PRAGMA table_info(nexus_game_rule)`).map((item) => item.name)
-    let changed = false
-    if (!columns.includes('rule_checksum')) {
-      dbInstance.run(`ALTER TABLE nexus_game_rule ADD COLUMN rule_checksum TEXT`)
-      changed = true
-    }
-    if (!columns.includes('trust_level')) {
-      dbInstance.run(`ALTER TABLE nexus_game_rule ADD COLUMN trust_level TEXT`)
-      changed = true
-    }
-    if (changed && typeof dbInstance.clearStatementCache === 'function') {
-      dbInstance.clearStatementCache()
-    }
-    nexusRuleTrustColumnsEnsured = true
-  } catch (error) {
-    throw new Error(`nexus_game_rule 信任列初始化失败：${error?.message || error}`)
-  }
-}
-
 function normalizeRuleJsonText(ruleJson) {
   if (ruleJson && typeof ruleJson === 'object') {
     try {
@@ -88,7 +61,6 @@ export function getLatestNexusGameRuleByNexusGameId(nexusGameId) {
   const safeNexusGameId = toSafeNumber(nexusGameId, 0)
   if (!safeNexusGameId) return null
 
-  ensureNexusRuleTrustColumns()
   const sql = `
     SELECT id,
            nexus_game_id,
@@ -142,7 +114,6 @@ export function saveNexusGameRuleIfNewer(payload = {}) {
   const ruleChecksum = computeRuleChecksum(ruleJsonText)
   const trustLevel = deriveRuleTrustLevel(sourceType)
 
-  ensureNexusRuleTrustColumns()
   const sql = `
     INSERT INTO nexus_game_rule
       (nexus_game_id, game_id, domain_name, rule_version, rule_json, source_type,

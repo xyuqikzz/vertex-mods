@@ -91,7 +91,7 @@ function normalizeTaskType(value = '') {
   return text.replace(/\s+/g, '-')
 }
 
-function normalizeGameIdSegment(value = '') {
+export function normalizeGameIdSegment(value = '') {
   const text = Array.from(toSafeText(value))
     .map((char) => {
       const charCode = char.charCodeAt(0)

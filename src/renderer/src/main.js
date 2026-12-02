@@ -8,13 +8,9 @@ import './assets/scss/flex.css'
 import './component/vertex-ui/styles.scss'
 import AppImage from './component/AppImage.vue'
 import { initStatisticsTracker } from './utils/statistics-tracker.js'
-import { installConfirmDialog } from './common/confirm-dialog.js'
 import { waitForElectronBridge } from './utils/electron-ready.js'
 
-// UI 框架按实际使用组件注册，避免整套 Ant Design Vue 进入首屏。
-import { Modal } from 'ant-design-vue'
 import 'ant-design-vue/dist/reset.css'
-import { installAntDesignComponents } from './plugins/ant-design-components.js'
 // 状态机Pinia
 import { createPinia } from 'pinia'
 // vue路由器
@@ -31,8 +27,6 @@ async function startRenderer() {
   app.use(clientI18n)
   app.use(router)
   app.use(pinia)
-  installAntDesignComponents(app)
-  installConfirmDialog(Modal)
   app.component('AppImage', AppImage)
   initStatisticsTracker({ app, router })
   app.mount('#app')

@@ -1,3 +1,4 @@
+import { handleInstallWrite } from './install-write-handler.js'
 import { toInvokeEvent } from '../invoke-event.js'
 import { nativeText } from '../../services/uiLanguage.js'
 import { exportLegacySourceRecords } from './legacySourceExport.js'
@@ -135,8 +136,8 @@ import {
 import {
   checkAndPersistInactiveMods,
   checkModSourceStatus
-} from '../../services/modSourceStatusChecker.js'
-import { lockModSource, unlockModSource } from '../../services/modSourceFileLock.js'
+} from '../../services/deployment/modSourceStatusChecker.js'
+import { lockModSource, unlockModSource } from '../../services/deployment/modSourceFileLock.js'
 import { localModImportIndex } from './local-mod-import/index.js'
 import { localModManagerIndex } from './local-mod-manager/index.js'
 import { vxpackIndex } from './vxpack/index.js'
@@ -188,7 +189,12 @@ export function gameIndex() {
   })
 
   ipcMain.handle('thunderstoreBuildSourceInstallTaskPlan', async (_event, payload = {}) => {
-    return await thunderstoreBuildSourceInstallTaskPlan(payload)
+    try {
+      return await thunderstoreBuildSourceInstallTaskPlan(payload)
+    } catch (error) {
+      if (!error.messageKey) throw error
+      return { success: false, code: error.code, messageKey: error.messageKey, params: error.params, message: error.message }
+    }
   })
 
   ipcMain.on('getGameLocalByAppId', async (event, data) => {
@@ -256,17 +262,17 @@ export function gameIndex() {
     getGameAppIdList(event)
   })
 
-  ipcMain.on('getGameListData', async (event) => {
-    getGameListData(event)
+  ipcMain.on('getGameListData', (event, payload) => {
+    void getGameListData(event, 'getGameListDataSuccess', { force: payload?.force === true })
   })
 
-  ipcMain.on('getHomeGameListData', async (event) => {
-    getGameListData(event, 'getHomeGameListDataSuccess')
+  ipcMain.on('getHomeGameListData', (event, payload) => {
+    void getGameListData(event, 'getHomeGameListDataSuccess', { force: payload?.force === true })
   })
 
   // 任务中心只读游戏库快照，用来显示任务对应游戏的封面；独立回复通道，不触发游戏库页和首页刷新。
-  ipcMain.on('getTaskCenterGameListData', async (event) => {
-    getGameListData(event, 'getTaskCenterGameListDataSuccess')
+  ipcMain.on('getTaskCenterGameListData', (event) => {
+    void getGameListData(event, 'getTaskCenterGameListDataSuccess', { refresh: false })
   })
 
   // 游戏库检视器读取最近安装的模组（只读）。
@@ -600,9 +606,7 @@ export function gameIndex() {
   /**
    * Nexus 游戏规则本地缓存
    */
-  ipcMain.handle('nexusSaveGameRuleIfNewer', async (_event, payload = {}) => {
-    return saveNexusGameRuleIfNewer(payload)
-  })
+  handleInstallWrite('nexusSaveGameRuleIfNewer', (_event, payload) => saveNexusGameRuleIfNewer(payload))
 
   ipcMain.handle('nexusGetLatestGameRule', async (_event, payload = {}) => {
     const nexusGameId = Number(payload?.nexusGameId || 0)
@@ -618,9 +622,7 @@ export function gameIndex() {
     return validateInstallRuleConfig({ ruleJsonText: String(payload?.text || '') })
   })
 
-  ipcMain.handle('nexusUpsertGameRuleOverride', async (_event, payload = {}) => {
-    return upsertNexusGameRuleOverride(payload)
-  })
+  handleInstallWrite('nexusUpsertGameRuleOverride', (_event, payload) => upsertNexusGameRuleOverride(payload))
 
   ipcMain.handle('nexusAcknowledgeGameRuleOverrideUpdate', async (_event, payload = {}) => {
     return acknowledgeNexusGameRuleOverrideUpdate(payload)
@@ -659,9 +661,7 @@ export function gameIndex() {
   /**
    * mod.io 游戏规则本地缓存
    */
-  ipcMain.handle('modioSaveGameRuleIfNewer', async (_event, payload = {}) => {
-    return saveModioGameRuleIfNewer(payload)
-  })
+  handleInstallWrite('modioSaveGameRuleIfNewer', (_event, payload) => saveModioGameRuleIfNewer(payload))
 
   ipcMain.handle('modioGetLatestGameRule', async (_event, payload = {}) => {
     const modioGameId = Number(payload?.modioGameId || 0)

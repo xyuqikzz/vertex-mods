@@ -4,7 +4,7 @@ const { t: uiText } = useI18n()
 import { uiMessage } from '../i18n/message.js'
 
 // 导入Vue相关方法
-import { computed, onMounted, onUnmounted, ref, toRefs, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, toRefs, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
 // 导入工具和状态管理
@@ -19,14 +19,14 @@ import {
 import { requestManager } from '@renderer/api/index.js'
 import { $message } from '@renderer/common/message.js'
 import ipcRenderer from '@renderer/common/ipcRenderer.js'
-import AppUpdateDialog from '@renderer/component/app-update-dialog.vue'
+import { afterFirstOpen } from '@renderer/composables/after-first-open.js'
 import { appUpdate } from '@renderer/store/appUpdateStore.js'
-import { getAppReleaseUrl } from '../../../shared/app/app-release.js'
+import { getAppReleaseUrl } from '@shared/app/app-release.js'
 import WorkshopAuthDialog from '@renderer/component/WorkshopAuthDialog.vue'
+import WorkshopComponentDialog from '@renderer/component/WorkshopComponentDialog.vue'
 import PageBodyMenu from '@renderer/component/page-body-menu.vue'
 import SiteDetailTabs from '@renderer/views/game/component/SiteDetailTabs.vue'
-import HomeFeatureUpdateDialog from '@renderer/component/home-feature-update-dialog.vue'
-import { taskCenterBadgeCount } from '../../../shared/tasks/task-center-counts.js'
+import { taskCenterBadgeCount } from '@shared/tasks/task-center-counts.js'
 import installTaskSvg from '@renderer/assets/icons/install-task.svg'
 import { useInstallStore } from '@renderer/store/installStore.js'
 import { mergeInstallTaskSummary } from '@renderer/views/game/component/task-center/task-center-view-model.js'
@@ -36,15 +36,20 @@ import {
 } from '@renderer/api/modules/user.js'
 import storage from '@renderer/common/storage.js'
 import { useLocalDatastore } from '@renderer/store/localDataStore.js'
-import { Modal } from 'ant-design-vue'
+import { confirmDialog } from '@renderer/common/confirm-dialog.js'
 import common from '@renderer/common/index.js'
-import { formatInstallFailureMessage } from '../../../shared/installation/install-flow-message.js'
-import { releaseConfig } from '../../../shared/app/release-config.js'
+import { formatInstallFailureMessage } from '@shared/installation/install-flow-message.js'
+import { releaseConfig } from '@shared/app/release-config.js'
 import {
   getMenuRouteKey,
   normalizeMenuFullPath,
   normalizeMenuPath
 } from '@renderer/utils/menu-route-key.js'
+
+const AppUpdateDialog = defineAsyncComponent(() => import('@renderer/component/app-update-dialog.vue'))
+const HomeFeatureUpdateDialog = defineAsyncComponent(
+  () => import('@renderer/component/home-feature-update-dialog.vue')
+)
 
 const { VITE_REQUEST_API } = import.meta.env
 
@@ -75,6 +80,8 @@ const forceUpdateSpeed = computed(() => appUpdate.state.bytesPerSecond)
 const appVersionCheckFinished = ref(false)
 const featureUpdateNotice = ref(null)
 const featureUpdateDialogVisible = ref(false)
+const mountVersionUpdate = afterFirstOpen(() => forceUpdateActive.value)
+const mountFeatureUpdate = afterFirstOpen(() => featureUpdateDialogVisible.value)
 const featureUpdatePendingAfterVersionUpdate = ref(false)
 const route = computed(() => router.currentRoute.value)
 const sourceInstallTaskSummary = ref({})
@@ -375,9 +382,9 @@ function isFeatureVersionSupported(item = {}) {
 }
 
 function showFeatureVersionUpdateConfirm() {
-  Modal.confirm({
+  confirmDialog({
     get title() { return uiText('ui.thisVersionDoesNotSupportThisFeature') },
-    content: '当前 Vertex 版本暂不支持该功能，更新后即可体验。',
+    get content() { return uiText('ui.updateVertexToUseFeature') },
     get okText() { return uiText('settings.update.check') },
     get cancelText() { return uiText('ui.cancel') },
     onOk: async () => {
@@ -682,6 +689,7 @@ useIpc('data-log', (data) => {
 
 <template>
   <WorkshopAuthDialog />
+  <WorkshopComponentDialog />
   <div class="app">
     <div class="app-right">
       <div class="right-view">
@@ -720,6 +728,7 @@ useIpc('data-log', (data) => {
 
 
     <app-update-dialog
+      v-if="mountVersionUpdate"
       v-model="forceUpdateActive"
       :dialog-stage="forceUpdateStage"
       :current-version="appUpdate.state.currentVersion || appStore.AppData.version"
@@ -739,6 +748,7 @@ useIpc('data-log', (data) => {
     />
 
     <home-feature-update-dialog
+      v-if="mountFeatureUpdate"
       v-model="featureUpdateDialogVisible"
       :notice="featureUpdateNotice"
       @dismiss="handleFeatureUpdateDismiss"

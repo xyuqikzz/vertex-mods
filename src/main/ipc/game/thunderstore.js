@@ -1,13 +1,24 @@
+import { compareThunderstoreSemver, parseThunderstoreDependency as parseDependencyString } from '../../../shared/sources/thunderstore-identifiers.js'
+import { resolveThunderstorePlan } from '../../services/thunderstoreDependencyPlan.js'
+import { inspectSourceModpackActualItem } from '../../db/mods/sourceModpackInstances.js'
+import dbInstance from '../../db/dbInstance.js'
+import { hasThunderstoreFileEvidence } from '../../services/deployment/installedFileEvidence.js'
 import { getErrorCode, isRetryableRequestError, runWithRetry } from '../../../shared/sources/network-retry.js'
 import { isPathInsideOrEqual } from '../../utils/path-boundary.js'
 import { nativeText } from '../../services/uiLanguage.js'
-import { replaceThunderstoreFiles, withThunderstoreProfileMutation } from '../../services/thunderstoreUpdateTransaction.js'
+import { replaceThunderstoreFiles, withThunderstoreProfileMutation } from '../../services/deployment/thunderstoreUpdateTransaction.js'
 import { assertThunderstoreChild } from '../../services/thunderstoreFileSafety.js'
 import path from 'path'
 import fs from 'fs-extra'
 import axios from 'axios'
 import AdmZip from 'adm-zip'
+import { withModZip } from '../../utils/modZip.js'
 import crypto from 'crypto'
+import { Readable, Transform } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
+import {
+  assertThunderstoreZip, getThunderstoreListing, openThunderstoreDownload, THUNDERSTORE_ORIGIN
+} from '../../services/thunderstoreNetwork.js'
 import { execSync, spawn } from 'child_process'
 import { dialog, shell } from 'electron'
 import { getGameDataByAppId } from '../../db/games/game.js'
@@ -33,15 +44,7 @@ import {
   loadThunderstoreEcosystem
 } from './thunderstore-ecosystem/index.js'
 
-const THUNDERSTORE_BASE_URL = 'https://thunderstore.io'
-const THUNDERSTORE_PACKAGE_LIST_CACHE_TTL_MS = 1000 * 60 * 10
-const THUNDERSTORE_HTTP_HEADERS = {
-  // 兼容部分 CDN/边缘节点对默认 axios UA 的风控策略
-  'User-Agent':
-    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Vertex/1.0 Chrome/122.0.0.0 Safari/537.36',
-  Accept: 'application/json, text/plain, */*'
-}
-
+const THUNDERSTORE_BASE_URL = THUNDERSTORE_ORIGIN
 const RETRYABLE_FILE_CODES = new Set(['EPERM', 'EBUSY', 'EACCES'])
 
 const SKIP_ROOT_FILES = new Set([
@@ -83,7 +86,6 @@ const KNOWN_INSTALL_ROOT_DIRS = new Set([
   'rivet',
   'qmods'
 ])
-const thunderstorePackageListCache = new Map()
 
 function normalizeZipPath(value = '') {
   const normalized = String(value || '')
@@ -343,284 +345,12 @@ function getModloaderPackageLoader(entry = {}) {
   return normalizeLoader(entry?.loader || entry?.packageLoader || entry?.package_loader || '')
 }
 
-function parseThunderstoreSemver(version = '') {
-  const raw = String(version || '').trim()
-  const match = raw.match(/^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[\w.-]+)?$/)
-  if (!match) {
-    return null
-  }
-
-  return {
-    major: Number(match[1]),
-    minor: Number(match[2]),
-    patch: Number(match[3]),
-    prerelease: match[4] ? match[4].split('.') : []
-  }
-}
-
-function comparePrereleaseIdentifiers(left = '', right = '') {
-  const leftText = String(left || '')
-  const rightText = String(right || '')
-  const leftNumeric = /^\d+$/.test(leftText)
-  const rightNumeric = /^\d+$/.test(rightText)
-
-  if (leftNumeric && rightNumeric) {
-    return Number(leftText) - Number(rightText)
-  }
-  if (leftNumeric !== rightNumeric) {
-    return leftNumeric ? -1 : 1
-  }
-  return leftText.localeCompare(rightText)
-}
-
-function compareThunderstoreSemver(leftVersion = '', rightVersion = '') {
-  const left = parseThunderstoreSemver(leftVersion)
-  const right = parseThunderstoreSemver(rightVersion)
-  if (!left || !right) {
-    return null
-  }
-
-  for (const key of ['major', 'minor', 'patch']) {
-    if (left[key] !== right[key]) {
-      return left[key] - right[key]
-    }
-  }
-
-  if (!left.prerelease.length && !right.prerelease.length) {
-    return 0
-  }
-  if (!left.prerelease.length) {
-    return 1
-  }
-  if (!right.prerelease.length) {
-    return -1
-  }
-
-  const maxLength = Math.max(left.prerelease.length, right.prerelease.length)
-  for (let i = 0; i < maxLength; i += 1) {
-    if (left.prerelease[i] === undefined) {
-      return -1
-    }
-    if (right.prerelease[i] === undefined) {
-      return 1
-    }
-    const result = comparePrereleaseIdentifiers(left.prerelease[i], right.prerelease[i])
-    if (result !== 0) {
-      return result
-    }
-  }
-
-  return 0
-}
-
-function canReuseInstalledDependency(installedRecord = null, requiredVersion = '') {
-  if (!installedRecord || typeof installedRecord !== 'object') {
-    return false
-  }
-
-  const installedVersion = String(installedRecord?.version || '').trim()
-  if (!installedVersion) {
-    return false
-  }
-
-  const expectedVersion = String(requiredVersion || '').trim()
-  if (!expectedVersion) {
-    return true
-  }
-
-  const compareResult = compareThunderstoreSemver(installedVersion, expectedVersion)
-  if (compareResult === null) {
-    return installedVersion === expectedVersion
-  }
-
-  return compareResult >= 0
-}
-
-function resolveEquivalentModloaderPackage(packageMap, packageFullName = '', options = {}) {
-  const modloaderPackages = Array.isArray(options?.modloaderPackages)
-    ? options.modloaderPackages
-    : []
-  const installedLookup = options?.installedLookup instanceof Map ? options.installedLookup : null
-  const plannedLookup = options?.plannedLookup instanceof Map ? options.plannedLookup : null
-  const sourceEntry = findModloaderPackageEntry(modloaderPackages, packageFullName)
-  const sourceLoader = getModloaderPackageLoader(sourceEntry)
-  const sourceNormalized = normalizeFullName(packageFullName)
-
-  if (!sourceLoader) {
-    return null
-  }
-
-  for (const entry of modloaderPackages) {
-    const candidateFullName = String(
-      entry?.packageId || entry?.packageID || entry?.package_id || entry?.fullName || ''
-    ).trim()
-    const candidateNormalized = normalizeFullName(candidateFullName)
-    if (!candidateNormalized || candidateNormalized === sourceNormalized) {
-      continue
-    }
-    if (getModloaderPackageLoader(entry) !== sourceLoader) {
-      continue
-    }
-    if (installedLookup?.has(candidateNormalized)) {
-      return {
-        fullName: candidateFullName,
-        source: 'installed_modloader'
-      }
-    }
-  }
-
-  for (const entry of modloaderPackages) {
-    const candidateFullName = String(
-      entry?.packageId || entry?.packageID || entry?.package_id || entry?.fullName || ''
-    ).trim()
-    const candidateNormalized = normalizeFullName(candidateFullName)
-    if (!candidateNormalized || candidateNormalized === sourceNormalized) {
-      continue
-    }
-    if (getModloaderPackageLoader(entry) !== sourceLoader) {
-      continue
-    }
-    if (plannedLookup?.has(candidateNormalized)) {
-      return {
-        fullName: candidateFullName,
-        source: 'planned_modloader'
-      }
-    }
-  }
-
-  for (const entry of modloaderPackages) {
-    const candidateFullName = String(
-      entry?.packageId || entry?.packageID || entry?.package_id || entry?.fullName || ''
-    ).trim()
-    const candidateNormalized = normalizeFullName(candidateFullName)
-    if (!candidateNormalized || candidateNormalized === sourceNormalized) {
-      continue
-    }
-    if (getModloaderPackageLoader(entry) !== sourceLoader) {
-      continue
-    }
-    if (packageMap?.has(candidateNormalized)) {
-      return {
-        fullName: candidateFullName,
-        source: 'community_modloader'
-      }
-    }
-  }
-
-  return null
-}
-
-function resolveInstallPlanDependencyTarget(
-  packageMap,
-  packageFullName = '',
-  requiredVersion = '',
-  options = {}
-) {
-  const normalizedFullName = normalizeFullName(packageFullName)
-  const installedLookup = options?.installedLookup instanceof Map ? options.installedLookup : null
-  const plannedLookup = options?.plannedLookup instanceof Map ? options.plannedLookup : null
-  const preferInstalledDependency = options?.preferInstalledDependency === true
-  const preferEquivalentModloader = options?.preferEquivalentModloader === true
-  const installedRecord = installedLookup?.get(normalizedFullName) || null
-  const replacement = resolveEquivalentModloaderPackage(packageMap, packageFullName, options)
-  const replacementNormalized = normalizeFullName(replacement?.fullName || '')
-  const replacementRecord = replacementNormalized
-    ? installedLookup?.get(replacementNormalized) || null
-    : null
-  const plannedReplacement = replacementNormalized
-    ? plannedLookup?.get(replacementNormalized) || null
-    : null
-
-  if (preferEquivalentModloader && plannedReplacement) {
-    return {
-      type: 'planned',
-      fullName: String(replacement?.fullName || packageFullName).trim() || packageFullName,
-      plannedRecord: plannedReplacement,
-      replacement
-    }
-  }
-
-  if (
-    preferEquivalentModloader &&
-    canReuseInstalledDependency(replacementRecord, requiredVersion)
-  ) {
-    return {
-      type: 'installed',
-      fullName:
-        String(replacementRecord?.fullName || replacement?.fullName).trim() || packageFullName,
-      installedRecord: replacementRecord,
-      replacement
-    }
-  }
-
-  if (
-    preferInstalledDependency &&
-    requiredVersion &&
-    canReuseInstalledDependency(installedRecord, requiredVersion)
-  ) {
-    return {
-      type: 'installed',
-      fullName: String(installedRecord?.fullName || packageFullName).trim() || packageFullName,
-      installedRecord
-    }
-  }
-
-  const packageInfo = packageMap?.get(normalizedFullName)
-
-  if (packageInfo) {
-    return {
-      type: 'package',
-      fullName: String(packageInfo?.full_name || packageFullName).trim() || packageFullName,
-      requiredVersion,
-      packageInfo
-    }
-  }
-
-  if (canReuseInstalledDependency(installedRecord, requiredVersion)) {
-    return {
-      type: 'installed',
-      fullName: String(installedRecord?.fullName || packageFullName).trim() || packageFullName,
-      installedRecord
-    }
-  }
-
-  if (!replacement?.fullName) {
-    return null
-  }
-
-  if (plannedReplacement) {
-    return {
-      type: 'planned',
-      fullName: String(replacement.fullName).trim() || replacement.fullName,
-      plannedRecord: plannedReplacement,
-      replacement
-    }
-  }
-
-  if (canReuseInstalledDependency(replacementRecord, requiredVersion)) {
-    return {
-      type: 'installed',
-      fullName:
-        String(replacementRecord?.fullName || replacement.fullName).trim() || replacement.fullName,
-      installedRecord: replacementRecord,
-      replacement
-    }
-  }
-
-  const replacementPackageInfo = packageMap?.get(replacementNormalized)
-  if (replacementPackageInfo) {
-    return {
-      type: 'package',
-      fullName:
-        String(replacementPackageInfo?.full_name || replacement.fullName).trim() ||
-        replacement.fullName,
-      requiredVersion: '',
-      packageInfo: replacementPackageInfo,
-      replacement
-    }
-  }
-
-  return null
+function equivalentModloaderNames(fullName, modloaderPackages) {
+  const loader = getModloaderPackageLoader(findModloaderPackageEntry(modloaderPackages, fullName))
+  if (!loader) return []
+  return modloaderPackages.filter(entry => getModloaderPackageLoader(entry) === loader)
+    .map(entry => String(entry.packageId || entry.packageID || entry.package_id || entry.fullName || '').trim())
+    .filter(name => name && normalizeFullName(name) !== normalizeFullName(fullName))
 }
 
 function buildRecognizedRootSegments(flatRules = []) {
@@ -1140,29 +870,6 @@ function parseOwnerAndName(fullName = '') {
   }
 }
 
-function parseDependencyString(depString = '') {
-  const raw = String(depString || '').trim()
-  if (!raw) {
-    return {
-      fullName: '',
-      requiredVersion: ''
-    }
-  }
-
-  const match = raw.match(/^(.+)-(\d+\.\d+\.\d+(?:[-+][\w.-]+)?)$/)
-  if (match) {
-    return {
-      fullName: match[1],
-      requiredVersion: match[2]
-    }
-  }
-
-  return {
-    fullName: raw,
-    requiredVersion: ''
-  }
-}
-
 function normalizePathForCompare(filePath = '') {
   return String(filePath || '')
     .trim()
@@ -1183,7 +890,8 @@ function isRetryableFileAccessError(error) {
 }
 
 function isRetryableDownloadError(error) {
-  return isRetryableRequestError(error) || isRetryableFileAccessError(error)
+  return isRetryableRequestError(error) || isRetryableFileAccessError(error) ||
+    /^(ERR_CONNECTION_(RESET|TIMED_OUT|REFUSED)|ERR_NETWORK_CHANGED)$/.test(getErrorCode(error))
 }
 
 async function resolveDownloadArchivePath(tempOutputPath, outputPath) {
@@ -1219,7 +927,7 @@ function emitInstallProgress(event, payload = {}) {
   }
 }
 
-async function calculateArchiveDigest(archivePath = '') {
+async function calculateArchiveDigest(archivePath = '', signal) {
   const safeArchivePath = String(archivePath || '').trim()
   if (!safeArchivePath) {
     return {
@@ -1232,7 +940,7 @@ async function calculateArchiveDigest(archivePath = '') {
   const hash = crypto.createHash('md5')
 
   await new Promise((resolve, reject) => {
-    const stream = fs.createReadStream(safeArchivePath)
+    const stream = fs.createReadStream(safeArchivePath, { signal })
     stream.on('data', (chunk) => hash.update(chunk))
     stream.on('error', reject)
     stream.on('end', resolve)
@@ -1251,6 +959,7 @@ function normalizeDownloadedPackageItem(item = {}) {
   return {
     fullName,
     sourceModpackInstanceId: String(item?.sourceModpackInstanceId || '').trim(),
+    preventDependencyDowngrade: item.preventDependencyDowngrade === true,
     sourceModpackOperation: String(item?.sourceModpackOperation || '').trim(),
     version: String(item?.version || item?.versionNumber || '').trim(),
     archivePath: String(item?.archivePath || item?.filePath || '').trim(),
@@ -1267,7 +976,7 @@ function normalizeDownloadedPackageItem(item = {}) {
   }
 }
 
-async function installDownloadedThunderstorePlanItem(event, payload = {}) {
+async function installDownloadedThunderstorePlanItem(event, payload = {}, signal) {
   const jobId = String(payload?.jobId || '').trim()
   const currentIndex = Math.max(Number(payload?.currentIndex || 1), 1)
   const totalCount = Math.max(Number(payload?.totalCount || 1), 1)
@@ -1302,10 +1011,11 @@ async function installDownloadedThunderstorePlanItem(event, payload = {}) {
     throw new Error(`包 ${item.fullName} 的归档文件不存在`)
   }
 
+  signal?.throwIfAborted()
   const digestInfo =
     item.md5 && item.fileSize > 0
       ? { md5: item.md5, fileSize: item.fileSize }
-      : await calculateArchiveDigest(item.archivePath)
+      : await calculateArchiveDigest(item.archivePath, signal)
 
   const cacheRoot = getConfiguredThunderstoreStoragePaths().cacheRoot
   await fs.ensureDir(cacheRoot)
@@ -1333,6 +1043,7 @@ async function installDownloadedThunderstorePlanItem(event, payload = {}) {
         })
       },
       {
+        signal,
         packageFullName: item.fullName,
         versionNumber: item.version,
         packageLoader,
@@ -1351,7 +1062,7 @@ async function installDownloadedThunderstorePlanItem(event, payload = {}) {
       }
       for (const relativePath of relativeFiles) {
         sourceModpackIntegrity.files.push({ relativePath,
-          ...await calculateArchiveDigest(path.join(preparedRoot, relativePath)) })
+          ...await calculateArchiveDigest(path.join(preparedRoot, relativePath), signal) })
       }
     }
     const installedRecords = listThunderstoreInstalledMods({ community, profileName })
@@ -1373,7 +1084,9 @@ async function installDownloadedThunderstorePlanItem(event, payload = {}) {
     const obsoleteFiles = (previous?.files || [])
       .filter((file) => !enabled || !shared.has(normalizePathForCompare(file)))
       .map((file) => path.relative(targetInstallRoot, file))
+    signal?.throwIfAborted()
     await replaceThunderstoreFiles({
+      signal,
       root: physicalRoot,
       preparedRoot,
       files: relativeFiles,
@@ -1497,199 +1210,22 @@ function getProfileRoot(community, profileName = 'default') {
   return profileRoot
 }
 
-async function fetchCommunityPackageList(community) {
-  const id = normalizeCommunity(community)
-  if (!id) {
-    throw new Error('community 不能为空')
-  }
+function getInstalledPlanLookup(community, profileName, appId) {
+  return new Map(Object.entries(getThunderstoreInstalledMap({ community, profileName, appId }))
+    .map(([fullName, item]) => [normalizeFullName(fullName), { ...item, fullName: item?.fullName || fullName }]))
+}
 
-  const now = Date.now()
-  const cachedEntry = thunderstorePackageListCache.get(id)
-  if (Array.isArray(cachedEntry?.data) && Number(cachedEntry?.expiresAt || 0) > now) {
-    return cachedEntry.data
-  }
-
-  if (cachedEntry?.pending instanceof Promise) {
-    return await cachedEntry.pending
-  }
-
-  const url = `${THUNDERSTORE_BASE_URL}/c/${encodeURIComponent(id)}/api/v1/package/`
-  const pending = runWithRetry(
-    async () => {
-      const response = await axios.get(url, {
-        timeout: 60000,
-        headers: THUNDERSTORE_HTTP_HEADERS,
-        validateStatus: () => true
-      })
-
-      if (Number(response?.status) === 200 && Array.isArray(response?.data)) {
-        return response.data
-      }
-
-      const statusCode = Number(response?.status || 0)
-      const detail = String(response?.data?.detail || response?.statusText || '').trim()
-      const error = new Error(
-        `社区模组列表请求失败（HTTP ${statusCode || 0}）${detail ? `: ${detail}` : ''}`
-      )
-      error.status = statusCode
-      throw error
-    },
-    {
-      retries: 2,
-      baseDelayMs: 1000,
-      shouldRetry: isRetryableRequestError
-    }
-  )
-
-  thunderstorePackageListCache.set(id, {
-    data: Array.isArray(cachedEntry?.data) ? cachedEntry.data : null,
-    expiresAt: Number(cachedEntry?.expiresAt || 0),
-    pending
+async function buildInstallPlan(community, rootFullName, rootVersion, {
+  profileName, appId, modloaderPackages, dependencyPolicy, pinnedVersions
+}) {
+  const profileRoot = getThunderstoreProfile({ community, profileName })?.profileRoot
+  return resolveThunderstorePlan(rootFullName, rootVersion, {
+    installed: getInstalledPlanLookup(community, profileName, appId),
+    isIntact: record => !!profileRoot && reusableThunderstoreVersion(record, record.version, profileRoot),
+    aliasesFor: name => equivalentModloaderNames(name, modloaderPackages),
+    getListing: (name, version) => getThunderstoreListing(community, name, version, { refreshLatest: true }),
+    dependencyPolicy, pinnedVersions, translate: nativeText
   })
-
-  try {
-    const packages = await pending
-    thunderstorePackageListCache.set(id, {
-      data: packages,
-      expiresAt: Date.now() + THUNDERSTORE_PACKAGE_LIST_CACHE_TTL_MS,
-      pending: null
-    })
-    return packages
-  } catch (error) {
-    if (Array.isArray(cachedEntry?.data) && cachedEntry.data.length > 0) {
-      console.warn('[thunderstore] 社区包列表刷新失败，回退到缓存数据', {
-        community: id,
-        error: String(error?.message || '未知错误')
-      })
-      thunderstorePackageListCache.set(id, {
-        data: cachedEntry.data,
-        expiresAt: now + 60 * 1000,
-        pending: null
-      })
-      return cachedEntry.data
-    }
-
-    thunderstorePackageListCache.delete(id)
-    throw error
-  }
-}
-
-function selectPackageVersion(packageInfo, requiredVersion = '') {
-  const versions = Array.isArray(packageInfo?.versions) ? packageInfo.versions : []
-  if (!versions.length) {
-    return null
-  }
-
-  if (requiredVersion) {
-    const exact = versions.find(
-      (item) => String(item?.version_number || '').trim() === String(requiredVersion).trim()
-    )
-    return exact || null
-  }
-
-  return versions.find((item) => item?.is_active !== false) || versions[0]
-}
-
-function buildPackageIndex(packages = []) {
-  const map = new Map()
-  for (const item of packages) {
-    const key = normalizeFullName(item?.full_name || '')
-    if (!key) {
-      continue
-    }
-    map.set(key, item)
-  }
-  return map
-}
-
-function buildInstallPlan(packageMap, rootFullName, rootRequiredVersion = '', options = {}) {
-  const resolved = new Map()
-  const order = []
-  const visiting = new Set()
-  const community = normalizeCommunity(options?.community)
-
-  function visit(fullName, requiredVersion = '', isDependency = false) {
-    const normalized = normalizeFullName(fullName)
-    if (!normalized) {
-      return
-    }
-
-    if (resolved.has(normalized)) {
-      return
-    }
-
-    if (visiting.has(normalized)) {
-      return
-    }
-
-    const resolvedTarget = resolveInstallPlanDependencyTarget(
-      packageMap,
-      fullName,
-      requiredVersion,
-      {
-        ...options,
-        plannedLookup: resolved,
-        preferInstalledDependency: isDependency,
-        preferEquivalentModloader: isDependency
-      }
-    )
-    if (!resolvedTarget) {
-      throw new Error(`未找到依赖包: ${fullName}`)
-    }
-
-    const resolvedFullName = String(resolvedTarget?.fullName || fullName).trim() || fullName
-    const resolvedNormalized = normalizeFullName(resolvedFullName)
-    if (!resolvedNormalized) {
-      throw new Error(`依赖包名无效: ${fullName}`)
-    }
-    if (resolved.has(resolvedNormalized) || visiting.has(resolvedNormalized)) {
-      return
-    }
-
-    if (resolvedTarget?.type === 'installed') {
-      if (resolvedTarget?.replacement?.fullName) {
-        console.warn(
-          `[thunderstore] 社区 ${community || 'unknown'} 的依赖 ${fullName} 已不可直接解析，改用已安装的等效 loader 包 ${resolvedFullName}`
-        )
-      }
-      resolved.set(resolvedNormalized, {
-        installedRecord: resolvedTarget.installedRecord,
-        satisfiedByInstalled: true
-      })
-      return
-    }
-
-    const pkg = resolvedTarget.packageInfo
-    const version = selectPackageVersion(pkg, resolvedTarget.requiredVersion)
-    if (!version) {
-      throw new Error(`包 ${fullName} 没有可安装版本`)
-    }
-
-    if (resolvedTarget?.replacement?.fullName) {
-      console.warn(
-        `[thunderstore] 社区 ${community || 'unknown'} 的依赖 ${fullName} 已不可直接解析，改用等效 loader 包 ${resolvedFullName}`
-      )
-    }
-
-    visiting.add(resolvedNormalized)
-    const deps = Array.isArray(version?.dependencies) ? version.dependencies : []
-    for (const dep of deps) {
-      const parsed = parseDependencyString(dep)
-      visit(parsed.fullName, parsed.requiredVersion, true)
-    }
-    visiting.delete(resolvedNormalized)
-
-    resolved.set(resolvedNormalized, {
-      packageInfo: pkg,
-      versionInfo: version
-    })
-    order.push(resolvedNormalized)
-  }
-
-  visit(rootFullName, rootRequiredVersion, false)
-  return order
-    .map((name) => resolved.get(name))
-    .filter((item) => item?.packageInfo && item?.versionInfo)
 }
 
 export async function thunderstoreBuildSourceInstallTaskPlan(payload = {}) {
@@ -1710,38 +1246,18 @@ export async function thunderstoreBuildSourceInstallTaskPlan(payload = {}) {
   }
 
   const installRuleContext = await resolveThunderstoreInstallRuleContext(community, packageLoader)
-  const packages = await fetchCommunityPackageList(community)
-  const packageMap = buildPackageIndex(packages)
-  const rootPackage = packageMap.get(normalizeFullName(packageFullName))
-  if (!rootPackage) {
-    throw new Error(`未找到包: ${packageFullName}`)
-  }
-
-  const existingInstalledMap = getThunderstoreInstalledMap({
-    community,
-    profileName,
-    appId
-  })
-  const existingInstalledLookup = new Map(
-    Object.entries(existingInstalledMap).map(([fullName, item]) => [
-      normalizeFullName(fullName),
-      {
-        ...item,
-        fullName: String(item?.fullName || fullName).trim() || fullName
-      }
-    ])
-  )
-  const installPlan = buildInstallPlan(packageMap, rootPackage.full_name, versionNumber, {
-    community,
-    installedLookup: existingInstalledLookup,
-    modloaderPackages: installRuleContext?.modloaderPackages
+  const installPlan = await buildInstallPlan(community, packageFullName, versionNumber, {
+    profileName, appId, modloaderPackages: installRuleContext?.modloaderPackages,
+    dependencyPolicy: payload.dependencyPolicy, pinnedVersions: payload.pinnedVersions
   })
 
+  const items = installPlan.filter(item => !item.reuseInstalled || payload.includeInstalled === true)
   return {
     success: true,
     community,
     packageLoader: String(installRuleContext?.packageLoader || packageLoader || '').trim(),
-    installPlan: installPlan.map(({ packageInfo, versionInfo }, index) => {
+    installPlan: items.map((item, index) => {
+      const { packageInfo, versionInfo, installedVersion, declaredVersions, resolvedDependencies, reuseInstalled } = item
       const fullName = String(packageInfo?.full_name || '').trim()
       const packageName = String(packageInfo?.name || fullName).trim()
       const packageOwner = String(packageInfo?.owner || '').trim()
@@ -1759,6 +1275,10 @@ export async function thunderstoreBuildSourceInstallTaskPlan(payload = {}) {
         description: String(versionInfo?.description || packageInfo?.description || '').trim(),
         packageUrl: String(packageInfo?.package_url || '').trim(),
         dependencies: Array.isArray(versionInfo?.dependencies) ? versionInfo.dependencies : [],
+        installedVersion,
+        declaredVersions,
+        taskDependencies: resolvedDependencies.map(name => `thunderstore:${community}:${name}`),
+        reuseInstalled,
         sortIndex: index
       }
     })
@@ -1775,102 +1295,63 @@ async function resolveInstallTarget(community, profileName = 'default') {
   }
 }
 
-async function downloadZip(downloadUrl, outputPath, onProgress, onRetry) {
-  try {
-    return await runWithRetry(
-      async () => {
-        const response = await axios.get(downloadUrl, {
-          timeout: 180000,
-          responseType: 'stream',
-          maxRedirects: 5,
-          headers: {
-            ...THUNDERSTORE_HTTP_HEADERS,
-            Accept: 'application/octet-stream,*/*'
-          },
-          validateStatus: () => true
-        })
-
-        if (Number(response?.status) !== 200 || !response?.data) {
-          const statusCode = Number(response?.status || 0)
-          const detail = String(response?.statusText || '').trim()
-          const error = new Error(
-            `下载失败（HTTP ${statusCode || 0}）${detail ? `: ${detail}` : ''}`
-          )
-          error.status = statusCode
-          throw error
-        }
-
-        await fs.ensureDir(path.dirname(outputPath))
-        const tempOutputPath = `${outputPath}.${Date.now()}.${crypto.randomBytes(6).toString('hex')}.downloading`
-
-        const totalSize = Number(response.headers?.['content-length'] || 0)
-        let downloadedSize = 0
-        const hash = crypto.createHash('md5')
-
-        try {
-          await new Promise((resolve, reject) => {
-            const writer = fs.createWriteStream(tempOutputPath)
-
-            response.data.on('data', (chunk) => {
-              downloadedSize += chunk.length
-              hash.update(chunk)
-              if (onProgress) {
-                onProgress({
-                  downloadedSize,
-                  totalSize,
-                  percent: totalSize > 0 ? (downloadedSize / totalSize) * 100 : 0
-                })
-              }
-            })
-
-            response.data.on('error', (error) => reject(error))
-            writer.on('error', (error) => reject(error))
-            writer.on('finish', () => resolve())
-            response.data.pipe(writer)
-          })
-        } catch (error) {
-          await fs.remove(tempOutputPath).catch(() => {})
-          throw error
-        }
-
-        const archivePath = await resolveDownloadArchivePath(tempOutputPath, outputPath)
-
-        return {
-          archivePath,
-          md5: hash.digest('hex'),
-          fileSize: downloadedSize,
-          totalSize
-        }
-      },
-      {
-        retries: 4,
-        baseDelayMs: 2000,
-        shouldRetry: isRetryableDownloadError,
-        onRetry: (retryInfo) => {
-          if (onRetry) {
-            onRetry(retryInfo)
-          }
-        }
+async function downloadZip(downloadUrl, outputPath, onProgress, onRetry, expectedSize = 0) {
+  return runWithRetry(async () => {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(new Error('Download timed out')), 180000)
+    const temp = outputPath + '.' + crypto.randomUUID() + '.downloading'
+    try {
+      const response = await openThunderstoreDownload(downloadUrl, controller.signal)
+      if (response.status !== 200 || !response.body) {
+        await response.body?.cancel()
+        const error = new Error(nativeText('thunderstoreDownloadHttpError', { status: response.status }))
+        error.status = response.status
+        throw error
       }
-    )
-  } catch (error) {
-    const errorCode = getErrorCode(error)
-    const message = String(error?.message || '').trim() || '未知错误'
-    const normalizedMessage = message.toLowerCase()
-    if (
-      errorCode === 'ECONNABORTED' ||
-      normalizedMessage === 'aborted' ||
-      normalizedMessage.includes('aborted')
-    ) {
-      throw new Error('下载连接被中断，已自动重试多次仍失败，请稍后重试或检查网络/代理')
+
+      await fs.ensureDir(path.dirname(outputPath))
+      const totalSize = Number(expectedSize) || Number(response.headers.get('content-length')) || 0
+      const hash = crypto.createHash('md5')
+      let fileSize = 0
+      const progress = new Transform({
+        transform(chunk, _encoding, callback) {
+          timer.refresh()
+          fileSize += chunk.length
+          hash.update(chunk)
+          onProgress?.({ downloadedSize: fileSize, totalSize, percent: totalSize ? fileSize / totalSize * 100 : 0 })
+          callback(null, chunk)
+        }
+      })
+      await pipeline(Readable.fromWeb(response.body), progress, fs.createWriteStream(temp, { flags: 'wx' }))
+      await assertThunderstoreZip(temp, expectedSize)
+      const archivePath = await resolveDownloadArchivePath(temp, outputPath)
+      return { archivePath, md5: hash.digest('hex'), fileSize, totalSize }
+    } catch (error) {
+      const code = controller.signal.aborted ? 'ETIMEDOUT' : /net::(ERR_[A-Z_]+)/.exec(error.message)?.[1]
+      if (!code) throw error
+      throw Object.assign(new Error(nativeText('thunderstoreDownloadNetworkError', { code })), { code, cause: error })
+    } finally {
+      clearTimeout(timer)
+      controller.abort()
+      await fs.remove(temp)
     }
-    throw new Error(`下载模组包失败：${message}`)
-  }
+  }, {
+    retries: 3,
+    baseDelayMs: 1200,
+    shouldRetry: isRetryableDownloadError,
+    onRetry
+  })
 }
 
 async function extractZipToTarget(zipPath, installRoot, onProgress, logContext = {}) {
-  const zip = new AdmZip(zipPath)
-  const entries = zip.getEntries()
+  return withModZip(
+    zipPath,
+    (archive) => extractThunderstoreEntries(archive, installRoot, onProgress, logContext),
+    { signal: logContext.signal }
+  )
+}
+
+async function extractThunderstoreEntries({ entries, extract }, installRoot, onProgress, logContext) {
   const installedFiles = []
   const normalizedRoot = path.resolve(installRoot)
   const packageFullName = String(logContext?.packageFullName || '').trim()
@@ -1951,15 +1432,14 @@ async function extractZipToTarget(zipPath, installRoot, onProgress, logContext =
     })
     const targetPath = path.resolve(path.join(installRoot, targetRelativePath || relative))
     if (targetPath === normalizedRoot || !isPathInsideOrEqual(normalizedRoot, targetPath)) {
-      throw new Error(`归档安装路径超出目标目录：${relative}`)
+      throw Object.assign(new Error(nativeText('modZipUnsafe')), { code: 'modZipUnsafe' })
     }
 
     if (entry.isDirectory) {
       continue
     }
 
-    await fs.ensureDir(path.dirname(targetPath))
-    await fs.writeFile(targetPath, entry.getData())
+    await extract(entry, normalizedRoot, path.relative(normalizedRoot, targetPath))
     installedFiles.push(targetPath)
 
     processedCount += 1
@@ -3101,7 +2581,7 @@ function inspectThunderstoreRecordsOccupancy(
   }
 }
 
-async function moveInstalledRecordFiles(record, profileRoot, targetRoot, options = {}) {
+async function planInstalledRecordMoves(record, profileRoot, targetRoot, options = {}) {
   const files = Array.isArray(record?.files) ? record.files : []
   const normalizedProfileRoot = path.resolve(String(profileRoot || ''))
   const normalizedTargetRoot = path.resolve(String(targetRoot || ''))
@@ -3110,7 +2590,6 @@ async function moveInstalledRecordFiles(record, profileRoot, targetRoot, options
     String(options?.installRoot || '').trim() || normalizedTargetRoot
   )
   const sharedFileSet = options?.sharedFileSet instanceof Set ? options.sharedFileSet : new Set()
-  const skipIfTargetExists = !!options?.skipIfTargetExists
   // 禁用目录也必须位于实际安装根内，检查其中间祖先，不能仅检查禁用目录的子路径。
   assertThunderstoreChild(normalizedInstallRoot, normalizedProfileRoot, { allowRoot: true })
   assertThunderstoreChild(normalizedInstallRoot, normalizedTargetRoot, { allowRoot: true })
@@ -3126,79 +2605,135 @@ async function moveInstalledRecordFiles(record, profileRoot, targetRoot, options
     const recordedPath = path.resolve(String(rawFilePath || ''))
     const relativePath = getRecordRelativeFilePath(normalizedInstallRoot, recordedPath)
     if (!relativePath) {
-      result.skippedUnsafeFilesCount += 1
-      continue
+      throw Object.assign(new Error(nativeText('installPlanSourceInvalid', { path: recordedPath })), { code: 'thunderstore_file_unsafe' })
     }
 
     const sourcePath = path.resolve(path.join(normalizedProfileRoot, relativePath))
     if (!isPathInsideOrEqual(normalizedProfileRoot, sourcePath)) {
-      result.skippedUnsafeFilesCount += 1
-      continue
+      throw Object.assign(new Error(nativeText('installPlanSourceInvalid', { path: recordedPath })), { code: 'thunderstore_file_unsafe' })
     }
 
     const logicalProfilePath = path.resolve(path.join(normalizedInstallRoot, relativePath))
     const compareKey = normalizePathForCompare(logicalProfilePath)
     if (sharedFileSet.has(compareKey)) {
+      assertThunderstoreChild(normalizedInstallRoot, sourcePath)
+      const shared = await thunderMoveStat(sourcePath)
+      if (!shared?.isFile()) throw thunderMoveError('thunderMoveMissing', relativePath)
       result.skippedSharedFilesCount += 1
       continue
     }
 
     const targetPath = path.resolve(path.join(normalizedTargetRoot, relativePath))
     if (!isPathInsideOrEqual(normalizedTargetRoot, targetPath)) {
-      result.skippedUnsafeFilesCount += 1
-      continue
+      throw Object.assign(new Error(nativeText('installPlanSourceInvalid', { path: recordedPath })), { code: 'thunderstore_file_unsafe' })
     }
 
     assertThunderstoreChild(normalizedInstallRoot, sourcePath)
     assertThunderstoreChild(normalizedInstallRoot, targetPath)
-    if (skipIfTargetExists && await fs.pathExists(sourcePath) && await fs.pathExists(targetPath)) {
-      const [sourceDigest, targetDigest] = await Promise.all([
-        calculateArchiveDigest(sourcePath), calculateArchiveDigest(targetPath)
-      ])
-      if (sourceDigest.md5 !== targetDigest.md5 || sourceDigest.fileSize !== targetDigest.fileSize)
-        throw Object.assign(new Error('启用目标已有不同内容的同名文件，已保留禁用版本，请先处理冲突'), {
-          code: 'thunderstore_file_conflict'
-        })
-    }
-    planned.push({ sourcePath, targetPath })
+    await inspectMovePair(sourcePath, targetPath, relativePath, options.allowDeferredTarget)
+    planned.push({ sourcePath, targetPath, relativePath })
   }
+  return { planned, result, normalizedProfileRoot, normalizedInstallRoot }
+}
 
-  // 全量检查冲突后再移动，避免后面的同名冲突留下半启用状态。
-  for (const { sourcePath, targetPath } of planned) {
-    assertThunderstoreChild(normalizedInstallRoot, sourcePath)
-    assertThunderstoreChild(normalizedInstallRoot, targetPath)
+async function thunderMoveStat(file) {
+  try { return await fs.lstat(file) } catch (error) {
+    if (error.code === 'ENOENT') return null
+    throw error
+  }
+}
 
-    if (!(await fs.pathExists(sourcePath))) {
-      if (skipIfTargetExists && (await fs.pathExists(targetPath))) {
-        continue
+function thunderMoveError(key, file) {
+  return Object.assign(new Error(nativeText(key, { path: file })), {
+    code: key === 'thunderMoveMissing' ? 'thunderstore_file_missing' : 'thunderstore_file_conflict'
+  })
+}
+
+async function inspectMovePair(source, target, relative, allowDeferredTarget = false) {
+  const [from, to] = await Promise.all([thunderMoveStat(source), thunderMoveStat(target)])
+  if (!from && !to && !allowDeferredTarget) throw thunderMoveError('thunderMoveMissing', relative)
+  if ((from && !from.isFile()) || (to && !to.isFile())) throw thunderMoveError('thunderMoveConflict', relative)
+  if (from && to) {
+    const [a, b] = await Promise.all([calculateArchiveDigest(source), calculateArchiveDigest(target)])
+    if (a.fileSize !== b.fileSize || a.md5 !== b.md5) throw thunderMoveError('thunderMoveConflict', relative)
+  }
+  return { from, to }
+}
+
+async function setThunderstoreRecordsEnabled(records, enabled, profileRoot, installed, context) {
+  const journal = []
+  const deferred = new Set()
+  const projected = installed.map((r) => ({ ...r }))
+  const guard = (root, file) => assertThunderstoreChild(root, file)
+  try {
+    for (const record of records) {
+      const [fromRoot, toRoot, options] = thunderstoreToggleMoveArgs(record, enabled, profileRoot, projected)
+      // A later dependency can supply a shared file. Verify all deferred destinations before committing.
+      options.allowDeferredTarget = enabled && records.length > 1
+      const { planned, normalizedInstallRoot: root } = await planInstalledRecordMoves(record, fromRoot, toRoot, options)
+      for (const { sourcePath, targetPath, relativePath } of planned) {
+        guard(root, sourcePath)
+        guard(root, targetPath)
+        const { from, to } = await inspectMovePair(sourcePath, targetPath, relativePath, options.allowDeferredTarget)
+        if (!from) {
+          if (!to) deferred.add(targetPath)
+          continue
+        }
+        // Keep both originals recoverable until every database row commits.
+        const movedTo = to ? path.join(path.dirname(sourcePath), '.vertex-toggle-' + crypto.randomUUID()) : targetPath
+        guard(root, movedTo)
+        await fs.ensureDir(path.dirname(movedTo))
+        guard(root, sourcePath)
+        guard(root, movedTo)
+        await fs.move(sourcePath, movedTo, { overwrite: false })
+        journal.push({ sourcePath, movedTo, root, fromRoot, duplicate: !!to, original: from })
       }
-      result.missingFilesCount += 1
-      continue
+      const current = getRecordByFullName(projected, record.fullName)
+      current.isActive = current.installState = Number(enabled)
     }
-
-    if (skipIfTargetExists && (await fs.pathExists(targetPath))) {
-      const [sourceDigest, targetDigest] = await Promise.all([
-        calculateArchiveDigest(sourcePath), calculateArchiveDigest(targetPath)
-      ])
-      if (sourceDigest.md5 !== targetDigest.md5 || sourceDigest.fileSize !== targetDigest.fileSize)
-        throw Object.assign(new Error('启用目标文件在检查后变化，已保留禁用版本'), { code: 'thunderstore_file_conflict' })
-      assertThunderstoreChild(normalizedInstallRoot, sourcePath)
-      assertThunderstoreChild(normalizedInstallRoot, targetPath)
-      await fs.unlink(sourcePath)
-      await removeEmptyParentDirs(sourcePath, normalizedProfileRoot)
-      result.movedFilesCount += 1
-      continue
+    for (const target of deferred) {
+      guard(profileRoot, target)
+      if (!(await thunderMoveStat(target))?.isFile()) throw thunderMoveError('thunderMoveMissing', target)
     }
-
-    await fs.ensureDir(path.dirname(targetPath))
-    assertThunderstoreChild(normalizedInstallRoot, sourcePath)
-    assertThunderstoreChild(normalizedInstallRoot, targetPath)
-    await fs.move(sourcePath, targetPath, { overwrite: true })
-    result.movedFilesCount += 1
-    await removeEmptyParentDirs(sourcePath, normalizedProfileRoot)
+    dbInstance.transaction(() => {
+      for (const record of records) {
+        const changed = updateThunderstoreInstalledModState({
+          ...context, packageFullName: record.fullName, enabled, metadata: {
+            disabledRoot: getDisabledModRoot(profileRoot, record.fullName), lastStateChangedAt: new Date().toISOString()
+          }
+        })
+        if (changed !== 1) throw Object.assign(new Error(nativeText('profileSwitchStateChanged')), { code: 'thunderstore_record_changed' })
+      }
+    })
+  } catch (error) {
+    const failures = []
+    for (const { sourcePath, movedTo, root, original } of journal.reverse()) {
+      try {
+        guard(root, sourcePath)
+        guard(root, movedTo)
+        const moved = await thunderMoveStat(movedTo)
+        if (!moved || moved.ino !== original.ino || moved.size !== original.size ||
+            moved.mtimeMs !== original.mtimeMs || await thunderMoveStat(sourcePath))
+          throw thunderMoveError('thunderMoveConflict', sourcePath)
+        await fs.move(movedTo, sourcePath, { overwrite: false })
+      } catch (failure) {
+        failures.push({ path: sourcePath, recoveryPath: movedTo, message: failure.message })
+      }
+    }
+    Object.assign(error, { rollbackComplete: failures.length === 0, needRecovery: failures.length > 0, rollbackFailures: failures })
+    if (failures.length) error.message = nativeText('installRecoveryFailed', { detail: [error.message,
+      ...failures.map((f) => f.path + ' · ' + f.recoveryPath)].join(' · ') })
+    throw error
   }
-
-  return result
+  for (const { sourcePath, movedTo, root, fromRoot, duplicate } of journal) {
+    try {
+      if (duplicate) { guard(root, movedTo); await fs.unlink(movedTo) }
+      await removeEmptyParentDirs(sourcePath, fromRoot)
+    } catch (error) {
+      console.warn('[thunderstore-toggle] cleanup', movedTo, error.message)
+    }
+  }
+  return records.map((r) => r.fullName)
 }
 
 function mergeNumericResults(results = []) {
@@ -3304,54 +2839,60 @@ function collectRecursiveDependencies(installedRecords = [], packageFullNames = 
   return result
 }
 
-async function setSingleThunderstoreRecordEnabled(
-  record,
-  enabled,
-  profileRoot,
-  installedRecords = [],
-  context = {}
-) {
-  const disabledRoot = getDisabledModRoot(profileRoot, record?.fullName || '')
-  const sharedFileSet = new Set()
+function reusableThunderstoreVersion(record, version, root) {
+  return !!version && String(record?.version || '') === version &&
+    hasThunderstoreFileEvidence(record.files, isThunderstoreRecordEnabled(record), root, getDisabledModRoot(root, record.fullName))
+}
 
-  if (!enabled) {
-    for (const item of installedRecords) {
-      if (!isThunderstoreRecordEnabled(item)) {
-        continue
-      }
-      if (normalizeFullName(item?.fullName || '') === normalizeFullName(record?.fullName || '')) {
-        continue
-      }
+function thunderstoreToggleMoveArgs(record, enabled, root, records) {
+  const disabled = getDisabledModRoot(root, record.fullName)
+  if (enabled) return [disabled, root, { installRoot: root }]
+  const sharedFileSet = buildThunderstoreSharedFileSet(
+    records,
+    new Set([normalizeFullName(record.fullName)]),
+    { enabledOnly: true }
+  )
+  return [root, disabled, { installRoot: root, sharedFileSet }]
+}
 
-      for (const filePath of Array.isArray(item?.files) ? item.files : []) {
-        sharedFileSet.add(normalizePathForCompare(path.resolve(String(filePath || ''))))
-      }
-    }
+// 预览复用实际移动计划。只读已有 Profile，避免在等待审批时创建注册记录。
+export async function previewThunderstoreToggle(payload, modId) {
+  const records = listThunderstoreInstalledMods(payload)
+  const record = records.find((entry) => entry.id === modId)
+  const root = getThunderstoreProfile(payload)?.profileRoot
+  if (!root || !record || record.fullName !== payload.packageFullName)
+    throw Object.assign(new Error('profile_unavailable'), { code: 'profile_unavailable' })
+  const { enabled } = payload
+  const moves = await planInstalledRecordMoves(
+    record,
+    ...thunderstoreToggleMoveArgs(record, enabled, root, records)
+  )
+  const paths = []
+  const stamp = crypto.createHash('sha256')
+  const stat = async (file) =>
+    fs.lstat(file).catch((error) => {
+      if (error.code === 'ENOENT') return null
+      throw error
+    })
+  const skipped = moves.result.skippedUnsafeFilesCount
+  for (const move of moves.planned) {
+    const [from, to] = await Promise.all([stat(move.sourcePath), stat(move.targetPath)])
+    stamp.update(
+      JSON.stringify([
+        move.sourcePath,
+        move.targetPath,
+        ...[from, to].map((s) => s && [s.size, s.mtimeMs, s.ino])
+      ]) + '\n'
+    )
+    if (!from || (enabled && to)) continue
+    paths.push({
+      path: move.relativePath,
+      type: enabled ? 'add' : 'remove',
+      before: enabled ? 0 : modId,
+      after: enabled ? modId : 0
+    })
   }
-
-  const moveResult = enabled
-    ? await moveInstalledRecordFiles(record, disabledRoot, profileRoot, {
-        installRoot: profileRoot,
-        skipIfTargetExists: true
-      })
-    : await moveInstalledRecordFiles(record, profileRoot, disabledRoot, {
-        installRoot: profileRoot,
-        sharedFileSet
-      })
-
-  updateThunderstoreInstalledModState({
-    community: context.community,
-    profileName: context.profileName,
-    appId: context.appId,
-    packageFullName: record?.fullName,
-    enabled,
-    metadata: {
-      disabledRoot,
-      lastStateChangedAt: new Date().toISOString()
-    }
-  })
-
-  return moveResult
+  return { paths, hash: stamp.digest('hex'), complete: !!record.files.length && !skipped }
 }
 
 function collectDependentPackageNames(installedRecords = [], targetFullName = '') {
@@ -3540,8 +3081,9 @@ export async function thunderstoreCheckModFileOccupancy(payload = {}) {
   }
 }
 
-export async function thunderstoreSetModEnabled(payload = {}) {
+export async function thunderstoreSetModEnabled(payload = {}, validateState) {
   return withThunderstoreProfileMutation(payload, async () => {
+    await validateState?.()
     const community = normalizeCommunity(payload?.community)
     const profileName = String(payload?.profileName || 'default').trim() || 'default'
     const packageFullName = String(payload?.packageFullName || '').trim()
@@ -3625,18 +3167,8 @@ export async function thunderstoreSetModEnabled(payload = {}) {
         }
       }
 
-      const changedPackageNames = []
-      for (const record of targets) {
-        await setSingleThunderstoreRecordEnabled(record, false, profileRoot, installedRecords, {
-          community,
-          profileName,
-          appId
-        })
-        changedPackageNames.push(record.fullName)
-        record.installState = 0
-        record.isActive = 0
-      }
-
+      const changedPackageNames = await setThunderstoreRecordsEnabled(targets, false, profileRoot, installedRecords,
+        { community, profileName, appId })
       return {
         success: true,
         community,
@@ -3665,28 +3197,11 @@ export async function thunderstoreSetModEnabled(payload = {}) {
       }
     }
 
-    const enableOrder = collectRecursiveDependencies(installedRecords, [packageFullName]).filter(
-      (fullName) => {
-        const record = getRecordByFullName(installedRecords, fullName)
-        return record && !isThunderstoreRecordEnabled(record)
-      }
-    )
-
-    const changedPackageNames = []
-    for (const fullName of enableOrder) {
-      const record = getRecordByFullName(installedRecords, fullName)
-      if (!record) {
-        continue
-      }
-      await setSingleThunderstoreRecordEnabled(record, true, profileRoot, installedRecords, {
-        community,
-        profileName,
-        appId
-      })
-      changedPackageNames.push(record.fullName)
-      record.installState = 1
-      record.isActive = 1
-    }
+    const enableOrder = collectRecursiveDependencies(installedRecords, [packageFullName])
+      .map((name) => getRecordByFullName(installedRecords, name))
+      .filter((record) => record && !isThunderstoreRecordEnabled(record))
+    const changedPackageNames = await setThunderstoreRecordsEnabled(enableOrder, true, profileRoot, installedRecords,
+      { community, profileName, appId })
 
     return {
       success: true,
@@ -3718,16 +3233,9 @@ export async function thunderstoreSetAllModsEnabled(payload = {}) {
     const targetRecords = installedRecords.filter(
       (record) => isThunderstoreRecordEnabled(record) !== enabled
     )
-    const changedSet = new Set()
-
-    if (!enabled && targetRecords.length > 0) {
-      const profileInfo = getThunderstoreProfile({
-        community,
-        profileName
-      })
-      const profileRoot = String(profileInfo?.profileRoot || getProfileRoot(community, profileName))
-      await fs.ensureDir(profileRoot)
-
+    const profileInfo = getThunderstoreProfile({ community, profileName, appId })
+    const profileRoot = String(profileInfo?.profileRoot || getProfileRoot(community, profileName))
+    if (!enabled && targetRecords.length) {
       const occupancyResult = inspectThunderstoreRecordsOccupancy(
         targetRecords,
         installedRecords,
@@ -3747,29 +3255,20 @@ export async function thunderstoreSetAllModsEnabled(payload = {}) {
       }
     }
 
-    for (const record of targetRecords) {
-      const result = await thunderstoreSetModEnabled({
-        community,
-        profileName,
-        packageFullName: record.fullName,
-        enabled,
-        force: true,
-        appId
-      })
-      for (const fullName of Array.isArray(result?.changedPackageNames)
-        ? result.changedPackageNames
-        : []) {
-        changedSet.add(fullName)
-      }
-    }
-
+    const targets = enabled
+      ? collectRecursiveDependencies(installedRecords, targetRecords.map((r) => r.fullName))
+          .map((name) => getRecordByFullName(installedRecords, name))
+          .filter((r) => r && !isThunderstoreRecordEnabled(r))
+      : targetRecords
+    const changedPackageNames = await setThunderstoreRecordsEnabled(targets, enabled, profileRoot, installedRecords,
+      { community, profileName, appId })
     return {
       success: true,
       community,
       profileName,
       enabled,
-      changedPackageNames: Array.from(changedSet),
-      changedCount: changedSet.size
+      changedPackageNames,
+      changedCount: changedPackageNames.length
     }
   })
 }
@@ -3783,21 +3282,26 @@ export async function thunderstoreGetUpdates(payload = {}) {
     throw new Error('community 不能为空')
   }
 
-  const packages = await fetchCommunityPackageList(community)
-  const packageMap = buildPackageIndex(packages)
   const installedRecords = listThunderstoreInstalledMods({
     community,
     profileName,
     appId
   })
 
+  const listings = []
+  for (let offset = 0; offset < installedRecords.length; offset += 4) {
+    const entries = await Promise.all(installedRecords.slice(offset, offset + 4).map(async record => ({
+      record,
+      packageInfo: await getThunderstoreListing(community, record.fullName)
+    })))
+    listings.push(...entries)
+  }
   const updates = []
-  for (const record of installedRecords) {
-    const packageInfo = packageMap.get(normalizeFullName(record?.fullName || ''))
+  for (const { record, packageInfo } of listings) {
     if (!packageInfo) {
       continue
     }
-    const latestVersion = selectPackageVersion(packageInfo)
+    const latestVersion = packageInfo.versionInfo
     const latestVersionNumber = String(latestVersion?.version_number || '').trim()
     const currentVersion = String(record?.version || '').trim()
     const compareResult = compareThunderstoreSemver(latestVersionNumber, currentVersion)
@@ -3854,11 +3358,8 @@ export async function thunderstoreUpdatePackage(event, payload = {}) {
 
     let targetVersion = versionNumber
     if (!targetVersion) {
-      const packages = await fetchCommunityPackageList(community)
-      const packageMap = buildPackageIndex(packages)
-      const packageInfo = packageMap.get(normalizeFullName(packageFullName))
-      const latestVersion = selectPackageVersion(packageInfo)
-      targetVersion = String(latestVersion?.version_number || '').trim()
+      const listing = await getThunderstoreListing(community, packageFullName)
+      targetVersion = listing?.versionInfo.version_number || ''
     }
 
     if (!targetVersion) {
@@ -3892,6 +3393,8 @@ export async function thunderstoreUpdatePackage(event, payload = {}) {
       profileName,
       packageFullName,
       versionNumber: targetVersion,
+      dependencyPolicy: payload.dependencyPolicy,
+      expectedPackages: payload.expectedPackages,
       appId: appId || toSafeInteger(profileInfo?.appId),
       packageLoader:
         String(payload?.packageLoader || '').trim() ||
@@ -4532,32 +4035,13 @@ export async function thunderstoreInstallPackage(event, payload = {}) {
       const resolvedPackageLoader = String(
         installRuleContext?.packageLoader || packageLoader || ''
       ).trim()
-      const packages = await fetchCommunityPackageList(community)
-      const packageMap = buildPackageIndex(packages)
-      const rootPackage = packageMap.get(normalizeFullName(packageFullName))
-      const existingInstalledMap = getThunderstoreInstalledMap({
-        community,
-        profileName,
-        appId
+      const installPlan = await buildInstallPlan(community, packageFullName, versionNumber, {
+        profileName, appId, modloaderPackages: installRuleContext?.modloaderPackages,
+        dependencyPolicy: payload.dependencyPolicy
       })
-      const existingInstalledLookup = new Map(
-        Object.entries(existingInstalledMap).map(([fullName, item]) => [
-          normalizeFullName(fullName),
-          {
-            ...item,
-            fullName: String(item?.fullName || fullName).trim() || fullName
-          }
-        ])
-      )
-      if (!rootPackage) {
-        throw new Error(`未找到包: ${packageFullName}`)
-      }
-
-      const installPlan = buildInstallPlan(packageMap, rootPackage.full_name, versionNumber, {
-        community,
-        installedLookup: existingInstalledLookup,
-        modloaderPackages: installRuleContext?.modloaderPackages
-      })
+      if (payload.expectedPackages && JSON.stringify(payload.expectedPackages) !== JSON.stringify(
+        installPlan.map(({ packageInfo, versionInfo }) => [packageInfo.full_name, versionInfo.version_number])
+      )) throw new Error(nativeText('thunderstorePlanChanged'))
       if (!installPlan.length) {
         throw new Error(`包 ${packageFullName} 没有可安装计划`)
       }
@@ -4574,10 +4058,7 @@ export async function thunderstoreInstallPackage(event, payload = {}) {
         profileRoot: target.installRoot
       })
 
-      const installedMap = getThunderstoreInstalledMap({
-        community,
-        profileName
-      })
+      const installedMap = getThunderstoreInstalledMap({ community, profileName, appId: gameInfo.appId })
       const installedLookup = new Map(
         Object.entries(installedMap).map(([fullName, item]) => [normalizeFullName(fullName), item])
       )
@@ -4601,7 +4082,7 @@ export async function thunderstoreInstallPackage(event, payload = {}) {
         const currentVersion = String(versionInfo?.version_number || '')
 
         const existed = installedLookup.get(normalizeFullName(fullName))
-        if (existed?.version && String(existed.version) === currentVersion) {
+        if (reusableThunderstoreVersion(existed, currentVersion, target.installRoot)) {
           skippedPackages.push({
             fullName,
             version: currentVersion,
@@ -4665,7 +4146,8 @@ export async function thunderstoreInstallPackage(event, payload = {}) {
               percent: clampPercent(downloadBase * 100),
               message: `下载中断，准备重试（${retryInfo.nextAttempt}/${retryInfo.maxAttempts}）`
             })
-          }
+          },
+          Number(versionInfo.file_size) || 0
         )
 
         const installedItem = await installDownloadedThunderstorePlanItem(event, {
@@ -4732,7 +4214,7 @@ export async function thunderstoreInstallPackage(event, payload = {}) {
   })
 }
 
-export async function thunderstoreInstallDownloadedPackages(event, payload = {}) {
+export async function thunderstoreInstallDownloadedPackages(event, payload = {}, { signal } = {}) {
   return withThunderstoreProfileMutation(payload, async () => {
     const community = normalizeCommunity(payload?.community)
     const profileName = String(payload?.profileName || 'default').trim() || 'default'
@@ -4778,10 +4260,7 @@ export async function thunderstoreInstallDownloadedPackages(event, payload = {})
         profileRoot: target.installRoot
       })
 
-      const installedMap = getThunderstoreInstalledMap({
-        community,
-        profileName
-      })
+      const installedMap = getThunderstoreInstalledMap({ community, profileName, appId: gameInfo.appId })
       const installedLookup = new Map(
         Object.entries(installedMap).map(([fullName, item]) => [normalizeFullName(fullName), item])
       )
@@ -4795,8 +4274,12 @@ export async function thunderstoreInstallDownloadedPackages(event, payload = {})
         const currentVersion = String(item?.version || '')
         const existed = installedLookup.get(normalizeFullName(fullName))
 
-        if (existed?.version && String(existed.version) === currentVersion &&
-            !(item.sourceModpackInstanceId && item.sourceModpackOperation === 'replace')) {
+        if (item.preventDependencyDowngrade && compareThunderstoreSemver(existed?.version, currentVersion) > 0) {
+          throw new Error(nativeText('thunderstorePlanChanged'))
+        }
+
+        if (reusableThunderstoreVersion(existed, currentVersion, target.installRoot) &&
+            (!item.sourceModpackInstanceId || (item.sourceModpackOperation !== 'replace' && inspectSourceModpackActualItem(existed.id).contentIntact))) {
           skippedPackages.push({
             fullName,
             version: currentVersion,
@@ -4815,19 +4298,23 @@ export async function thunderstoreInstallDownloadedPackages(event, payload = {})
           continue
         }
 
-        const installedItem = await installDownloadedThunderstorePlanItem(event, {
-          jobId,
-          currentIndex: i + 1,
-          totalCount: items.length,
-          progressBase: i / items.length,
-          progressWeight: 1 / items.length,
-          community,
-          profileName,
-          targetInstallRoot: target.installRoot,
-          packageLoader: resolvedPackageLoader,
-          installRuleContext,
-          item
-        })
+        const installedItem = await installDownloadedThunderstorePlanItem(
+          event,
+          {
+            jobId,
+            currentIndex: i + 1,
+            totalCount: items.length,
+            progressBase: i / items.length,
+            progressWeight: 1 / items.length,
+            community,
+            profileName,
+            targetInstallRoot: target.installRoot,
+            packageLoader: resolvedPackageLoader,
+            installRuleContext,
+            item
+          },
+          signal
+        )
 
         installedPackages.push(installedItem)
         installedLookup.set(normalizeFullName(fullName), {

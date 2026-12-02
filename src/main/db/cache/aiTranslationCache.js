@@ -1,12 +1,4 @@
 import dbInstance from '../dbInstance.js'
-import {
-  buildAiTranslationCacheKey,
-  LOCAL_AI_TRANSLATION_CACHE_MODEL_KEY
-} from '../../../shared/translation/ai-translation-config.js'
-
-const LOCAL_AI_TRANSLATION_CACHE_BASE_URL = 'local://offline'
-let hasMigratedLocalCacheKey = false
-
 function toSafeArray(value) {
   return Array.isArray(value) ? value : []
 }
@@ -131,171 +123,7 @@ function createScopeWhereClause(filters = {}) {
   }
 }
 
-export function ensureAiTranslationCacheScopeTable() {
-  dbInstance.run(`
-    CREATE TABLE IF NOT EXISTS ai_translation_cache_scope
-    (
-      id           INTEGER PRIMARY KEY AUTOINCREMENT,
-      cache_key    TEXT NOT NULL,
-      source       TEXT NOT NULL DEFAULT '',
-      scene        TEXT NOT NULL DEFAULT '',
-      item_kind    TEXT NOT NULL DEFAULT 'text',
-      context_text TEXT NOT NULL DEFAULT '',
-      scope_type   TEXT NOT NULL DEFAULT '',
-      scope_key    TEXT NOT NULL DEFAULT '',
-      scope_label  TEXT NOT NULL DEFAULT '',
-      created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      updated_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      UNIQUE (cache_key, source, scene, item_kind, scope_type, scope_key)
-    );
-  `)
-  dbInstance.run(`
-    CREATE INDEX IF NOT EXISTS idx_ai_translation_cache_scope_lookup
-    ON ai_translation_cache_scope (source, scope_key, scene, item_kind);
-  `)
-  dbInstance.run(`
-    CREATE INDEX IF NOT EXISTS idx_ai_translation_cache_scope_cache_key
-    ON ai_translation_cache_scope (cache_key);
-  `)
-}
-
-export function migrateLocalAiTranslationCacheToStableKey() {
-  if (hasMigratedLocalCacheKey) {
-    return 0
-  }
-
-  ensureAiTranslationCacheScopeTable()
-
-  const legacyRows = dbInstance
-    .all(
-      `
-        SELECT id,
-               cache_key,
-               source,
-               scene,
-               item_kind,
-               provider_type,
-               base_url,
-               model,
-               target_language,
-               prompt_hash,
-               text_hash,
-               source_text,
-               translated_text,
-               shared_uploaded_at,
-               created_at,
-               updated_at
-        FROM ai_translation_cache
-        WHERE provider_type = 'local'
-          AND model != ?
-      `,
-      [LOCAL_AI_TRANSLATION_CACHE_MODEL_KEY]
-    )
-    .map(normalizeCacheRow)
-
-  if (!legacyRows.length) {
-    hasMigratedLocalCacheKey = true
-    return 0
-  }
-
-  let migratedCount = 0
-
-  dbInstance.transaction(() => {
-    legacyRows.forEach((row) => {
-      const nextCacheKey = buildAiTranslationCacheKey({
-        providerType: 'local',
-        baseURL: LOCAL_AI_TRANSLATION_CACHE_BASE_URL,
-        model: LOCAL_AI_TRANSLATION_CACHE_MODEL_KEY,
-        targetLanguage: row.targetLanguage,
-        source: row.source,
-        scene: row.scene,
-        kind: row.itemKind,
-        promptHash: row.promptHash,
-        textHash: row.textHash
-      })
-
-      if (!nextCacheKey || nextCacheKey === row.cacheKey) {
-        return
-      }
-
-      const targetRow = dbInstance.get(
-        `
-          SELECT id, translated_text, updated_at, shared_uploaded_at
-          FROM ai_translation_cache
-          WHERE cache_key = ?
-          LIMIT 1
-        `,
-        [nextCacheKey]
-      )
-
-      if (targetRow) {
-        dbInstance.run(
-          `
-            UPDATE ai_translation_cache
-            SET translated_text = CASE
-                  WHEN translated_text = '' OR COALESCE(updated_at, '') < ? THEN ?
-                  ELSE translated_text
-                END,
-                shared_uploaded_at = CASE
-                  WHEN (shared_uploaded_at IS NULL OR shared_uploaded_at = '') AND ? != ''
-                    THEN ?
-                  ELSE shared_uploaded_at
-                END,
-                updated_at = CASE
-                  WHEN COALESCE(updated_at, '') < ? THEN ?
-                  ELSE updated_at
-                END
-            WHERE cache_key = ?
-          `,
-          [
-            row.updatedAt,
-            row.translatedText,
-            row.sharedUploadedAt,
-            row.sharedUploadedAt,
-            row.updatedAt,
-            row.updatedAt,
-            nextCacheKey
-          ]
-        )
-        dbInstance.run(`DELETE FROM ai_translation_cache_scope WHERE cache_key = ?`, [row.cacheKey])
-        dbInstance.run(`DELETE FROM ai_translation_cache WHERE cache_key = ?`, [row.cacheKey])
-      } else {
-        dbInstance.run(
-          `
-            UPDATE ai_translation_cache
-            SET cache_key = ?,
-                provider_type = 'local',
-                base_url = ?,
-                model = ?
-            WHERE cache_key = ?
-          `,
-          [
-            nextCacheKey,
-            LOCAL_AI_TRANSLATION_CACHE_BASE_URL,
-            LOCAL_AI_TRANSLATION_CACHE_MODEL_KEY,
-            row.cacheKey
-          ]
-        )
-        dbInstance.run(
-          `
-            UPDATE ai_translation_cache_scope
-            SET cache_key = ?
-            WHERE cache_key = ?
-          `,
-          [nextCacheKey, row.cacheKey]
-        )
-      }
-
-      migratedCount += 1
-    })
-  })
-
-  hasMigratedLocalCacheKey = true
-  return migratedCount
-}
-
 export function getAiTranslationCacheBatch(cacheKeys = []) {
-  migrateLocalAiTranslationCacheToStableKey()
   const normalizedKeys = normalizeCacheKeyList(cacheKeys)
 
   if (!normalizedKeys.length) {
@@ -328,7 +156,6 @@ export function getAiTranslationCacheBatch(cacheKeys = []) {
 }
 
 export function upsertAiTranslationCacheBatch(records = []) {
-  migrateLocalAiTranslationCacheToStableKey()
   const normalizedRecords = toSafeArray(records).map(normalizeCacheRecord).filter(Boolean)
 
   if (!normalizedRecords.length) {
@@ -402,8 +229,6 @@ export function upsertAiTranslationCacheBatch(records = []) {
 }
 
 export function upsertAiTranslationCacheScopeBatch(records = []) {
-  migrateLocalAiTranslationCacheToStableKey()
-  ensureAiTranslationCacheScopeTable()
   const normalizedRecords = toSafeArray(records).map(normalizeScopeRecord).filter(Boolean)
 
   if (!normalizedRecords.length) {
@@ -451,8 +276,6 @@ export function upsertAiTranslationCacheScopeBatch(records = []) {
 }
 
 export function getAiTranslationDataManagerOverview(filters = {}) {
-  migrateLocalAiTranslationCacheToStableKey()
-  ensureAiTranslationCacheScopeTable()
   const sourceRows = dbInstance.all(
     `
       SELECT source, COUNT(*) AS count
@@ -495,8 +318,6 @@ export function getAiTranslationDataManagerOverview(filters = {}) {
 }
 
 export function listAiTranslationDataRecords(filters = {}) {
-  migrateLocalAiTranslationCacheToStableKey()
-  ensureAiTranslationCacheScopeTable()
   const page = Math.max(1, Number(filters?.page || 1))
   const pageSize = Math.max(1, Math.min(100, Number(filters?.pageSize || 20)))
   const offset = (page - 1) * pageSize
@@ -572,8 +393,6 @@ export function listAiTranslationDataRecords(filters = {}) {
 }
 
 export function deleteAllAiTranslationData() {
-  migrateLocalAiTranslationCacheToStableKey()
-  ensureAiTranslationCacheScopeTable()
   let deletedCacheCount = 0
 
   dbInstance.transaction(() => {
@@ -587,8 +406,6 @@ export function deleteAllAiTranslationData() {
 }
 
 export function deleteAiTranslationDataBySource(source = '') {
-  migrateLocalAiTranslationCacheToStableKey()
-  ensureAiTranslationCacheScopeTable()
   const safeSource = toSafeText(source).toLowerCase()
   if (!safeSource) {
     return {
@@ -612,8 +429,6 @@ export function deleteAiTranslationDataBySource(source = '') {
 }
 
 export function deleteAiTranslationDataByScope(source = '', scopeKey = '') {
-  migrateLocalAiTranslationCacheToStableKey()
-  ensureAiTranslationCacheScopeTable()
   const safeSource = toSafeText(source).toLowerCase()
   const safeScopeKey = toSafeText(scopeKey).toLowerCase()
   if (!safeSource || !safeScopeKey) {
@@ -690,8 +505,6 @@ export function deleteAiTranslationDataByScope(source = '', scopeKey = '') {
 }
 
 export function deleteAiTranslationDataByCacheKey(cacheKey = '') {
-  migrateLocalAiTranslationCacheToStableKey()
-  ensureAiTranslationCacheScopeTable()
   const safeCacheKey = toSafeText(cacheKey)
   if (!safeCacheKey) {
     return {

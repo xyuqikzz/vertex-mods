@@ -1,6 +1,6 @@
 import { normalizeSourceSystemConfig } from '@renderer/composables/useSystemConfig.js'
 import { requestSystemConfig } from '@renderer/utils/config-request.js'
-import ipcRenderer, { invokeSafe as invokeIpc } from '@renderer/common/ipcRenderer.js'
+import ipcRenderer, { invokeInstallWrite, invokeSafe as invokeIpc } from '@renderer/common/ipcRenderer.js'
 import { useSourceModTranslation, useSourceTranslationActions } from '@renderer/composables/useSourceModTranslation.js'
 import { useModSourceProfileFiles } from '@renderer/hooks/useModSourceProfileFiles.js'
 import { useModSourceProfileActions } from '@renderer/hooks/useModSourceProfileActions.js'
@@ -25,7 +25,7 @@ import {
   watch
 } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Modal } from 'ant-design-vue'
+import { confirmDialog } from '@renderer/common/confirm-dialog.js'
 import { openLocalModsWithGameRootCheck } from '@renderer/views/game/source/local-mod-binding.js'
 import {
   navigateToModManagement,
@@ -158,7 +158,7 @@ export function useNexusPageController() {
     }),
     refreshInstalled: () => refreshInstalledNexusMods(),
     message: $message,
-    confirm: (options) => Modal.confirm(options),
+    confirm: confirmDialog,
     profileSwitching,
     profileSwitchProgress,
     createProfileModal
@@ -965,7 +965,8 @@ const { handleExportToFile, handleImportFromFile } = useModSourceProfileFiles({
         translatedTitle,
         subtitle: item.author ? uiText('ui.authorValueVariant2', { value1: (item.author) }) : '',
         description: item.summary || uiText('ui.noDescription'),
-        translatedDescription,        author: item.author ? `${item.author}` : '',
+        translatedDescription,
+        author: item.author ? `${item.author}` : '',
         tags: [...(isRunnable ? ['可运行'] : [])],
         detailText: '详情',
         actionButtons,
@@ -1503,7 +1504,9 @@ async function hydrateNexusFileTranslations(list = [], mod = {}) {
 
   function buildNexusRuleCloudUpdatePromptContent() {
     const cloudRuleVersion = toSafeNumber(cloudNexusRule.value?.ruleVersion, 0)
-    const cloudVersionText = cloudRuleVersion > 0 ? uiText('ui.versionValue', { value1: (cloudRuleVersion) }) : '最新内容'
+    const cloudVersionText = cloudRuleVersion > 0
+      ? uiText('ui.versionValue', { value1: cloudRuleVersion })
+      : uiText('ui.latestCloudRule')
 
     if (!resolveLocalBaseRuleSignature()) {
       return uiText('ui.cloudRulesAreNowAvailableValueYourLocalConfigurationWill', { value1: (cloudVersionText) })
@@ -1597,7 +1600,7 @@ async function hydrateNexusFileTranslations(list = [], mod = {}) {
       throw new Error(uiText('ui.gameDomainMissingCannotSaveConfiguration'))
     }
 
-    const result = await invokeIpc('nexusUpsertGameRuleOverride', {
+    const result = await invokeInstallWrite('nexusUpsertGameRuleOverride', {
       domainName,
       nexusGameId: resolveCurrentNexusGameId(),
       gameId: resolveCurrentNexusBackendGameId(),
@@ -1607,7 +1610,11 @@ async function hydrateNexusFileTranslations(list = [], mod = {}) {
     })
 
     if (!result?.success || !result?.override) {
-      throw new Error(String(result?.reason || uiText('ui.saveFailed')))
+      throw new Error(
+        result?.messageKey
+          ? uiText(result.messageKey, result.messageParams)
+          : result?.message || result?.reason || uiText('ui.saveFailed')
+      )
     }
 
     localNexusRuleOverride.value = normalizeNexusGameRulePayload(result.override)
@@ -1667,20 +1674,13 @@ async function hydrateNexusFileTranslations(list = [], mod = {}) {
 
     nexusRuleCloudUpdatePrompting.value = true
     try {
-      const shouldUpdate = await new Promise((resolve) => {
-        Modal.confirm({
-          get title() { return uiText('ui.cloudRuleUpdateDetected') },
-          content: buildNexusRuleCloudUpdatePromptContent(),
-          get cancelText() { return uiText('ui.notNowVariant3') },
-          get okText() { return uiText('ui.useCloudUpdate') },
-          centered: true,
-          onOk() {
-            resolve(true)
-          },
-          onCancel() {
-            resolve(false)
-          }
-        })
+      let dismissed = false
+      const shouldUpdate = await confirmDialog({
+        get title() { return uiText('ui.cloudRuleUpdateDetected') },
+        get content() { return buildNexusRuleCloudUpdatePromptContent() },
+        get cancelText() { return uiText('ui.notNowVariant3') },
+        get okText() { return uiText('ui.useCloudUpdate') },
+        onCancel() { dismissed = true }
       })
 
       if (shouldUpdate) {
@@ -1688,7 +1688,7 @@ async function hydrateNexusFileTranslations(list = [], mod = {}) {
         return
       }
 
-      await acknowledgeNexusRuleCloudUpdate()
+      if (dismissed) await acknowledgeNexusRuleCloudUpdate()
     } catch (error) {
       console.error('[NEXUS] 处理云端规则更新提示失败', error)
     } finally {
@@ -2687,7 +2687,7 @@ async function hydrateNexusFileTranslations(list = [], mod = {}) {
         closeSourceModpackImportModal()
         return
       }
-      if (!(await requestSourceModpackInspectionConfirmation(Modal, inspection))) return
+      if (!(await requestSourceModpackInspectionConfirmation(inspection))) return
       const profileName = inspection.profileTargets?.[0]?.profileName
       if (profileName) await prepareNexusImportProfile(profileName)
       const result = await applyShareImport({

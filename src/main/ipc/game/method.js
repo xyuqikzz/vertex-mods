@@ -1,12 +1,12 @@
 import * as operations from '../../services/gameOperations.js'
 import {
   readGameAppIds,
-  readGameListSnapshot,
   readLegacyModLists,
   readLegacyModInstallRecords,
   readRecentInstalledMods
 } from '../../services/gameCatalog.js'
 import { createGameOperationContext } from './operationContext.js'
+import { replyGameListSnapshot } from '../data/utils.js'
 export { resolveLifecycleAuthorization } from './install-engine/lifecycleAuthorization.js'
 
 // 保留外部调用签名；sender/路径/能力校验仍在统一 IPC 注册边界执行。
@@ -75,8 +75,8 @@ export function getGameAppIdList(event) {
   createGameOperationContext(event).reply('getGameAppIdListSuccess', readGameAppIds())
 }
 
-export function getGameListData(event, replyChannel = 'getGameListDataSuccess') {
-  createGameOperationContext(event).reply(replyChannel, readGameListSnapshot())
+export function getGameListData(event, replyChannel, options) {
+  return replyGameListSnapshot(event, replyChannel, options)
 }
 
 export function getRecentInstalledMods(payload = {}) {

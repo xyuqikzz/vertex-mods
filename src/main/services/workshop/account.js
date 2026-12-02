@@ -7,6 +7,7 @@ import { ipcMain } from '../../security/ipc.js'
 import { createSteamAccountService } from './accountService.js'
 import { createWorkshopAuthSession } from './authState.js'
 import { runWorkshopDownload } from './downloader.js'
+import { requireWorkshopExecutable } from './componentRuntime.js'
 import { fetchSteamProfile } from './profile.js'
 import { requestSourceNetwork } from '../source-network/index.js'
 
@@ -37,8 +38,9 @@ export function registerSteamAccountIpc() {
     },
     cancel: (event) => steamAccount.cancelLogin(event.sender.id),
     logout: () => steamAccount.logout(),
-    login: (event) =>
-      steamAccount.login(event.sender.id, async (signal) => {
+    login: async (event) => {
+      await requireWorkshopExecutable()
+      return steamAccount.login(event.sender.id, async (signal) => {
         const jobId = `steam-settings:${randomUUID()}`
         const auth = createWorkshopAuthSession(event, jobId, signal, {
           purpose: 'settings',
@@ -60,6 +62,7 @@ export function registerSteamAccountIpc() {
           event.sender.removeListener('destroyed', destroyed)
         }
       })
+    }
   }
   for (const [name, action] of Object.entries(methods)) {
     ipcMain.handle(`steam-account:${name}`, async (event) => {

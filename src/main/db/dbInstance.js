@@ -66,7 +66,7 @@ class SQLiteDB {
 
     console.error(`SQL Error: ${error.message}`, {
       sql,
-      params: params.length > 0 ? params : undefined
+      parameterCount: params.length
     })
 
     return {
@@ -178,9 +178,7 @@ class SQLiteDB {
   transaction(operations) {
     try {
       // 使用内置事务API提高性能
-      return this.db.transaction(() => {
-        operations()
-      })()
+      return this.db.transaction(operations)()
     } catch (error) {
       throw this._wrapError(error, 'TRANSACTION')
     }
@@ -213,19 +211,7 @@ class SQLiteDB {
    * @param {string} backupPath 备份路径
    */
   backup(backupPath) {
-    try {
-      const backupDb = new Database(backupPath)
-      this.db.backup(backupDb, {
-        progress: ({ totalPages, remainingPages }) => {
-          const percent = (((totalPages - remainingPages) / totalPages) * 100).toFixed(2)
-          console.log(`Backup progress: ${percent}%`)
-        }
-      })
-      backupDb.close()
-      console.log(`Database backed up to: ${backupPath}`)
-    } catch (error) {
-      throw this._wrapError(error, 'BACKUP')
-    }
+    return this.db.backup(backupPath)
   }
 
   /**

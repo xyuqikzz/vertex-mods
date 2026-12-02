@@ -1,8 +1,10 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
 
-// 能力：查询始终可用；install = 安装模组，rules = 编写安装规则。写入始终需要在 Vertex 内批准。
-export const capabilitySchema = z.object({ install: z.boolean(), rules: z.boolean() }).strict()
+// 能力：查询始终可用；install = 安装模组，rules = 编写安装规则，manage = 管理已安装模组。写入始终需要在 Vertex 内批准。
+export const capabilitySchema = z
+  .object({ install: z.boolean(), rules: z.boolean(), manage: z.boolean().default(false) })
+  .strict()
 export const clientSchema = z
   .object({
     name: z.string().trim().min(1).max(80),
@@ -27,10 +29,12 @@ const clip = (value, max) => String(value ?? '').slice(0, max)
 
 // 旧版按 read / plan / install 三档授权。plan 原本不能提交安装，迁移时只保留查询，避免扩大写入面。
 export function migrateClient(client) {
-  if (!client || client.capabilities) return client
+  if (!client) return client
+  if (client.capabilities)
+    return { ...client, capabilities: { manage: false, ...client.capabilities } }
   const migrated = {
     ...client,
-    capabilities: { install: client.level === 'install', rules: false },
+    capabilities: { install: client.level === 'install', rules: false, manage: false },
     permissionsMigrated: true
   }
   delete migrated.level
@@ -39,15 +43,6 @@ export function migrateClient(client) {
 
 // 使用现有 SQLite 连接；测试可注入隔离数据库，不加载 Electron 或真实用户数据。
 export function createMcpStore(db) {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS mcp_state (id TEXT PRIMARY KEY, value TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS mcp_clients (id TEXT PRIMARY KEY, value TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS mcp_operations (
-      id TEXT PRIMARY KEY, principal TEXT NOT NULL, kind TEXT NOT NULL, idem TEXT NOT NULL,
-      value TEXT NOT NULL, UNIQUE(principal, kind, idem));
-    CREATE TABLE IF NOT EXISTS mcp_tasks (id TEXT PRIMARY KEY, principal TEXT NOT NULL, game_id INTEGER NOT NULL, value TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS mcp_audit (id INTEGER PRIMARY KEY AUTOINCREMENT, value TEXT NOT NULL);
-  `)
   const get = (table, id) => parse(db.prepare(`SELECT value FROM ${table} WHERE id = ?`).get(id))
   const put = (table, id, value) =>
     db
@@ -63,6 +58,8 @@ export function createMcpStore(db) {
     return result
   }
   const store = {
+    getRecovery: (key) => get('mcp_state', key),
+    putRecovery: (key, draft) => put('mcp_state', key, draft),
     config: () => get('mcp_state', 'config') || { enabled: false, port: 38477 },
     saveConfig(value) {
       const config = configSchema.parse(value)

@@ -29,6 +29,7 @@ const sign = { add: '+', remove: '−', same: ' ' }
 
 <template>
   <div class="mcp-rule">
+    <p v-if="preview.partial">{{ t('mcp.approval.partialRule') }}</p>
     <div class="mcp-rule__bar">
       <VxSegmented v-model="tab" :options="tabs" />
       <span v-if="tab === 'diff'" class="mcp-rule__counts">

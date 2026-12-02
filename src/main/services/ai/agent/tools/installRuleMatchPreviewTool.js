@@ -1,3 +1,4 @@
+import { projectRuleEvidence, isPrivateRuleValue } from './ruleEvidencePrivacy.js'
 import { toSafeText, toSafeNumber, toPlainJson } from '../../../../../shared/utils/values.js'
 import { redactToolText, summarizeLocalPath } from './toolTextPrivacy.js'
 import path from 'node:path'
@@ -42,6 +43,7 @@ function normalizeRuleEvidencePath(value = '') {
 }
 
 function sanitizeValue(value, key = '') {
+  if (key === 'config' || key === 'configChanges') return projectRuleEvidence(value).value
   if (SENSITIVE_KEY_PATTERN.test(key)) {
     return undefined
   }
@@ -67,6 +69,7 @@ function sanitizeValue(value, key = '') {
   }
   if (!value || typeof value !== 'object') {
     if (typeof value === 'string') {
+      if (key === 'pointer') return projectRuleEvidence({ pointer: value }).value.pointer
       const text = redactToolText(value)
       return text.length > 500 ? `${text.slice(0, 500)}...` : text
     }
@@ -75,8 +78,7 @@ function sanitizeValue(value, key = '') {
 
   const result = {}
   for (const [entryKey, entryValue] of Object.entries(value)) {
-    if (['value', 'expected', 'before', 'after', 'current'].includes(entryKey) &&
-      SENSITIVE_KEY_PATTERN.test(String(value.pointer || value.key || value.field || ''))) {
+    if (isPrivateRuleValue(value, entryKey)) {
       result[entryKey] = '[redacted]'
       continue
     }
@@ -162,8 +164,9 @@ export async function matchInstallRulePreviewTool(args = {}, ctx = {}, dependenc
   if (evidence.installData) {
     try {
       const { getInstallRulePlanningContext } = await import('../../../gameOperations.js')
-      planningContext = getInstallRulePlanningContext(evidence.installData, ruleJson)
+      planningContext = getInstallRulePlanningContext(evidence.installData, ruleJson, ctx.expectedGameId)
     } catch (error) {
+      if (error.code === 'permission_denied') return { success: false, errorCode: 'permission_denied' }
       return {
         success: false,
         errorCode: 'install_context_unavailable',

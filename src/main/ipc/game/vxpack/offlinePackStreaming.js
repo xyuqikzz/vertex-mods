@@ -2,10 +2,10 @@ import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { Transform, Writable, Readable } from 'node:stream'
+import { Transform, Writable } from 'node:stream'
 import { pipeline, finished } from 'node:stream/promises'
 import archiver from 'archiver'
-import yauzl from 'yauzl'
+import { descriptorStream, openLocalZip, openZipEntryStream } from '../../../utils/zipReader.js'
 import {
   OFFLINE_PACK_MAX_PACKAGE_BYTES,
   OFFLINE_PACK_MAX_ENTRY_BYTES,
@@ -27,33 +27,6 @@ const checkedName = (name) => {
   return normalized
 }
 
-class LocalArchiveReader extends yauzl.RandomAccessReader {
-  constructor(fd, filePath) {
-    super()
-    this.fd = fd
-    this.filePath = filePath
-  }
-  _readStreamForRange(start, end) {
-    return descriptorStream(this.fd, this.filePath, { start, end: end - 1 })
-  }
-  close(callback) {
-    this.closing ||= new Promise((resolve, reject) =>
-      fs.close(this.fd, (error) => (error ? reject(error) : resolve()))
-    )
-    this.closing.then(() => callback(), callback)
-  }
-}
-
-function descriptorStream(fd, filePath, options) {
-  // Stream destruction must not close the descriptor owned by the archive reader.
-  return fs.createReadStream(filePath, {
-    ...options,
-    fd,
-    autoClose: false,
-    fs: { read: fs.read, close: (_fd, callback) => queueMicrotask(callback) }
-  })
-}
-
 function hashMeter(maxBytes, onComplete = () => {}) {
   let bytes = 0
   const hash = crypto.createHash('sha256')
@@ -73,33 +46,7 @@ function hashMeter(maxBytes, onComplete = () => {}) {
 
 // File descriptors stay open for one inspection/import so metadata and data refer to the same file.
 export async function openOfflinePackArchive(filePath) {
-  const fd = await new Promise((resolve, reject) =>
-    fs.open(filePath, 'r', (error, value) => (error ? reject(error) : resolve(value)))
-  )
-  let zip, stat, reader
-  try {
-    stat = await new Promise((resolve, reject) =>
-      fs.fstat(fd, (error, result) => (error ? reject(error) : resolve(result)))
-    )
-    if (stat.size > OFFLINE_PACK_MAX_PACKAGE_BYTES) throw limitError()
-    // Native Node streams avoid fd-slicer 1's EOF/destroy incompatibility on current Node runtimes.
-    reader = new LocalArchiveReader(fd, filePath)
-    zip = await new Promise((resolve, reject) =>
-      yauzl.fromRandomAccessReader(
-        reader,
-        stat.size,
-        {
-          lazyEntries: true,
-          autoClose: false,
-          validateEntrySizes: true
-        },
-        (error, result) => (error ? reject(error) : resolve(result))
-      )
-    )
-  } catch (error) {
-    await new Promise((resolve) => (reader ? reader.close(resolve) : fs.close(fd, resolve)))
-    throw error
-  }
+  const { fd, zip, stat } = await openLocalZip(filePath, OFFLINE_PACK_MAX_PACKAGE_BYTES, limitError)
   let failure = null
   zip.on('error', (error) => {
     failure = error
@@ -159,13 +106,7 @@ export async function openOfflinePackArchive(filePath) {
     await assertUnchanged()
     const entry = entries.get(checkedName(name))
     if (!entry || entry.isDirectory) return null
-    return new Promise((resolve, reject) =>
-      zip.openReadStream(
-        entry,
-        // yauzl 2's legacy destroy does not emit close; wrap it in a modern stream for pipeline completion.
-        (error, stream) => (error ? reject(error) : resolve(Readable.wrap(stream)))
-      )
-    )
+    return openZipEntryStream(zip, entry)
   }
   const readEntryBuffer = async (name, maxBytes = MAX_METADATA_BYTES) => {
     const entry = entries.get(checkedName(name))
@@ -213,6 +154,7 @@ export async function openOfflinePackArchive(filePath) {
     assertUnchanged,
     getEntry: (name) => entries.get(checkedName(name)),
     getEntries: () => [...entries.values()],
+    openStream,
     readEntryBuffer,
     hashEntry,
     readAsText: async (entry) => (await readEntryBuffer(entry.entryName)).toString('utf8'),

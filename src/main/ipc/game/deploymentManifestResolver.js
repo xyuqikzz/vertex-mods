@@ -142,7 +142,7 @@ function normalizePersistedManifestRows(options = {}) {
 
 export async function resolveDeploymentManifestEntries(options = {}) {
   const persisted = normalizePersistedManifestRows(options)
-  if (persisted.valid) {
+  if (persisted.valid && !options.readDeclaredEntries) {
     return {
       entries: persisted.entries,
       source: 'persisted_manifest',
@@ -152,14 +152,16 @@ export async function resolveDeploymentManifestEntries(options = {}) {
   }
 
   const scanManifest = options?.scanManifest
-  if (typeof scanManifest !== 'function') {
+  if (!options.readDeclaredEntries && typeof scanManifest !== 'function') {
     throw new TypeError('scanManifest 必须是函数')
   }
 
   try {
     return {
-      entries: await scanManifest(),
-      source: 'staging_scan',
+      entries: options.readDeclaredEntries
+        ? await options.readDeclaredEntries(persisted.valid ? persisted.entries : [])
+        : await scanManifest(),
+      source: options.readDeclaredEntries ? 'declared_operations' : 'staging_scan',
       reused: false,
       fallbackReason: persisted.reason
     }

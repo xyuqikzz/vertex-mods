@@ -1,11 +1,67 @@
+import { thunderstorePlanMessages } from './thunderstore-plan-messages.js'
+import { ipcContractMessages } from './ipc-contract-messages.js'
 import { appUpdateMessages } from './app-update-messages.js'
 import { trainerMessages } from './trainer-messages.js'
+import { dlssComponentMessages } from './dlss-component-messages.js'
+import { workshopComponentMessages } from './workshop-component-messages.js'
+
+function nativeComponentMessages(prefix, messages) {
+  return {
+    [`${prefix}.pick`]: messages.pick,
+    [`${prefix}.archive`]: messages.archive,
+    ...Object.fromEntries(Object.entries(messages.errors).map(([code, message]) => [
+      `${prefix}.errors.${code}`, message
+    ]))
+  }
+}
+
+function nativeWorkshopMessages(locale) {
+  const messages = workshopComponentMessages[locale]
+  return {
+    ...nativeComponentMessages('workshopComponent', messages),
+    'workshopComponent.title': messages.title,
+    'workshopComponent.taskWaiting': messages.taskWaiting,
+    'workshopComponent.resolveTask': messages.resolveTask,
+    'workshopComponent.phases.checking': messages.phases.checking
+  }
+}
 
 export const nativeUiMessages = {
   "zh-CN": {
+    deploymentRelockFailed: '源文件保护未能恢复，请在模组管理中修复源文件保护。',
+    ...Object.fromEntries(Object.entries(ipcContractMessages['zh-CN']).map(([key, text]) => [`ipcContract.${key}`, text])),
+    installTargetTypeMismatch: '部署目标的文件类型不匹配，已保留原内容：{path}',
+    installPolicyConflict: '文件冲突策略阻止写入：{path}',
+    installPlanSourceInvalid: '无法执行安装计划，请检查声明的源和目标：{path}',
+    installDeferredAlreadyActive: '此配置已启用该模组。仅入库导入需要使用其他配置，或先停用该模组。',
+    installGameChanged: '本地游戏安装与任务记录不一致，请重新预检。',
+    installReusedFiles: '复用安装的文件校验',
+    installReusedInvalid: '找不到匹配且文件完整的安装记录。',
+    installReusedValid: '已确认安装记录和文件。',
+    installCommitFailed: '安装提交失败：{detail}',
+    installRecoveryFailed: '安装恢复未完成：{detail}',
+    profileSwitchFailed: '配置切换失败：{detail}',
+    profileSwitchRestored: '配置切换失败，原状态已恢复：{detail}',
+    profileSwitchRecovery: '配置切换未完整恢复，请检查：{detail}',
+    profileSwitchDone: '已切换到“{profile}”，激活 {active} 个，禁用 {disabled} 个。',
+    profileRemovedMods: '已删除配置“{profile}”，卸载了 {count} 个模组。',
+    profileSwitchMissingGame: '找不到对应的游戏安装。',
+    profileSwitchStateChanged: '模组状态已变化，请刷新后重试。',
+    thunderMoveMissing: '启停所需文件缺失：{path}',
+    thunderMoveConflict: '启停文件冲突，文件已保留：{path}',
     trainer: trainerMessages['zh-CN'],
+    ...nativeWorkshopMessages('zh-CN'),
+    ...nativeComponentMessages('dlssComponents', dlssComponentMessages['zh-CN']),
     "installTaskCancelled": "安装任务已取消",
     "installTaskPaused": "安装任务已暂停",
+    "gameFolderCheckFailed": "暂时无法确认游戏目录状态，请连接磁盘后重试。",
+    ...thunderstorePlanMessages['zh-CN'],
+    "thunderstoreTooManyRedirects": "Thunderstore 模组下载重定向过多。",
+    "thunderstoreZipInvalid": "下载的 Thunderstore 模组不是完整的 ZIP 文件，请重试。",
+    "thunderstoreZipFailed": "无法校验下载的 Thunderstore 模组，请重试。",
+    "thunderstoreStorageMigrating": "Thunderstore 文件正在迁移，请稍后重试。",
+    "thunderstoreDownloadHttpError": "下载 Thunderstore 模组失败（HTTP {status}）。",
+    "thunderstoreDownloadNetworkError": "下载 Thunderstore 模组失败（{code}）。",
     updates: appUpdateMessages['zh-CN'],
     "openVertex": "打开Vertex",
     "quit": "退出",
@@ -40,6 +96,24 @@ export const nativeUiMessages = {
     "bindDirectory": "绑定目录",
     "run": "运行",
     "bindDetail": "游戏目录：{directory}\n游戏程序：{executable}\n后续安装将使用此目录。",
+    modZipLimit:
+      '模组 ZIP 超出限制（最多 100,000 个条目，目录信息最多 64 MiB，归档和展开内容各最多 64 GiB）。',
+    modZipUnsafe: '模组 ZIP 含有无效路径、重复条目、链接或加密内容。',
+    modZipCorrupt: '模组 ZIP 中的文件大小或校验和不匹配。请重新获取安装包。',
+    localImportDuplicate: '本地模组库中已存在相同指纹的资产。',
+    thunderstoreInstallFailed: 'Thunderstore 模组安装失败。',
+    localImportNoGame: '找不到要导入模组的游戏记录。',
+    localImportMissingPath: '请选择要导入的文件或目录。',
+    localImportMissingSource: '找不到要导入的文件或目录。',
+    localImportChanged: '导入内容已变更。请重新分析文件后再试。',
+    localImportLink: '本地模组目录内含有链接。请选择包含实际文件的目录。',
+    localImportSuccess: '本地模组已导入资产库。',
+    localImportFailed: '本地模组导入失败。',
+    databaseStartupTitle: '无法打开本地数据库',
+    databaseVersionUnsupported:
+      '此数据库版本不受当前客户端支持。请使用与数据库版本匹配的 Vertex 客户端。',
+    databaseMigrationFailed:
+      '本地数据库升级未完成。请检查可用磁盘空间和数据目录权限，然后重新启动 Vertex。',
     "secureConfigTitle": "无法读取安全配置",
     "secureConfigBody": "系统凭据存储暂不可用，原配置已保留。请重新启动后重试。",
     "deploymentRepairTitle": "模组部署需要修复",
@@ -51,9 +125,40 @@ export const nativeUiMessages = {
     "jsonRecords": "JSON 记录"
   },
   "en-US": {
+    deploymentRelockFailed: 'Source protection could not be restored. Repair source protection in Mod Management.',
+    ...Object.fromEntries(Object.entries(ipcContractMessages['en-US']).map(([key, text]) => [`ipcContract.${key}`, text])),
+    installTargetTypeMismatch: 'The deployment target has the wrong file type. Its contents were preserved: {path}',
+    installPolicyConflict: 'The file conflict policy prevents writing to {path}.',
+    installPlanSourceInvalid: 'The install plan cannot be applied. Check the declared source and target: {path}',
+    installDeferredAlreadyActive: 'This mod is active in this profile. To import it as inactive, choose another profile or disable it first.',
+    installGameChanged: 'The local game installation has changed. Run preflight again.',
+    installReusedFiles: 'Reused installation file check',
+    installReusedInvalid: 'No matching installation with intact files was found.',
+    installReusedValid: 'The installation record and its files were verified.',
+    installCommitFailed: 'Could not finish the installation: {detail}',
+    installRecoveryFailed: 'Installation recovery is incomplete: {detail}',
+    profileSwitchFailed: 'Profile switch failed: {detail}',
+    profileSwitchRestored: 'The switch failed and the previous state was restored: {detail}',
+    profileSwitchRecovery: 'Profile recovery is incomplete. Check: {detail}',
+    profileSwitchDone: 'Switched to “{profile}”. {active} active, {disabled} disabled.',
+    profileRemovedMods: 'Deleted profile “{profile}” and uninstalled {count} mods.',
+    profileSwitchMissingGame: 'The game installation could not be found.',
+    profileSwitchStateChanged: 'The mod state changed. Refresh and try again.',
+    thunderMoveMissing: 'A file required to toggle this mod is missing: {path}',
+    thunderMoveConflict: 'Conflicting files were preserved: {path}',
     trainer: trainerMessages['en-US'],
+    ...nativeWorkshopMessages('en-US'),
+    ...nativeComponentMessages('dlssComponents', dlssComponentMessages['en-US']),
     "installTaskCancelled": "Installation task cancelled",
     "installTaskPaused": "Installation task paused",
+    "gameFolderCheckFailed": "The game folder could not be checked. Reconnect the drive and try again.",
+    ...thunderstorePlanMessages['en-US'],
+    "thunderstoreTooManyRedirects": "The Thunderstore mod download was redirected too many times.",
+    "thunderstoreZipInvalid": "The Thunderstore download is not a complete ZIP file. Try downloading it again.",
+    "thunderstoreZipFailed": "Could not verify the downloaded Thunderstore mod. Try again.",
+    "thunderstoreStorageMigrating": "Thunderstore files are being moved. Try again shortly.",
+    "thunderstoreDownloadHttpError": "Could not download the Thunderstore mod (HTTP {status}).",
+    "thunderstoreDownloadNetworkError": "Could not download the Thunderstore mod ({code}).",
     updates: appUpdateMessages['en-US'],
     "openVertex": "Open Vertex",
     "quit": "Quit",
@@ -88,6 +193,26 @@ export const nativeUiMessages = {
     "bindDirectory": "Bind folder",
     "run": "Run",
     "bindDetail": "Game folder: {directory}\nGame executable: {executable}\nFuture installations will use this folder.",
+    modZipLimit:
+      'The mod ZIP exceeds 100,000 entries, 64 MiB of directory metadata, or 64 GiB of archive or expanded data.',
+    modZipUnsafe:
+      'The mod ZIP contains an invalid path, duplicate entry, link, or encrypted content.',
+    modZipCorrupt:
+      'A file in the mod ZIP failed its size or checksum check. Download the package again.',
+    localImportDuplicate: 'A mod with the same fingerprint is already in the local library.',
+    thunderstoreInstallFailed: 'The Thunderstore mod installation failed.',
+    localImportNoGame: 'The game for this mod import could not be found.',
+    localImportMissingPath: 'Choose a file or folder to import.',
+    localImportMissingSource: 'The file or folder to import could not be found.',
+    localImportChanged: 'The import source changed. Analyze it again and retry.',
+    localImportLink: 'The mod folder contains a link. Choose a folder containing the actual files.',
+    localImportSuccess: 'The mod was added to your local library.',
+    localImportFailed: 'Could not import the local mod.',
+    databaseStartupTitle: 'Could not open the local database',
+    databaseVersionUnsupported:
+      'This client does not support the database version. Open it with a matching version of Vertex.',
+    databaseMigrationFailed:
+      'The local database upgrade did not finish. Check the available disk space and data folder permissions, then restart Vertex.',
     "secureConfigTitle": "Could not read secure settings",
     "secureConfigBody": "The system credential store is unavailable. Your existing settings have been kept. Restart the app and try again.",
     "deploymentRepairTitle": "Mod deployment needs repair",

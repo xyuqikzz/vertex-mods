@@ -13,5 +13,8 @@ export function parseItemMetadata(item = {}) {
 
 export function parseItemDependencyRefs(item = {}) {
   const metadata = parseItemMetadata(item)
-  return parseJsonArray(metadata.installPayload?.dependencies, [])
+  const payload = metadata.installPayload || {}
+  // Thunderstore 保存原始声明以供导出；调度使用解析后实际选中的包（含加载器别名）。
+  if (payload.source === 'thunderstore' && Array.isArray(payload.taskDependencies)) return payload.taskDependencies
+  return parseJsonArray(payload.dependencies, [])
 }

@@ -35,7 +35,7 @@ const { t, locale } = useI18n()
 const step = ref(1)
 const clientType = ref('claude-code')
 const name = ref('')
-const capabilities = ref({ install: true, rules: false })
+const capabilities = ref({ install: true, rules: false, manage: false })
 const gamesMode = ref('all')
 const gameIds = ref([])
 const gameQuery = ref('')
@@ -141,7 +141,12 @@ function reset() {
   if (connection) {
     connectionId.value = connection.id
     name.value = connection.name
-    capabilities.value = { install: false, rules: false, ...(connection.capabilities || {}) }
+    capabilities.value = {
+      install: false,
+      rules: false,
+      manage: false,
+      ...(connection.capabilities || {})
+    }
     gamesMode.value = connection.allGames ? 'all' : 'selected'
     gameIds.value = [...(connection.gameIds || [])]
     clientType.value = MCP_CLIENTS.includes(connection.clientType)
@@ -151,7 +156,7 @@ function reset() {
   } else {
     connectionId.value = ''
     name.value = ''
-    capabilities.value = { install: true, rules: false }
+    capabilities.value = { install: true, rules: false, manage: false }
     gamesMode.value = 'all'
     gameIds.value = []
   }
@@ -207,7 +212,11 @@ function validate() {
 function payload() {
   return {
     name: name.value.trim(),
-    capabilities: { install: capabilities.value.install, rules: capabilities.value.rules },
+    capabilities: {
+      install: capabilities.value.install,
+      rules: capabilities.value.rules,
+      manage: capabilities.value.manage
+    },
     allGames: gamesMode.value === 'all',
     gameIds: gamesMode.value === 'all' ? [] : gameIds.value,
     locale: locale.value === 'zh-CN' ? 'zh-CN' : 'en-US'
@@ -402,6 +411,18 @@ function close(force = false) {
             v-model="capabilities.rules"
             :disabled="busy"
             :label="t('mcp.capabilities.rules')"
+            class="mcp-wizard__switch"
+          />
+        </div>
+        <div class="mcp-wizard__capability">
+          <div>
+            <strong>{{ t('mcp.capabilities.manage') }}</strong>
+            <p>{{ t('mcp.capabilities.manageHint') }}</p>
+          </div>
+          <VxSwitch
+            v-model="capabilities.manage"
+            :disabled="busy"
+            :label="t('mcp.capabilities.manage')"
             class="mcp-wizard__switch"
           />
         </div>

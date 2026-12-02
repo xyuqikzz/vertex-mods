@@ -14,6 +14,7 @@ import { requestSystemConfigSettings } from '@renderer/utils/config-request.js'
 import { useMenuName } from '@renderer/hooks/useMenuName.js'
 import { createGamebananaClient } from '@renderer/utils/gamebanana-api.js'
 import { createWorkshopClient } from '@renderer/utils/steam-workshop-api.js'
+import { requestWorkshopComponent } from '@renderer/store/workshopComponent.js'
 import { getCommunityGameUrl } from '../../../../../shared/sources/community-source.js'
 import { resolveSourcePlatformLabel } from '../../../../../shared/sources/source-platform-registry.js'
 import { buildGameSiteDetailRoute, normalizeSiteDetailQueryValue } from '../site-detail-route.js'
@@ -200,8 +201,15 @@ function handleHeaderAction(key) {
   install.headerAction(key)
 }
 
+function offerWorkshopComponent() {
+  if (source !== 'steam-workshop') return
+  void requestWorkshopComponent({ automatic: true, isCurrent: () => !disposed &&
+    currentRoute.name === route.name && currentRoute.params.source === source && String(currentRoute.params.id) === gameId })
+}
+
 onMounted(async () => {
   setMenuName(() => `${sourceLabel} - ${gameDisplay.value.title}`)
+  offerWorkshopComponent()
   install.loadContext()
   try {
     systemConfig.value = await requestSystemConfigSettings({})
@@ -216,6 +224,7 @@ onActivated(() => {
     return
   }
   // 返回列表只更新安装状态，保留当前搜索、分页和已加载的卡片。
+  offerWorkshopComponent()
   install.refreshInstalled()
 })
 onBeforeUnmount(() => {

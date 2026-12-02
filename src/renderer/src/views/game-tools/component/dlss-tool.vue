@@ -23,6 +23,7 @@ import {
   coverPlaceholderTone
 } from '@renderer/component/tool-page/index.js'
 import DlssPanel from '@renderer/component/dlss/DlssPanel.vue'
+import DlssComponentControls from '@renderer/component/dlss/DlssComponentControls.vue'
 import DlssGameArt from '@renderer/component/dlss/DlssGameArt.vue'
 import { dlssApi } from '@renderer/component/dlss/api.js'
 import { swapperApi } from '@renderer/component/dlss/swapper-api.js'
@@ -469,6 +470,8 @@ onBeforeUnmount(() => {
         />
       </div>
     </header>
+
+    <DlssComponentControls />
 
     <ToolNotice v-if="error" tone="danger" class="page-error">
       {{ serviceText(error) }}

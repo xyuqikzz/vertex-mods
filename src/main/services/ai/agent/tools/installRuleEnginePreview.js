@@ -1,7 +1,9 @@
+import { createHash } from 'node:crypto'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { inspectSourceInstallPlanByEngine } from '../../../../ipc/game/install-engine/index.js'
+import { resolveTargetBoundaryRoot } from '../../../../ipc/game/install-engine/targetResolver.js'
 import { compileInstallRule } from '../../../../ipc/game/install-engine/compiler.js'
 import { assertToolExecutionActive } from './toolAbortUtils.js'
 
@@ -84,9 +86,36 @@ export async function previewInstallRuleWithEngine(payload = {}, ctx = {}) {
         message: '当前规则或事实条件未匹配；请检查包结构、条件及能力声明。',
         diagnostics: compiled.schemaDiagnostics
       }
-    const operations = (plan.operations || []).filter((item) => item.kind === 'file')
+    // 单目标计划用 type=copy，多路由计划额外提供 kind 和 relativeTargetPath。
+    const operations = (plan.operations || []).filter(
+      (item) => item.kind === 'file' || item.type === 'copy'
+    )
+    const { targetBaseType, targetBoundaryRoot } = await resolveTargetBoundaryRoot(
+      plan.targetBaseType,
+      payload.gameRoot
+    )
     const offset = Math.max(0, Math.trunc(Number(payload.offset) || 0))
     const limit = Math.max(1, Math.min(200, Number(payload.maxResults) || 50))
+    const mappingDigest = createHash('sha256')
+    const relativeIn = (root, file) => {
+      if (!file) return ''
+      const name = path.relative(root, file).split(path.sep).join('/')
+      return name === '..' || name.startsWith('../') || path.isAbsolute(name) ? '' : name
+    }
+    const mappings = []
+    for (const [index, item] of operations.entries()) {
+      const target = item.relativeTargetPath || relativeIn(targetBoundaryRoot, item.targetPath)
+      const mapping = {
+        source:
+          relativeIn(stagingPath, item.originalSourcePath || item.sourcePath) ||
+          item.sourceRelativePath,
+        target: target && targetBaseType !== 'game' ? `{${targetBaseType}}/${target}` : target,
+        operation: item.operation || item.action || item.type,
+        routeId: item.routeId
+      }
+      mappingDigest.update(JSON.stringify(mapping) + '\n')
+      if (index >= offset && index < offset + limit) mappings.push(mapping)
+    }
     return {
       success: true,
       matched: true,
@@ -97,16 +126,8 @@ export async function previewInstallRuleWithEngine(payload = {}, ctx = {}) {
         reason: '统一引擎已完成规划',
         target: { targetRelativePath: plan.targetRelativePath, targetBaseType: plan.targetBaseType }
       },
-      mappings: operations
-        .slice(offset, offset + limit)
-        .map((item) => ({
-          source:
-            item.sourceRelativePath ||
-            path.relative(stagingPath, item.sourcePath || '').replace(/\\/g, '/'),
-          target: item.relativeTargetPath,
-          operation: item.operation || item.action,
-          routeId: item.routeId
-        })),
+      mappingFingerprint: mappingDigest.digest('hex'),
+      mappings,
       summary: {
         total: operations.length,
         offset,

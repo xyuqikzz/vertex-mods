@@ -1,5 +1,5 @@
 import dbInstance from '../../../db/dbInstance.js'
-import { all, ensureSourceInstallTaskTables as ensureTables, run } from './store/db.js'
+import { all, run } from './store/db.js'
 import { getJob, getJobLogs } from './store/jobStore.js'
 import { getJobItems } from './store/itemStore.js'
 import { createJobDeletionStore } from './store/jobDeletionStore.js'
@@ -92,11 +92,6 @@ export function sanitizePersistedSourceInstallTaskData() {
       run(`UPDATE download_records SET download_url = '' WHERE lower(source_platform) = 'nexus'`)
     }
   }
-}
-
-export function ensureSourceInstallTaskTables() {
-  ensureTables()
-  sanitizePersistedSourceInstallTaskData()
 }
 
 /**

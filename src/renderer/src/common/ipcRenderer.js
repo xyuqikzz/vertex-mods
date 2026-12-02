@@ -18,6 +18,9 @@ export function invokeSafe(channel, payload = {}, fallback = {}) {
   return dispatch('invoke', channel, [value])
 }
 
+/** @type {import('@shared/ipc/contracts/install-writes.js').InstallWriteInvoke} */
+export const invokeInstallWrite = invokeSafe
+
 function getIpcRenderer() {
   const ipcRenderer = globalThis.window?.electron?.ipcRenderer
   if (!ipcRenderer) {

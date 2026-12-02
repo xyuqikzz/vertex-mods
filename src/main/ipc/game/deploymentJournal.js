@@ -1,5 +1,3 @@
-import { ensureDeploymentJournalTable } from '../../db/migrations/deploymentLedgerSchema.js'
-
 export const DEPLOYMENT_BACKUP_RETENTION_MS = 7 * 24 * 60 * 60 * 1000
 const entryTypes = [
   'appliedEntries',
@@ -15,7 +13,6 @@ function sessionHeader(session) {
 }
 
 export function createDeploymentJournal(database, scope, session, backupRoot) {
-  ensureDeploymentJournalTable(database)
   database.run(
     `INSERT INTO mod_deploy_journal
     (session_id, game_id, source, endpoint_type, deploy_domain, state, backup_root, session_json, updated_at)

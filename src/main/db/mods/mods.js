@@ -173,20 +173,10 @@ function prepareModData(data = {}, additionalFields = {}) {
   return prepared
 }
 
-export async function insertMod(modData) {
+export async function insertMod(modData, { upsert = true } = {}) {
   const prepared = prepareModData(modData)
   prepared.priority_order = resolveInitialModPriorityOrder(prepared, modData)
-  const sql = `
-    INSERT INTO mods (
-      game_id, source, mod_id, option_id, source_mod_key, name, option_name, version,
-      description,
-      download_url, file_size, install_paths_json, dependencies_json, files_json, metadata_json,
-      install_type, usage_type, created_at, installed_at, updated_at, cover, type_id,
-      endpoint_type, file_md5, mod_version, package_owner, package_name, profile_name,
-      archive_path, staging_path, target_path, source_root_path, install_state, is_active,
-      priority_order, deploy_domain, install_model, last_reconcile_at, compat_flags
-    )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  const onConflict = upsert ? `
     ON CONFLICT(game_id, source_mod_key, endpoint_type, profile_name) DO UPDATE SET
       source = excluded.source,
       mod_id = excluded.mod_id,
@@ -224,6 +214,19 @@ export async function insertMod(modData) {
       deploy_domain = excluded.deploy_domain,
       install_model = excluded.install_model,
       compat_flags = excluded.compat_flags
+  ` : ''
+  const sql = `
+    INSERT INTO mods (
+      game_id, source, mod_id, option_id, source_mod_key, name, option_name, version,
+      description,
+      download_url, file_size, install_paths_json, dependencies_json, files_json, metadata_json,
+      install_type, usage_type, created_at, installed_at, updated_at, cover, type_id,
+      endpoint_type, file_md5, mod_version, package_owner, package_name, profile_name,
+      archive_path, staging_path, target_path, source_root_path, install_state, is_active,
+      priority_order, deploy_domain, install_model, last_reconcile_at, compat_flags
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ${onConflict}
   `
 
   return dbInstance.run(sql, [
@@ -490,6 +493,7 @@ export function getModByData({
   const safeProfileName = toSafeText(
     profileName || sourceMeta.profileName || sourceMeta.targetProfileName
   )
+  const source = toSafeText(sourceMeta.source).toLowerCase()
   const profileClause = safeProfileName ? `AND lower(COALESCE(NULLIF(profile_name, ''), 'default')) = ?` : ''
   return dbInstance.get(
     `SELECT *
@@ -498,6 +502,7 @@ export function getModByData({
        AND endpoint_type = ?
        AND option_id = ?
        AND mod_id = ?
+       ${source ? 'AND lower(source) = ?' : ''}
        ${profileClause}
      LIMIT 1`,
     [
@@ -505,6 +510,7 @@ export function getModByData({
       Number(endpoint_type || 0),
       String(option_id || ''),
       String(mod_id || ''),
+      ...(source ? [source] : []),
       ...(safeProfileName ? [safeProfileName.toLowerCase()] : [])
     ]
   )

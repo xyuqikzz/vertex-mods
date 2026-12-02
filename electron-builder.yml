@@ -26,6 +26,8 @@ files:
   - '!**/*.log'
   - '!**/*.map'
   - '!**/*.ts'
+  - '!**/*.d.cts'
+  - '!**/*.d.mts'
   - '!**/*.vue'
   - '!**/*.test.*'
   - '!**/__tests__/**'
@@ -46,7 +48,6 @@ files:
 
 asar: true
 beforePack: scripts/prepare-package.mjs
-afterPack: scripts/prepare-dlss-payload.mjs
 compression: maximum
 asarUnpack:
   - '**/better-sqlite3/**'
@@ -59,6 +60,10 @@ extraResources:
     to: resources/licenses/THIRD_PARTY_NOTICES.txt
   - from: resources
     to: resources
+    filter:
+      - '**/*'
+      - '!workshop/DepotDownloader-windows-x64.zip'
+      - '!workshop/DepotDownloader-source.zip'
   - from: src/renderer/src/docs
     to: renderer-docs
     filter:
@@ -84,6 +89,7 @@ fileAssociations:
 
 win:
   icon: icon.ico # Windows 专用配置
+  electronLanguages: [en-US, zh-CN]
   executableName: Vertex # 可执行文件名称
   verifyUpdateCodeSignature: true # 运行期同时验证当前应用与更新包的 Authenticode 发布者
   signtoolOptions:

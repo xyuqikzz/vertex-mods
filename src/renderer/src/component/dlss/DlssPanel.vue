@@ -20,6 +20,8 @@ import {
 } from '../../../../shared/dlss-swapper/consumer-versions.js'
 import { sizeLabel, installationAction, fileName } from './presentation.js'
 import DlssInstallProgress from './DlssInstallProgress.vue'
+import DlssComponentControls from './DlssComponentControls.vue'
+import { dlssComponent } from './component-state.js'
 import { watchProgress } from './watch-progress.js'
 
 const apiText = (api) => tt(renderingApi.label(api))
@@ -226,6 +228,7 @@ const installAction = computed(() =>
 )
 const canInstall = computed(
   () =>
+    dlssComponent.status.value?.active === true &&
     !!selected.value &&
     !selected.value.installIssue &&
     !consumerPlan.value?.blocked &&
@@ -516,6 +519,7 @@ async function install() {
       await runMutation('install', id, token)
     } catch (error) {
       installError = error
+      if (error.code?.startsWith('component_')) void dlssComponent.refreshStatus()
     }
     try {
       const fresh = await swapperApi('details', { id })
@@ -1148,6 +1152,7 @@ onDeactivated(() => {
       </div>
     </div>
     <template #footer>
+      <DlssComponentControls v-if="modelValue" compact />
       <DlssInstallProgress v-if="installProgress" :progress="installProgress" />
       <div class="actions">
         <VxButton

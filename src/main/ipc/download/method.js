@@ -50,6 +50,9 @@ import { isThunderstoreStorageMigrationActive } from '../../services/profiles/th
 import { buildDownloadHistoryUrlProjection } from '../game/source-install-task/contracts.js'
 import { sanitizeSourceInstallTaskDiagnostic } from '../game/source-install-task/taskSecurity.js'
 
+import { assertThunderstoreDownloadUrl, assertThunderstoreZip } from '../../services/thunderstoreNetwork.js'
+import { nativeText } from '../../services/uiLanguage.js'
+
 const PROGRESS_UPDATE_INTERVAL = INSTALL_FLOW_CONFIG.download.progressIntervalMs
 const CLEANUP_BATCH_SIZE = 200
 const CLEANUP_YIELD_INTERVAL = 200
@@ -992,13 +995,14 @@ function notifyDownloadStatus(task, status, message = '', payload = {}) {
   })
 }
 
-function buildDownloadManagerOptions(logPrefix = '下载') {
+function buildDownloadManagerOptions(logPrefix, getOtherOccupiedSlots) {
   return {
     maxConcurrentDownloads: resolveDownloadConcurrentCount(),
     progressInterval: PROGRESS_UPDATE_INTERVAL,
     launchTimeoutMs: INSTALL_FLOW_CONFIG.download.launchTimeoutMs,
     stallTimeoutMs: INSTALL_FLOW_CONFIG.download.stallTimeoutMs,
     prepareTask: prepareDownloadTask,
+    getOtherOccupiedSlots,
     resolveSavePath: resolveBrowserSavePath,
     getRequestHeaders: buildDownloadHeaders,
     onProgress(task, payload) {
@@ -1014,18 +1018,37 @@ function buildDownloadManagerOptions(logPrefix = '下载') {
             : payloadFilePath
       }
       task.fileExt = path.extname(String(task.finalFilePath || '').trim()) || task.fileExt
-      saveDownloadRecord(task, payload)
-      notifyDownloadStatus(task, DOWNLOAD_STATUS.SUCCESS, '下载成功', payload)
-
-
-      startProcess(task)
+      const complete = () => {
+        saveDownloadRecord(task, payload)
+        notifyDownloadStatus(task, DOWNLOAD_STATUS.SUCCESS, '下载成功', payload)
+        startProcess(task)
+      }
+      wakeDownloadQueues()
+      if (!isThunderstoreDownloadTask(task)) {
+        complete()
+        return
+      }
+      const id = String(task.id)
+      verifyingThunderstoreDownloads.add(id)
+      void Promise.resolve().then(async () => {
+        for (const url of payload?.urlChain || []) assertThunderstoreDownloadUrl(url)
+        await assertThunderstoreZip(task.finalFilePath, Number(task.file_size) || 0)
+      }).then(complete, error => {
+        notifyModDownloadFailed(task)
+        removeBrowserDownloadArtifacts(task.finalFilePath)
+        const message = error.code?.startsWith('thunderstore_') ? error.message : nativeText('thunderstoreZipFailed')
+        notifyDownloadStatus(task, DOWNLOAD_STATUS.FAILED, message, payload)
+      }).catch(error => console.warn('[Thunderstore] Could not complete download', error.code))
+        .finally(() => verifyingThunderstoreDownloads.delete(id))
     },
     onFailed(task, message, payload) {
+      wakeDownloadQueues()
       notifyModDownloadFailed(task)
       removeBrowserDownloadArtifacts(task.finalFilePath)
       notifyDownloadStatus(task, DOWNLOAD_STATUS.FAILED, message || '下载失败', payload)
     },
     onCanceled(task, message, payload) {
+      wakeDownloadQueues()
       notifyModDownloadFailed(task)
       removeBrowserDownloadArtifacts(task.finalFilePath)
       notifyDownloadStatus(task, DOWNLOAD_STATUS.CANCELED, message || '任务已取消', payload)
@@ -1041,9 +1064,23 @@ function buildDownloadManagerOptions(logPrefix = '下载') {
   }
 }
 
-const browserDownloadManager = new BrowserDownloadManager(buildDownloadManagerOptions('浏览器下载'))
+const verifyingThunderstoreDownloads = new Set()
+const browserDownloadManager = new BrowserDownloadManager(buildDownloadManagerOptions('浏览器下载', () =>
+  activeDownloadManager !== browserDownloadManager ? activeDownloadManager?.getOccupiedSlotCount() || 0 : 0
+))
 let activeDownloadManager = null
 let configuredDownloadEngine = ''
+let downloadQueuesScheduled = false
+
+function wakeDownloadQueues() {
+  if (downloadQueuesScheduled) return
+  downloadQueuesScheduled = true
+  setImmediate(() => {
+    downloadQueuesScheduled = false
+    browserDownloadManager.processNext()
+    if (activeDownloadManager !== browserDownloadManager) activeDownloadManager?.processNext()
+  })
+}
 
 function activateBrowserDownloadManager(reason = '', pendingTasks = []) {
   activeDownloadManager = browserDownloadManager
@@ -1062,7 +1099,7 @@ function activateBrowserDownloadManager(reason = '', pendingTasks = []) {
 
 function createAria2DownloadManager(requestedEngine = normalizeDownloadEngine()) {
   return new Aria2DownloadManager({
-    ...buildDownloadManagerOptions('aria2 下载'),
+    ...buildDownloadManagerOptions('aria2 下载', () => browserDownloadManager.getOccupiedSlotCount()),
     onEngineFailed(error, pendingTasks = []) {
       configuredDownloadEngine = requestedEngine
       activateBrowserDownloadManager(
@@ -1082,35 +1119,18 @@ function resolveConfiguredDownloadEngine(settings = null) {
 }
 
 function getActiveDownloadManagerTaskCount() {
-  if (!activeDownloadManager) {
-    return 0
-  }
-
-  const occupiedCount =
-    typeof activeDownloadManager.getOccupiedSlotCount === 'function'
-      ? activeDownloadManager.getOccupiedSlotCount()
-      : 0
-  const queuedCount = Array.isArray(activeDownloadManager.downloadQueue)
-    ? activeDownloadManager.downloadQueue.length
-    : 0
-
-  return Number(occupiedCount || 0) + Number(queuedCount || 0)
+  return [...new Set([activeDownloadManager, browserDownloadManager])].filter(Boolean)
+    .reduce((total, manager) => total + manager.getOccupiedSlotCount() + manager.downloadQueue.length, 0)
 }
 
 export function hasActiveThunderstoreDownloadTasks() {
-  if (!activeDownloadManager) return false
-  const queuedTasks = Array.isArray(activeDownloadManager.downloadQueue)
-    ? activeDownloadManager.downloadQueue
-    : []
-  const activeTasks =
-    activeDownloadManager.activeDownloads instanceof Map
-      ? Array.from(activeDownloadManager.activeDownloads.values()).map((item) => item?.task)
-      : []
-  if ([...queuedTasks, ...activeTasks].some((task) => isThunderstoreDownloadTask(task))) {
-    return true
-  }
-  // preparingTaskIds 阶段暂时取不到完整任务；路径切换是全局操作，保守阻断该短暂窗口。
-  return Number(activeDownloadManager.preparingTaskIds?.size || 0) > 0
+  if (verifyingThunderstoreDownloads.size || browserDownloadManager.preparingTaskIds.size) return true
+  return [
+    ...browserDownloadManager.downloadQueue,
+    ...browserDownloadManager.readyTaskQueue,
+    ...browserDownloadManager.launchingTasks,
+    ...Array.from(browserDownloadManager.activeDownloads.values(), item => item.task)
+  ].some(isThunderstoreDownloadTask)
 }
 
 function destroyActiveDownloadManager() {
@@ -1222,13 +1242,8 @@ export function addTasksToQueue(event, task) {
     notifyDownloadStatus({ ...task, eventRef: event }, DOWNLOAD_STATUS.FAILED, retiredFailure.message)
     return retiredFailure
   }
-  if (isThunderstoreDownloadTask(task) && isThunderstoreStorageMigrationActive()) {
-    notifyDownloadStatus(task, DOWNLOAD_STATUS.FAILED, 'Thunderstore 文件正在迁移，请稍后重试')
-    return
-  }
   initDownloadManager()
   syncDownloadManagerConcurrency()
-  const downloadManager = resolveDownloadManager()
 
   const newTask = {
     ...task,
@@ -1239,23 +1254,44 @@ export function addTasksToQueue(event, task) {
     newTask.id = `task-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`
   }
 
-  downloadManager.addTask(newTask)
+  if (isThunderstoreDownloadTask(newTask)) {
+    if (isThunderstoreStorageMigrationActive()) {
+      notifyDownloadStatus(newTask, DOWNLOAD_STATUS.FAILED, nativeText('thunderstoreStorageMigrating'))
+      return
+    }
+    try {
+      newTask.download_url = assertThunderstoreDownloadUrl(newTask.download_url)
+      newTask.download_url_candidates = [newTask.download_url]
+    } catch (error) {
+      notifyDownloadStatus(newTask, DOWNLOAD_STATUS.FAILED, error.message)
+      return
+    }
+    // Thunderstore 的入口和 CDN 跳转都需要遵循 Chromium 的系统代理与 PAC 规则。
+    browserDownloadManager.addTask(newTask)
+    return
+  }
+  resolveDownloadManager().addTask(newTask)
 }
 
 export async function removeDownloadTask(event, id) {
   initDownloadManager()
   const downloadManager = resolveDownloadManager()
 
-  const result = downloadManager.removeTask(id)
+  let result = browserDownloadManager.removeTask(id)
+  if ((!result.handled || result.type === 'completed') && downloadManager !== browserDownloadManager) {
+    const activeResult = downloadManager.removeTask(id)
+    if (activeResult.handled) result = activeResult
+  }
   if (!result.handled) {
     notifyDownloadStatus({ id, eventRef: event }, DOWNLOAD_STATUS.FAILED, '任务不存在')
     return
   }
 
-  if (result.type === 'queued') {
+  if (result.type === 'queued' || result.type === 'ready') {
     notifyModDownloadFailed(result.task)
     removeBrowserDownloadArtifacts(result.task.finalFilePath)
     notifyDownloadStatus(result.task, DOWNLOAD_STATUS.CANCELED, '任务已取消')
+    wakeDownloadQueues()
     return
   }
 

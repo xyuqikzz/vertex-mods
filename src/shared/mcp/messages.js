@@ -4,6 +4,53 @@ import { mcpAgentMessages } from './agent-messages.js'
 
 export const mcpMessages = {
   'zh-CN': {
+    management: {
+      existing: '原有文件',
+      on: '启用',
+      off: '禁用',
+      profile: '当前配置 {profile}',
+      files: '预计新增 {add} 个文件，覆盖 {overwrite} 个，移除 {remove} 个。',
+      paths: '查看文件及变更前后的模组编号（最多 100 条）',
+      missing: '其中 {count} 个模组的文件记录不完整，下列统计只包含可核对的文件。',
+      completed: '已完成',
+      applying: '执行中',
+      failed: '失败',
+      restored: '已恢复',
+      fileRecovery: '部分部署文件仍需恢复，请在任务中心查看部署记录。',
+      restore_failed: '恢复失败',
+      recovery: '可用此操作编号请求恢复原配置。',
+      steps: '逐项结果'
+    },
+    recovery: {
+      copy: '复制诊断请求',
+      copied: '已复制',
+      request:
+        '请在 Vertex 打开游戏 {gameId} 的工作区，用 vertex_install_failure_diagnose 读取我分享的任务 {taskRef}。仅对规则原因预演并提交草案，请等我审核。',
+      title: '安装失败诊断与规则草案',
+      inspect: '查看可分享的诊断证据',
+      evidence: '查看脱敏证据',
+      recipient: '选择一个 MCP 连接',
+      share: '仅分享此任务（30 分钟）',
+      noClient: '当前游戏没有可接收此任务的 MCP 连接。',
+      shared: '已授权 {client} 读取此任务。',
+      revoke: '撤回分享',
+      draft: '{client} 的修正规则草案',
+      draftStatus: '草案状态：{status}',
+      local: '内置 AI',
+      save: '保存已预演的规则',
+      confirm: '将这份草案保存为当前游戏的本地规则？',
+      prompt: '请根据下方已脱敏的证据诊断选中的安装任务 {id}。',
+      promptPatch: '证据有省略或脱敏。使用 rulePatch.add 添加一条有唯一 id 的规则，或用 rulePatch.id 和 rulePatch.set 修改该规则已显示的 match、source、target 或 routes 字段。用原样本验证这条规则。',
+      promptRule:
+        '先核对归档和现有规则，保留其他模组的规则。仅在证据充分时把完整修正规则传给 vertex.install.rule.match_preview。说明预演的文件去向，将保存和重试交给用户。',
+      promptOther: '说明失败原因和下一步。当前证据不足以生成规则草案。',
+      category: {
+        rule: '失败与安装规则有关。可检查归档并预演修正。',
+        download: '下载或授权失败，请先恢复下载。',
+        unsupported: '归档内容不支持自动安装，请查看作者说明。',
+        other: '当前证据没有定位到规则问题，请先检查诊断。'
+      }
+    },
     page: {
       description:
         '让 Claude Code、Codex 等本机智能体帮你找模组、装模组。所有改动都要你在 Vertex 里批准。',
@@ -47,6 +94,9 @@ export const mcpMessages = {
       revokeConfirm: '撤销连接'
     },
     capabilities: {
+      manage: '管理已安装模组',
+      manageShort: '模组管理',
+      manageHint: '逐次审批模组启停、优先级排序和配置切换。',
       query: '查询',
       install: '安装模组',
       rules: '编写规则',
@@ -80,6 +130,11 @@ export const mcpMessages = {
       onlyFailed: '只看失败'
     },
     toolNames: {
+      profile_list: '列出配置方案',
+      mod_set_enabled: '切换模组启用状态',
+      mod_reorder: '调整模组优先级',
+      profile_switch: '切换配置方案',
+      profile_restore: '恢复配置方案',
       status: '读取连接状态',
       workspace_open: '打开会话',
       workspace_close: '关闭会话',
@@ -234,6 +289,14 @@ export const mcpMessages = {
       closeWarning: '还没有复制发给智能体的话。关闭后可以在连接的“查看接入方式”里重新生成。'
     },
     approval: {
+      configFields: '配置字段变更（{count} 项）',
+      privateValue: '已隐藏的值',
+      shownFiles: '已列出 {shown} / {total} 个变更路径。',
+      intermediateFile: '切换过程涉及',
+      fieldBase: { game: '游戏目录', user: '用户目录', local_appdata: '本地应用数据', roaming_appdata: '漫游应用数据', download: '下载目录' },
+      fieldAction: { set: '设置', remove: '移除', restore: '恢复原值' },
+      adoptedFiles: '登记已有同内容文件的归属，共 {count} 个。',
+      partialRule: '本次只修改下列规则字段，其余规则按本机原文保留。',
       chip: '待批准 {count}',
       pendingTitle: '{count} 个请求等你批准',
       review: '查看',
@@ -242,6 +305,10 @@ export const mcpMessages = {
       previous: '上一个',
       next: '下一个',
       title: {
+        mod_set_enabled: '{client} 请求为《{game}》切换模组启用状态',
+        mod_reorder: '{client} 请求为《{game}》调整模组优先级',
+        profile_switch: '{client} 请求为《{game}》切换配置方案',
+        profile_restore: '{client} 请求为《{game}》恢复配置方案',
         download_install: '{client} 请求在《{game}》中下载并安装模组',
         install: '{client} 请求在《{game}》中安装模组',
         followup: '{client} 请求在《{game}》中安装模组（下载后确认）',
@@ -317,6 +384,19 @@ export const mcpMessages = {
       }
     },
     errors: {
+      copy_failed: '无法复制，请重试。',
+      task_not_failed: '该任务已不存在或当前没有失败。',
+      diagnosis_unavailable: '无法获取该任务的诊断证据。',
+      rule_patch_required: '诊断证据有省略，请用 rulePatch 提交单条规则的局部修改。',
+      rule_patch_unverifiable: '无法核对该局部修改，请选择已显示的规则字段，或添加一条可以由样本验证的新规则。',
+      rule_repair_unavailable: '该任务没有可用于修正规则的失败证据和样本。',
+      sample_not_matched: '草案尚未匹配样本中的文件，请先修正规则并再次预演。',
+      profile_unavailable: '无法确定该游戏的本地配置，请在主窗口核对。',
+      order_incomplete: '排序需要同一来源和配置的全部模组编号，每项只能出现一次。',
+      thunderstore_file_conflict: '目标位置存在不同内容的同名文件，请先在模组管理中处理冲突。',
+      reorder_unsupported: '此来源使用独立部署方式，不支持统一优先级排序。',
+      management_failed: '模组操作未完成，请查看逐项结果和当前状态。',
+      recovery_unavailable: '此操作没有可恢复的配置变更。',
       download_pending: '文件尚未下载完成，请先查询下载任务状态。',
       download_failed: '下载没有完成，请查看任务详情。',
       install_failed: '安装没有完成，请用 vertex_install_failure_diagnose 查看原因。',
@@ -352,6 +432,55 @@ export const mcpMessages = {
     }
   },
   'en-US': {
+    management: {
+      existing: 'Existing file',
+      on: 'Enabled',
+      off: 'Disabled',
+      profile: 'Current profile {profile}',
+      files: 'Expected file changes: {add} additions, {overwrite} replacements, {remove} removals.',
+      paths: 'Show paths and previous and new mod IDs (up to 100)',
+      missing: 'File records are incomplete for {count} mods. Counts include only verified paths.',
+      completed: 'Completed',
+      applying: 'Applying',
+      failed: 'Failed',
+      restored: 'Restored',
+      fileRecovery:
+        'Some deployed files still need recovery. Check the deployment record in the task center.',
+      restore_failed: 'Restore failed',
+      recovery: 'Use this operation ID to request restoration of the previous profile.',
+      steps: 'Per-mod results'
+    },
+    recovery: {
+      copy: 'Copy diagnostic request',
+      copied: 'Copied',
+      request:
+        'Open a Vertex workspace for game {gameId}. Call vertex_install_failure_diagnose for my shared task {taskRef}. Only preview and submit a draft for a rule failure, then wait for my review.',
+      title: 'Failure diagnosis and rule drafts',
+      inspect: 'Review evidence for sharing',
+      evidence: 'Show redacted evidence',
+      recipient: 'Select one MCP connection',
+      share: 'Share this task for 30 minutes',
+      noClient: 'No MCP connection has access to this game.',
+      shared: '{client} can read this task.',
+      revoke: 'Revoke access',
+      draft: 'Repair draft from {client}',
+      draftStatus: 'Draft status: {status}',
+      local: 'Built-in AI',
+      save: 'Save previewed rule',
+      confirm: 'Save this draft as the local rule for this game?',
+      prompt: 'Diagnose the selected installation task {id} using the redacted evidence below.',
+      promptPatch: 'Some evidence was omitted or redacted. Use rulePatch.add for one new rule with a unique ID, or rulePatch.id and rulePatch.set to edit visible match, source, target or routes fields. Verify that rule with the original sample.',
+      promptRule:
+        'Inspect the archive and current rules. Preserve rules for other mods. When supported by the evidence, submit the complete proposed rule to vertex.install.rule.match_preview. Explain the previewed destinations and leave saving and retrying to the user.',
+      promptOther: 'Explain the cause and next step. The evidence does not justify a rule draft.',
+      category: {
+        rule: 'The failure involves an installation rule. Inspect the archive and preview a correction.',
+        download: 'Download or authorization failed. Resolve the download first.',
+        unsupported:
+          'This package does not support automatic installation. Consult the author’s instructions.',
+        other: 'The evidence does not identify a rule failure. Review the diagnosis first.'
+      }
+    },
     page: {
       description:
         'Let local agents like Claude Code and Codex find and install mods for you. Every change needs your approval in Vertex.',
@@ -396,6 +525,9 @@ export const mcpMessages = {
       revokeConfirm: 'Revoke connection'
     },
     capabilities: {
+      manage: 'Manage installed mods',
+      manageShort: 'Mod management',
+      manageHint: 'Review each enable, disable, reorder, or profile change in Vertex.',
       query: 'Query',
       install: 'Install mods',
       rules: 'Write rules',
@@ -430,6 +562,11 @@ export const mcpMessages = {
       onlyFailed: 'Failures only'
     },
     toolNames: {
+      profile_list: 'List profiles',
+      mod_set_enabled: 'Change mod state',
+      mod_reorder: 'Reorder mods',
+      profile_switch: 'Switch profile',
+      profile_restore: 'Restore profile',
       status: 'Read connection status',
       workspace_open: 'Open session',
       workspace_close: 'Close session',
@@ -592,6 +729,14 @@ export const mcpMessages = {
         'You have not copied the message for the agent. You can generate a new one later with "Show setup" on the connection.'
     },
     approval: {
+      configFields: 'Configuration field changes ({count})',
+      privateValue: 'Hidden value',
+      shownFiles: 'Showing {shown} of {total} changed paths.',
+      intermediateFile: 'Changed during the transition',
+      fieldBase: { game: 'Game directory', user: 'User directory', local_appdata: 'Local application data', roaming_appdata: 'Roaming application data', download: 'Download directory' },
+      fieldAction: { set: 'Set', remove: 'Remove', restore: 'Restore original value' },
+      adoptedFiles: 'Take ownership of {count} existing files with identical contents.',
+      partialRule: 'Only the rule fields shown here will change. Other rules are preserved.',
       chip: '{count} to approve',
       pendingTitle: '{count} requests waiting for your approval',
       review: 'Review',
@@ -600,6 +745,10 @@ export const mcpMessages = {
       previous: 'Previous',
       next: 'Next',
       title: {
+        mod_set_enabled: '{client} requests “Change mod state” for {game}',
+        mod_reorder: '{client} requests “Reorder mods” for {game}',
+        profile_switch: '{client} requests “Switch profile” for {game}',
+        profile_restore: '{client} requests “Restore profile” for {game}',
         download_install: '{client} wants to download and install a mod in {game}',
         install: '{client} wants to install a mod in {game}',
         followup: '{client} wants to install a mod in {game} (after download)',
@@ -678,6 +827,23 @@ export const mcpMessages = {
       }
     },
     errors: {
+      copy_failed: 'Could not copy. Try again.',
+      task_not_failed: 'This task is missing or no longer failed.',
+      diagnosis_unavailable: 'Could not load diagnostic evidence for this task.',
+      rule_patch_required: 'Recovery evidence is incomplete. Submit a targeted rulePatch.',
+      rule_patch_unverifiable: 'Choose a visible field or add a new rule that can be verified against the sample.',
+      rule_repair_unavailable: 'This task has no eligible rule failure and archive sample.',
+      sample_not_matched:
+        'The draft did not match files in the sample. Revise it and preview again.',
+      profile_unavailable: 'Could not resolve this game’s profile. Check it in the main window.',
+      order_incomplete: 'Provide every mod ID in the source and profile exactly once.',
+      thunderstore_file_conflict:
+        'A different file already occupies the target. Resolve the conflict in mod management first.',
+      reorder_unsupported:
+        'This source uses a separate deployment system and does not support shared priority ordering.',
+      management_failed:
+        'The mod operation did not complete. Review its results and current state.',
+      recovery_unavailable: 'There are no recoverable profile changes for this operation.',
       download_pending: 'The file has not finished downloading. Check the download task first.',
       download_failed: 'The download did not finish. Check the task details.',
       install_failed:

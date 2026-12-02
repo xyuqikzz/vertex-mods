@@ -1,7 +1,14 @@
+import { createInstallPlan as createStandardInstallPlan } from '../ipc/game/standard/contracts.js'
+import { assertLockedMcpInstall } from './mcp/installGuard.js'
+import { cleanupManagedStaging, hasLiveManifestReference, managedStagingRoots } from './deployment/managedStagingCleanup.js'
+import { appendRecoveryFailure, deploymentOutcome } from './deployment/installRecovery.js'
+import { nativeText } from './uiLanguage.js'
+import { hasInstalledFileEvidence } from './deployment/installedFileEvidence.js'
+import { resolveInstallRulePlanFromMetadata } from '../ipc/game/installRulePlatform.js'
 import { toSafeNumber } from '../../shared/utils/values.js'
-import { runModPriorityTransaction } from './modPriorityTransaction.js'
+import { runModPriorityTransaction } from './deployment/modPriorityTransaction.js'
 import { inspectPackageInstallability } from './packageInstallability.js'
-import { transitionManagedConfigs, recoverManagedConfigOwners } from '../ipc/game/install-engine/managedConfigJournal.js'
+import { transitionManagedConfigs, recoverManagedConfigOwners, inspectManagedConfigTransition } from '../ipc/game/install-engine/managedConfigJournal.js'
 // 安装、更新、启停和卸载业务服务。event 参数是受限通知端口，不是 Electron 原始事件。
 // 预检缓存、锁和回滚仍由本服务及既有安装引擎统一管理，接入层不得复制状态。
 import { isLegacyManifestOnlyRecord } from '../../shared/sources/retired-source-policy.js'
@@ -18,12 +25,12 @@ import { scanExecutablesInDirectoryByNodeApi } from '../api/file/index.js'
 import { scanDriveByFilename } from '../ipc/game/scanDrive.js'
 import path from 'path'
 import { dbUninstallMod, deleteBackupData, getAllModDataByAppId, getBackupData, getBackupDataByPath, getModByData, getModDataById, insertBackupData, insertMod, updateModActiveState, updateModSourceLockState } from '../db/mods/mods.js'
-import { inspectModSourceLock, lockModSource } from './modSourceFileLock.js'
-import { ensureModSourcesWritableForMutation, prepareModSourcesForBulkMutation, sortModsForBulkMutation } from './modSourceMutationGuard.js'
+import { inspectModSourceLock, lockModSource } from './deployment/modSourceFileLock.js'
+import { ensureModSourcesWritableForMutation, prepareModSourcesForBulkMutation, sortModsForBulkMutation } from './deployment/modSourceMutationGuard.js'
 import userPath from '../initPath.js'
 import fs from 'fs-extra'
 import { getGameDataByAppId, getModListByAppIdSql, queryServerModInstallStatus, repairUnscopedModProfileBySourceSql, updateGameServerModTypeByAppId, updateServerPath, deleteGameById } from '../db/games/game.js'
-import { getModDeployScopeById, updateModPriorityOrders } from '../db/mods/modDeployment.js'
+import { getModDeployScopeById, resolveModDeployDomain, updateModDeployTransaction, updateModPriorityOrders } from '../db/mods/modDeployment.js'
 import { deleteDownloadRecordsByFilePath } from '../db/files/download.js'
 import { insertFile } from '../db/files/files.js'
 import { registerModSourceAssetForInstalledMod, releaseOwner as releaseManagedFileOwner } from './managed-files/service.js'
@@ -62,8 +69,7 @@ import { INSTALL_FLOW_CONFIG } from '../../shared/installation/install-flow-conf
 import { formatInstallFailureMessage } from '../../shared/installation/install-flow-message.js'
 import { STANDARD_METADATA_SCHEMA_VERSION } from '../ipc/game/standard/constants.js'
 import { replaceModById, restoreModRecordSnapshot, restoreDeletedModRecordSnapshot } from '../db/mods/mods.js'
-import { runModUpdateTransaction } from './modUpdateTransaction.js'
-import { isRealPathInside } from '../ipc/game/install-engine/pathSafety.js'
+import { runModUpdateTransaction } from './deployment/modUpdateTransaction.js'
 
 
 const INSTALL_RULE_RUNNABLE_FILE_EXTENSIONS = new Set(['.exe', '.bat'])
@@ -118,46 +124,26 @@ async function requestLifecycleAuthorization(deployPlan = {}, postInstallSteps =
  *
  * 传统路径：撤销已部署文件（undeploy）；安全路径：删除悬挂 mod 记录，必要时按范围重协调以回收已落盘文件。
  */
-async function rollbackInstallArtifacts({
-  useSafeDeployReconcile = false,
-  traditionalDeployed = false,
-  reconcileApplied = false,
-  deploySourceRoot = '',
-  deployTargetRoot = '',
-  insertedModId = 0
-} = {}) {
-  // 安全路径下若 reconcile 已成功落盘，需先捕获部署范围，删除记录后再按范围回收孤立文件。
-  let safeScope = null
-  if (useSafeDeployReconcile && reconcileApplied && insertedModId) {
-    try {
-      safeScope = getModDeployScopeById(insertedModId)
-    } catch (error) {
-      console.error('[install-rollback] 获取部署范围失败', error?.message || error)
+async function rollbackInstallArtifacts(error, {
+  traditionalDeployed, reconcileApplied, deploySourceRoot, deployTargetRoot, insertedModId, scopeLockToken
+}) {
+  // Keep the record and its staging available whenever the filesystem journal still needs repair.
+  if (error.needRecovery) return
+  try {
+    if (traditionalDeployed && !await StagingManager.undeploy(deploySourceRoot, deployTargetRoot))
+      throw new Error(nativeText('installPlanSourceInvalid', { path: deploySourceRoot }))
+    if (reconcileApplied) {
+      const scope = getModDeployScopeById(insertedModId)
+      if (!scope) throw new Error(nativeText('installPlanSourceInvalid', { path: deployTargetRoot }))
+      // Keep the original boundary record until the ledger has restored all its targets.
+      dbInstance.run('UPDATE mods SET is_active=0, install_state=0 WHERE id=?', [insertedModId])
+      const result = await reconcileDeploy({ scope, scopeLockToken, mode: 'incremental', reason: 'install_rollback' })
+      if (!result?.success) throw Object.assign(new Error(result?.message), result)
     }
-  }
-
-  if (insertedModId) {
-    try {
-      dbUninstallMod(insertedModId)
-    } catch (error) {
-      console.error('[install-rollback] 删除悬挂 mod 记录失败', error?.message || error)
-    }
-  }
-
-  if (traditionalDeployed && deploySourceRoot && deployTargetRoot) {
-    try {
-      await StagingManager.undeploy(deploySourceRoot, deployTargetRoot)
-    } catch (error) {
-      console.error('[install-rollback] 撤销传统部署失败', error?.message || error)
-    }
-  }
-
-  if (safeScope) {
-    try {
-      await reconcileDeploy({ scope: safeScope, mode: 'incremental', reason: 'install_rollback' })
-    } catch (error) {
-      console.error('[install-rollback] 安全部署回收失败', error?.message || error)
-    }
+    if (insertedModId) dbUninstallMod(insertedModId)
+    if ((traditionalDeployed || reconcileApplied) && error.status !== 'failed') error.rollbackComplete = true
+  } catch (failure) {
+    appendRecoveryFailure(error, 'install_artifacts', failure, deploySourceRoot)
   }
 }
 
@@ -365,7 +351,7 @@ function doesDependencyReferenceMatchMod(dependency = {}, mod = {}) {
   return dependencyFileId <= 0 || targetFileId <= 0 || dependencyFileId === targetFileId
 }
 
-function resolveInstalledDependencyMods(mod = {}) {
+export function resolveInstalledDependencyMods(mod = {}) {
   if (!mod?.id || !mod?.game_id) {
     return []
   }
@@ -570,7 +556,7 @@ function isUnifiedDeployManagedMod(mod = {}, metadata = null) {
     .trim()
     .toLowerCase()
   return (
-    getModFeatureFlags().enablePriorityReconcile &&
+    (getModFeatureFlags().enablePriorityReconcile || resolveInstallRulePlanFromMetadata(meta, null) !== null) &&
     source &&
     source !== 'thunderstore' &&
     installModel !== 'legacy' &&
@@ -1269,7 +1255,8 @@ function resolveModLifecycleExecutionContext(mod = {}, metadata = {}) {
     sourceType: safeMetadata?.sourceType || mod?.source
   })
   const appId = Number(mod?.game_id || mod?.appid || 0)
-  const game = appId > 0 ? getGameDataByAppId(appId, sourceMeta) : null
+  const game = mod.game_id ? dbInstance.get('SELECT * FROM games WHERE id=?', [mod.game_id]) :
+    appId > 0 ? getGameDataByAppId(appId, sourceMeta) : null
   const installRulePlan = normalizeStoredInstallRulePlan(safeMetadata)
 
   return {
@@ -1350,15 +1337,27 @@ function getRulePlanningState(game, data, sourceMeta, endpointType, previousMod)
 
 // Read the same ownership/dependency scope for diagnostics as for installation.
 // Consumers still run their own plan and cannot turn this context into an authorization.
-export function getInstallRulePlanningContext(data = {}, installRule = data.installRule || {}) {
+export function getInstallRulePlanningContext(data = {}, installRule = data.installRule || {}, expectedGameId = 0) {
   const sourceMeta = buildModSourceMeta(data)
   const game = getGameDataByAppId(Number(data.appid || data.appId || 0), sourceMeta)
   if (!game) throw new Error('任务关联的游戏记录不存在，请刷新安装上下文')
+  if (expectedGameId && Number(game.id) !== Number(expectedGameId)) {
+    throw Object.assign(new Error('permission_denied'), { code: 'permission_denied' })
+  }
   const endpointType = Number(data.endpointType || data.endpoint_type || 0)
   const gameRoot = endpointType === 0 ? resolveClientGameRoot(game, installRule) : String(data.gameRoot || data.gameRootPath || '').trim()
   if (!gameRoot) throw new Error('任务缺少对应端点的安装根目录，请重新预检')
   return { ...getRulePlanningState(game, data, sourceMeta, endpointType), data, sourceMeta,
     source: sourceMeta.source, gameRoot }
+}
+
+export async function inspectModConfigTransition(mod, active) {
+  const metadata = parseJsonObjectSafe(mod.metadata_json)
+  const patches = getManagedConfigPatches(metadata)
+  if (!patches.length) return { evidence: [], changes: [], restores: [] }
+  return inspectManagedConfigTransition(patches, resolveModLifecycleExecutionContext(mod, metadata).gameRoot, {
+    journalRoot: path.join(userPath, 'install-config-journals'), owner: metadata.managedConfigOwner, active
+  })
 }
 
 async function beginModConfigTransition(mod, active) {
@@ -1403,6 +1402,26 @@ function resolveClientGameRoot(game = {}, installRule = null) {
     useExeParentFallback: false
   })
   return resolved.rootPath || getParentPath(clientExePath) || ''
+}
+
+async function cleanupInstalledModStaging(record, directory) {
+  const game = dbInstance.get('SELECT * FROM games WHERE id=?', [record.game_id])
+  const gameDirectories = [game?.client_root_path, game?.server_root_path,
+    ...[game?.client_exe_path, game?.server_exe_path].filter(Boolean).map((exe) => path.dirname(exe))]
+  const meta = parseJsonObjectSafe(record.metadata_json)
+  const registeredGameDirs = dbInstance.all('SELECT client_root_path, client_exe_path, server_exe_path FROM games')
+    .flatMap((g) => [g.client_root_path, ...[g.client_exe_path, g.server_exe_path].filter(Boolean).map((exe) => path.dirname(exe))])
+  return cleanupManagedStaging({
+    record, directory, roots: managedStagingRoots(game, gameDirectories, (dir) => StagingManager.getWorkspaceRootPath(dir),
+      store.getStore('systemConfig.settings.downloadPath')),
+    protectedPaths: [...registeredGameDirs, ...gameDirectories, resolveInstallRulePlanFromMetadata(meta).targetRoot, record.target_path, meta.targetPath, record.archive_path, meta.archivePath],
+    readRecords: () => dbInstance.all('SELECT id, is_active, install_model, staging_path, source_root_path, target_path, archive_path, metadata_json FROM mods'),
+    hasManifestReference: (candidate) => hasLiveManifestReference(dbInstance, candidate),
+    relock: async (other) => {
+      const locked = await lockModSource(other)
+      updateModSourceLockState(other.id, locked.success ? 'locked' : 'repair_required')
+    }
+  })
 }
 
 function resolveManagedWorkspaceRootFromPath(targetPath = '') {
@@ -2365,6 +2384,12 @@ async function installModsExecuteV2(event, filePath, data, iType) {
       rawMessage: returnData.rawErrorMsg,
       code: String(context?.code || context?.errorCode || '').trim(),
       needRecovery: context?.needRecovery === true,
+      status: context.status,
+      rollbackComplete: context.rollbackComplete,
+      rollbackFailures: context.rollbackFailures,
+      recoveryPath: context.recoveryPath,
+      transactionId: context.transactionId,
+      sessionId: context.sessionId,
       stage: String(context?.stage || context?.failureStage || '').trim(),
       modId: Number(context?.modId || 0),
       modName: String(context?.modName || '').trim(),
@@ -2375,7 +2400,8 @@ async function installModsExecuteV2(event, filePath, data, iType) {
       taskType,
       installPlan: getLastResolvedInstallPlan(),
       installPlans: resolvedInstallPlans,
-      reconcileResult: getLastDeployReconcileResult(),
+      reconcileResult: context.transactionId
+        ? deployReconcileResults.find((r) => r.transactionId === context.transactionId) : null,
       reconcileResults: deployReconcileResults
     }
   }
@@ -2385,6 +2411,9 @@ async function installModsExecuteV2(event, filePath, data, iType) {
     if (!game) {
       return failResult('无法找到安装路径')
     }
+
+    if (data.localGameInstallationId && Number(data.localGameInstallationId) !== Number(game.id))
+      return failResult(nativeText('installGameChanged'), true, { code: 'install_game_changed' })
 
     const { is_server_installed, server_install_mod_type, client_exe_path, server_exe_path } = game
 
@@ -2473,7 +2502,15 @@ async function installModsExecuteV2(event, filePath, data, iType) {
         if (collision) throw new Error('已有安装记录，更新必须明确指定旧记录，请刷新后重试')
       }
 
-      if (modByData && !previousLocalModId && !isUp && Number(modByData.is_active ?? 1) === 1) {
+      if (modByData && !previousLocalModId && !isUp && deferActivation && Number(modByData.is_active) === 1)
+        return failResult(nativeText('installDeferredAlreadyActive'), true, { code: 'deferred_install_already_active' })
+
+      if (modByData && !previousLocalModId && !isUp && Number(modByData.is_active) === 1 &&
+          Number(modByData.game_id) === Number(game.id) && Number(modByData.endpoint_type) === int &&
+          String(modByData.source).toLowerCase() === String(sourceMeta.source).toLowerCase() &&
+          String(modByData.profile_name || 'default').toLowerCase() === profileName.toLowerCase() &&
+          (version || modVersion) && String(modByData.version || modByData.mod_version) === String(version || modVersion) &&
+          hasInstalledFileEvidence(modByData, !!data.sourceModpackInstanceId)) {
         continue
       }
 
@@ -2631,7 +2668,7 @@ async function installModsExecuteV2(event, filePath, data, iType) {
         }
       }
 
-      const useSafeDeployReconcile = getModFeatureFlags().enablePriorityReconcile
+      const useSafeDeployReconcile = getModFeatureFlags().enablePriorityReconcile || Array.isArray(deployPlan?.operations)
       const previousMetadata = parseJsonObjectSafe(modByData?.metadata_json)
       metadata_json.managedConfigOwner = previousMetadata.managedConfigOwner || uuidv4()
       let managedConfigTransition = null
@@ -2648,9 +2685,13 @@ async function installModsExecuteV2(event, filePath, data, iType) {
         return failResult(`生命周期命令动作未获授权（${lifecycleAuth.reason}），安装已中止`)
       }
       let savedMod = null
-      const validatePlanningState = () => assertSourceInstallPlanCurrent(deployPlan, gameRoot, {
-        data, ...getRulePlanningState(game, { ...data, profileName }, sourceMeta, int, modByData)
-      })
+      const validatePlanningState = async () => {
+        await assertLockedMcpInstall(() => createStandardInstallPlan(normalizeResolvedNexusInstallPlan(deployPlan) || {}), game.id, dbInstance)
+        await assertSourceInstallPlanCurrent(deployPlan, gameRoot, {
+          data, ...getRulePlanningState(game, { ...data, profileName }, sourceMeta, int, modByData)
+        })
+      }
+      let itemReconcile = null
       const commitInstall = async (scopeLockToken) => {
         if (!modByData) await validatePlanningState()
         if (!useSafeDeployReconcile && isRuleManagedSource && activate) {
@@ -2784,19 +2825,15 @@ async function installModsExecuteV2(event, filePath, data, iType) {
             installState: activate ? 1 : 0
           }
 
-          if (modByData) replaceModById(modByData, modData, { replaceSourceModKey: previousLocalModId > 0 })
-          else await insertMod(modData)
-          savedMod = modByData
-            ? dbInstance.get('SELECT * FROM mods WHERE id = ?', [modByData.id])
-            : getModByData({
-                game_id: appid,
-                mod_id: modId,
-                option_id: id,
-                endpoint_type: int,
-                profileName,
-                sourceMeta
-              })
-          insertedModId = savedMod?.id || 0
+          if (modByData) {
+            replaceModById(modByData, modData, { replaceSourceModKey: previousLocalModId > 0 })
+            savedMod = dbInstance.get('SELECT * FROM mods WHERE id=?', [modByData.id])
+          } else {
+            // Capture the exact inserted row even if the subsequent read or deployment fails.
+            const inserted = await insertMod(modData, { upsert: false })
+            insertedModId = Number(inserted.lastInsertRowid)
+            savedMod = dbInstance.get('SELECT * FROM mods WHERE id=?', [insertedModId])
+          }
           if (useSafeDeployReconcile && !savedMod?.id && activate) {
             throw new Error('安装记录写入后未找到对应模组，无法执行安全部署重建')
           }
@@ -2808,6 +2845,7 @@ async function installModsExecuteV2(event, filePath, data, iType) {
               reason: 'install_mod',
               scopeLockToken
             })
+            itemReconcile = reconcileResult
             deployReconcileResults.push(reconcileResult)
             if (!reconcileResult?.success) {
               throw Object.assign(
@@ -2833,19 +2871,19 @@ async function installModsExecuteV2(event, filePath, data, iType) {
             })
           }
         } catch (commitError) {
-          try { await rollbackLifecycleReceipts(lifecycleReceipts) } catch (recoveryError) { commitError.needRecovery = true; commitError.message += `；${recoveryError.message}` }
+          try { await rollbackLifecycleReceipts(lifecycleReceipts) } catch (recoveryError) { appendRecoveryFailure(commitError, 'lifecycle', recoveryError, deploySourceRoot) }
           // Release fields while their deployed base files still exist, before file rollback.
           try {
             await managedConfigTransition?.rollback()
             managedConfigTransition = null
           } catch (recoveryError) {
-            commitError.needRecovery = true
-            commitError.message += `；${recoveryError.message}`
+            appendRecoveryFailure(commitError, 'managed_config', recoveryError, deploySourceRoot)
           }
           // 更新事务负责恢复旧记录及文件，不能按首次安装逻辑删除同一个记录 ID。
           if (modByData) throw commitError
-          await rollbackInstallArtifacts({
-            useSafeDeployReconcile,
+          if (insertedModId) commitError.modId ||= insertedModId
+          await rollbackInstallArtifacts(commitError, {
+            scopeLockToken,
             traditionalDeployed,
             reconcileApplied,
             deploySourceRoot,
@@ -2881,44 +2919,7 @@ async function installModsExecuteV2(event, filePath, data, iType) {
               },
               reconcile: reconcileDeploy,
               undeploy: (source, target) => StagingManager.undeploy(source, target),
-              cleanupStaging: async (oldPath) => {
-                const oldMeta = parseJsonObjectSafe(modByData.metadata_json)
-                const stagingRoot =
-                  oldMeta.storageContext?.stagingRoot ||
-                  path.join(StagingManager.getWorkspaceRootPath(gameRoot), 'staging', String(appid))
-                const resolvedOldPath = path.resolve(oldPath)
-                if (
-                  resolvedOldPath === path.resolve(stagingRoot) ||
-                  !isPathInsideOrEqual(stagingRoot, resolvedOldPath) ||
-                  !isRealPathInside(stagingRoot, resolvedOldPath)
-                )
-                  return
-                const shared = dbInstance
-                  .all('SELECT * FROM mods WHERE id <> ?', [
-                    modByData.id
-                  ])
-                  .filter((record) => {
-                    const otherPath = String(
-                      parseJsonObjectSafe(record.metadata_json).stagingPath ||
-                        record.staging_path ||
-                        ''
-                    ).trim()
-                    return (
-                      otherPath &&
-                      (isPathInsideOrEqual(resolvedOldPath, otherPath) ||
-                        isPathInsideOrEqual(otherPath, resolvedOldPath))
-                    )
-                  })
-                if (shared.length) {
-                  for (const record of shared.filter((item) => Number(item.is_active) === 1)) {
-                    const locked = await lockModSource(record)
-                    updateModSourceLockState(record.id, locked.success ? 'locked' : 'repair_required')
-                  }
-                  return
-                }
-                await fs.remove(oldPath)
-                await cleanupManagedEmptyParentDirs(oldPath)
-              },
+              cleanupStaging: (oldPath) => cleanupInstalledModStaging(modByData, oldPath),
               warn: (message, detail) => {
                 console.warn(message, detail)
                 try {
@@ -2929,20 +2930,56 @@ async function installModsExecuteV2(event, filePath, data, iType) {
               }
             }
           )
+        } else if (useSafeDeployReconcile) {
+          const scope = { gameId: game.id, endpointType: int, source: sourceMeta.source,
+            deployDomain: resolveModDeployDomain({ source: sourceMeta.source, sourceMeta, endpoint_type: int,
+              metadata: { ...metadata_json, sourceGameDomain: nexusDomainName || '' } }) }
+          await withDeploymentScopeMutationLocks([scope], async (token) => {
+            // Another job may have installed this identity while this archive was being prepared.
+            const added = dbInstance.get(`SELECT id FROM mods WHERE game_id=? AND endpoint_type=?
+              AND lower(COALESCE(NULLIF(profile_name,''),'default'))=? AND
+              ((lower(source)=? AND mod_id=? AND option_id=?) OR (?<>'' AND source_mod_key=?)) LIMIT 1`,
+              [game.id, int, profileName.toLowerCase(), scope.source, String(modId), String(id),
+                data.sourceModKey || '', data.sourceModKey || ''])
+            if (added) throw Object.assign(new Error(nativeText('profileSwitchStateChanged')), { code: 'install_record_changed' })
+            await commitInstall(token)
+          }, { ownerId: `install:${game.id}:${id}`, operation: 'install' })
         } else {
           await commitInstall()
         }
         await managedConfigTransition?.commit()
         await commitLifecycleReceipts(lifecycleReceipts)
       } catch (commitError) {
-        try { await rollbackLifecycleReceipts(lifecycleReceipts) } catch (recoveryError) { commitError.needRecovery = true; commitError.message += `；${recoveryError.message}` }
+        try { await rollbackLifecycleReceipts(lifecycleReceipts) } catch (recoveryError) { appendRecoveryFailure(commitError, 'lifecycle', recoveryError, deploySourceRoot) }
         try { await managedConfigTransition?.rollback() } catch (recoveryError) {
-          commitError.needRecovery = true
-          commitError.message += `；${recoveryError.message}`
+          appendRecoveryFailure(commitError, 'managed_config', recoveryError, deploySourceRoot)
         }
         // 恢复失败时保留新旧暂存，以便重新恢复，不能交给预览清理器删除。
-        if (commitError.needRecovery) pendingPreviewCleanupPathSet.delete(stagingPath)
-        return failResult(`安装提交失败: ${commitError?.message || commitError}`, true, commitError)
+        commitError.transactionId ||= itemReconcile?.transactionId
+        commitError.sessionId ||= itemReconcile?.sessionId
+        commitError.status = deploymentOutcome(commitError)
+        if (commitError.status === 'needs_repair') {
+          commitError.needRecovery = true
+          commitError.recoveryPath ||= deploySourceRoot
+          pendingPreviewCleanupPathSet.delete(stagingPath)
+        }
+        if (commitError.transactionId && commitError.status !== itemReconcile?.status) {
+          try {
+            updateModDeployTransaction(commitError.transactionId, {
+              status: commitError.status, errorCode: commitError.code, errorMessage: commitError.message,
+              result: { ...itemReconcile, ...commitError, success: false, message: commitError.message }
+            })
+          } catch (error) {
+            appendRecoveryFailure(commitError, 'transaction_receipt', error, deploySourceRoot)
+            commitError.status = 'needs_repair'
+            pendingPreviewCleanupPathSet.delete(stagingPath)
+          }
+        }
+        if (commitError.needRecovery && savedMod?.id && !modByData) {
+          try { updateModSourceLockState(savedMod.id, 'repair_required') }
+          catch (error) { appendRecoveryFailure(commitError, 'record_repair_state', error, deploySourceRoot) }
+        }
+        return failResult(nativeText('installCommitFailed', { detail: commitError?.message || String(commitError) }), true, commitError)
       }
       if (savedMod?.id) {
         try {
@@ -3388,7 +3425,7 @@ async function uninstallSpecifiedModFileInner(mod, event, id, options = {}) {
     }
   }
   dbUninstallMod(id)
-  if (getModFeatureFlags().enablePriorityReconcile && !skipDeploymentReconcile) {
+  if ((useUnifiedDeploy || getModFeatureFlags().enablePriorityReconcile) && !skipDeploymentReconcile) {
     let reconcileResult
     try {
       reconcileResult = await reconcileDeploy({ mode: 'incremental', scope: deployScope, reason: 'uninstall', scopeLockToken: options.scopeLockToken })
@@ -3434,10 +3471,7 @@ async function uninstallSpecifiedModFileInner(mod, event, id, options = {}) {
   }
 
   try {
-    if (!isLegacySource(mod.source) && meta.stagingPath) {
-      fs.rmSync(meta.stagingPath, { recursive: true, force: true })
-      await cleanupManagedEmptyParentDirs(meta.stagingPath)
-    }
+    if (!isLegacySource(mod.source)) await cleanupInstalledModStaging(mod, meta.stagingPath || mod.staging_path)
   } catch (err) {
     console.error('卸载后清理暂存目录失败:', err)
   }
@@ -3892,7 +3926,8 @@ export async function saveModPriorityOrder(event, payload = {}) {
         ids: uniqueIds,
         scopes,
         taskId: task.taskId,
-        enabled: getModFeatureFlags().enablePriorityReconcile,
+        enabled: getModFeatureFlags().enablePriorityReconcile || uniqueIds.some((id) =>
+          isUnifiedDeployManagedMod(dbInstance.get('SELECT * FROM mods WHERE id=?', [id]))),
         readPriorities: (recordIds) =>
           recordIds.map((id) =>
             dbInstance.get('SELECT id, priority_order FROM mods WHERE id = ?', [id])
@@ -4107,7 +4142,7 @@ async function executeToggleModStateInner(event, data, taskContext = {}) {
 
       updateModActiveState(id, false)
       if (
-        getModFeatureFlags().enablePriorityReconcile &&
+        (useUnifiedDeploy || getModFeatureFlags().enablePriorityReconcile) &&
         data?.skipDeploymentReconcile !== true
       ) {
         updateTask({ stage: 'verifying', progress: 80, currentTarget: '协调部署域' })
@@ -4244,7 +4279,7 @@ async function executeToggleModStateInner(event, data, taskContext = {}) {
 
       const mockEvent = { reply: (...args) => event.sender.send(...args) }
       updateModActiveState(id, true)
-      if (getModFeatureFlags().enablePriorityReconcile) {
+      if (useUnifiedDeploy || getModFeatureFlags().enablePriorityReconcile) {
         updateTask({ stage: 'verifying', progress: 80, currentTarget: '协调部署域' })
         const reconcileResult = await reconcileDeploy({
           mode: 'incremental',
@@ -4513,7 +4548,7 @@ export async function executeBulkModAction(event, payload = {}) {
 export async function removeGame(event, id) {
   try {
     if (typeof id === 'string' && id.startsWith('discovered:')) {
-      const result = removeMissingDiscoveredGame(id)
+      const result = await removeMissingDiscoveredGame(id)
       if (!result.success) return result
       getLocalGameData(event)
       return result

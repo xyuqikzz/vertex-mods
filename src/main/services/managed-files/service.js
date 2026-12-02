@@ -11,7 +11,6 @@ import { deleteFileRecordById, getAllFileRecordsDB } from '../../db/files/files.
 import {
   deleteManagedFileAssetOwnersByOwner,
   deleteManagedFileAssetById,
-  ensureManagedFileAssetTables,
   getManagedFileAssetById,
   getManagedFileAssetByPath,
   linkManagedFileAssetOwner,
@@ -495,7 +494,6 @@ async function removePlannedPath(item = {}) {
 }
 
 export async function registerAsset(asset = {}, owner = null) {
-  ensureManagedFileAssetTables()
   const filePath = toSafeText(asset.file_path || asset.filePath)
   if (!filePath) {
     throw new Error('缺少资产文件路径')
@@ -553,7 +551,6 @@ export async function registerModSourceAssetForInstalledMod(mod = {}, source = {
 }
 
 export async function previewDeleteAssets(query = {}, options = {}) {
-  ensureManagedFileAssetTables()
   const targetOptions = {
     ...options,
     rootPath: toSafeText(options.rootPath || query.rootPath)
@@ -714,7 +711,6 @@ export async function releaseOwner(owner = {}, options = {}) {
 }
 
 export async function listAssets(query = {}) {
-  ensureManagedFileAssetTables()
   const assets = listManagedFileAssets(query)
   const items = []
 
@@ -881,7 +877,6 @@ async function scanFilesUnderRoot(rootPath = '', options = {}) {
 }
 
 export async function scanOrphans(options = {}) {
-  ensureManagedFileAssetTables()
   const roots = await collectOrphanScanRoots(options)
   const knownPathSet = new Set(
     [
@@ -933,7 +928,6 @@ export async function scanOrphans(options = {}) {
 }
 
 export async function reconcileAssets(query = {}) {
-  ensureManagedFileAssetTables()
   const assets = listManagedFileAssets({
     ...query,
     states: query.states || ['active', 'delete_failed', 'missing', 'orphaned', 'ignored']

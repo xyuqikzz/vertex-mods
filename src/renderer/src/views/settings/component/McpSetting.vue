@@ -74,7 +74,8 @@ function pendingTitle(op) {
   return t(`mcp.approval.title.${kind}`, {
     client: clientById(op.principalId)?.name || 'MCP',
     game: preview.gameName || t('mcp.activity.noGame'),
-    action: t(`mcp.approval.control.${preview.action || 'pause'}`)
+    action:
+      op.kind === 'install_control' ? t(`mcp.approval.control.${preview.action || 'pause'}`) : ''
   })
 }
 
@@ -93,7 +94,7 @@ function connectionStatus(client) {
 }
 
 function connectionSummary(client) {
-  const capabilities = ['query', 'install', 'rules']
+  const capabilities = ['query', 'install', 'rules', 'manage']
     .filter((key) => key === 'query' || client.capabilities?.[key])
     .map((key) => t(`mcp.capabilities.${key}Short`))
     .join(t('mcp.connections.separator'))

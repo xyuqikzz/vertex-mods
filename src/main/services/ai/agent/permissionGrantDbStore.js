@@ -7,33 +7,6 @@ import {
   resolveAgentPermissionGrantContext
 } from '../../../../shared/ai/permissions/ai-agent-permission-grant.js'
 
-const readyDatabases = new WeakSet()
-
-function assertDatabase(database) {
-  if (
-    !database ||
-    typeof database !== 'object' ||
-    typeof database.run !== 'function' ||
-    typeof database.get !== 'function' ||
-    typeof database.all !== 'function'
-  ) {
-    throw new Error('agent_permission_grant database is not available')
-  }
-}
-
-function clearStatementCache(database) {
-  if (typeof database.clearStatementCache === 'function') {
-    database.clearStatementCache()
-  }
-}
-
-function runSchema(database, sql, params = []) {
-  clearStatementCache(database)
-  const result = database.run(sql, params)
-  clearStatementCache(database)
-  return result
-}
-
 function nowIso() {
   return new Date().toISOString()
 }
@@ -63,41 +36,7 @@ export function normalizeAgentPermissionGrantRow(row = null) {
   }
 }
 
-export function ensureAgentPermissionGrantSchemaForDatabase(database) {
-  assertDatabase(database)
-  if (readyDatabases.has(database)) return
-
-  runSchema(
-    database,
-    `
-    CREATE TABLE IF NOT EXISTS agent_permission_grant (
-      id TEXT PRIMARY KEY,
-      game_id TEXT DEFAULT '*',
-      source TEXT DEFAULT '*',
-      operation_type TEXT NOT NULL,
-      tool_name TEXT NOT NULL,
-      permission_level TEXT,
-      dangerous INTEGER DEFAULT 0,
-      scope TEXT DEFAULT 'game',
-      expires_at TEXT NOT NULL,
-      revoked_at TEXT,
-      created_at TEXT NOT NULL
-    )
-  `
-  )
-  runSchema(
-    database,
-    `
-    CREATE INDEX IF NOT EXISTS idx_agent_permission_grant_lookup
-    ON agent_permission_grant(operation_type, game_id, source, expires_at)
-  `
-  )
-
-  readyDatabases.add(database)
-}
-
 export function createAgentPermissionGrantInDatabase(database, payload = {}) {
-  ensureAgentPermissionGrantSchemaForDatabase(database)
   const context = normalizeAgentPermissionGrantContext(payload.grantContext || payload)
   if (!context.toolName || !context.operationType) {
     return {
@@ -195,7 +134,6 @@ export function createAgentPermissionGrantFromConfirmationInDatabase(database, p
 }
 
 export function findActiveAgentPermissionGrantInDatabase(database, payload = {}) {
-  ensureAgentPermissionGrantSchemaForDatabase(database)
   const context = normalizeAgentPermissionGrantContext(payload.grantContext || payload)
   if (!context.operationType) return null
 
@@ -226,7 +164,6 @@ export function findActiveAgentPermissionGrantInDatabase(database, payload = {})
 }
 
 export function listAgentPermissionGrantsFromDatabase(database, payload = {}) {
-  ensureAgentPermissionGrantSchemaForDatabase(database)
   const includeExpired = payload.includeExpired === true || payload.include_expired === true
   const rows = database.all(
     `
@@ -245,7 +182,6 @@ export function listAgentPermissionGrantsFromDatabase(database, payload = {}) {
 }
 
 export function revokeAgentPermissionGrantInDatabase(database, payload = {}) {
-  ensureAgentPermissionGrantSchemaForDatabase(database)
   const id = toSafeText(payload.id || payload.grantId || payload.grant_id)
   if (!id) {
     return {

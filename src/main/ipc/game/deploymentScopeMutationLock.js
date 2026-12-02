@@ -1,3 +1,4 @@
+import { normalizeDeploymentPath } from '../../utils/deploymentPathIdentity.js'
 import { toTrimmedString as toSafeText, toSafeNumber } from '../../../shared/utils/values.js'
 import { AsyncLocalStorage } from 'node:async_hooks'
 
@@ -7,6 +8,18 @@ const operationContext = new AsyncLocalStorage()
 
 export function withDeploymentOperationContext(context, callback) {
   return operationContext.run(context, callback)
+}
+
+// 只在内部 MCP 审批上下文中限制可写目标。普通桌面操作沿用原部署流程。
+export function withApprovedDeploymentTargets(targets, callback) {
+  const approvedTargets = new Set(targets.map(normalizeDeploymentPath))
+  return operationContext.run({ ...operationContext.getStore(), approvedTargets }, callback)
+}
+
+export function assertApprovedDeploymentTarget(file) {
+  const targets = operationContext.getStore()?.approvedTargets
+  if (targets && !targets.has(normalizeDeploymentPath(file)))
+    throw Object.assign(new Error('plan_changed'), { code: 'plan_changed' })
 }
 
 export function normalizeDeploymentScopeForLock(scope = {}) {
@@ -80,7 +93,7 @@ export async function withDeploymentScopeMutationLocks(scopes = [], callback, op
     throw error
   }
 
-  const inheritedToken = options.token || null
+  const inheritedToken = options.token || inheritedOptions.scopeLockToken || null
   if (
     inheritedToken &&
     requested.every((item) => activeScopeLocks.get(item.key)?.token === inheritedToken)

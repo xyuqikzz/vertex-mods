@@ -1,10 +1,10 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import crypto from 'node:crypto'
 import { spawn } from 'node:child_process'
-import { extractZip as extract } from '../../utils/extractZip.js'
-import toolManifest from './toolManifest.js'
+import { nativeText } from '../uiLanguage.js'
+import { requireWorkshopExecutable } from './componentRuntime.js'
 import { decodeSteamToolSession, encodeSteamToolSession } from './sessionConfig.js'
+import { WORKSHOP_COMPONENT_REQUIRED } from '../../../shared/i18n/workshop-component-messages.js'
 import {
   normalizeWorkshopTarget,
   buildDepotArguments,
@@ -13,11 +13,6 @@ import {
   normalizeWorkshopCredentials,
   normalizeWorkshopGuardCode
 } from '../../../shared/sources/steam-workshop.js'
-
-const ARCHIVE_SHA = toolManifest.archiveSha256
-const EXE_SHA = toolManifest.executableSha256
-const preparing = new Map()
-const sha256 = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex')
 
 function workshopDownloadError(message, code = 'workshop_download_failed') {
   return Object.assign(new Error(message), { code, stage: 'download_failed' })
@@ -30,61 +25,6 @@ async function clearSessionDirectory(sessionRoot, parent) {
     await fs.rm(sessionRoot, { recursive: true, force: true, maxRetries: 3 })
   } catch {
     throw workshopDownloadError('Steam 临时登录数据清理失败，请关闭客户端后重试', 'workshop_tool_failed')
-  }
-}
-
-async function toolArchive() {
-  const bundled = [
-    process.resourcesPath &&
-      path.join(process.resourcesPath, 'resources', 'workshop', 'DepotDownloader-windows-x64.zip'),
-    path.resolve('resources/workshop/DepotDownloader-windows-x64.zip')
-  ].filter(Boolean)
-  for (const file of bundled) {
-    const bytes = await fs.readFile(file).catch(() => null)
-    if (bytes && sha256(bytes) === ARCHIVE_SHA) return bytes
-  }
-  throw new Error('内置 Steam 下载内核缺失或校验失败，请修复客户端安装')
-}
-
-export async function ensureDepotDownloader(cacheRoot) {
-  if (process.platform !== 'win32' || process.arch !== 'x64')
-    throw new Error('当前Steam下载内核支持 Windows x64')
-  const root = path.resolve(cacheRoot, `depotdownloader-${toolManifest.version}`)
-  if (preparing.has(root)) return preparing.get(root)
-  const prepare = (async () => {
-    const executable = path.join(root, 'DepotDownloader.exe')
-    const existing = await fs.readFile(executable).catch(() => null)
-    if (existing && sha256(existing) === EXE_SHA) return executable
-    await fs.mkdir(root, { recursive: true })
-    const temporary = await fs.mkdtemp(path.join(root, 'prepare-'))
-    try {
-      const archiveBytes = await toolArchive()
-      if (sha256(archiveBytes) !== ARCHIVE_SHA) throw new Error('Steam下载内核校验失败')
-      const archive = path.join(temporary, 'tool.zip')
-      await fs.writeFile(archive, archiveBytes)
-      await extract(archive, { dir: temporary })
-      const bytes = await fs.readFile(path.join(temporary, 'DepotDownloader.exe'))
-      if (sha256(bytes) !== EXE_SHA) throw new Error('Steam下载内核校验失败')
-      await fs.copyFile(path.join(temporary, 'DepotDownloader.exe'), executable)
-      await fs.copyFile(path.join(temporary, 'LICENSE'), path.join(root, 'LICENSE'))
-      return executable
-    } catch (error) {
-      throw new Error(
-        error.message.includes('校验')
-          ? error.message
-          : '下载内核准备失败，请检查 GitHub 网络连接后重试'
-      )
-    } finally {
-      const relative = path.relative(root, temporary)
-      if (relative.startsWith('prepare-') && !path.isAbsolute(relative) && !relative.includes('..'))
-        await fs.rm(temporary, { recursive: true, force: true })
-    }
-  })()
-  preparing.set(root, prepare)
-  try {
-    return await prepare
-  } finally {
-    preparing.delete(root)
   }
 }
 
@@ -106,8 +46,8 @@ async function runWorkshopSession(options, dependencies) {
     if (signal?.aborted) throw signal.reason || new Error('下载已取消')
   }
   abort()
-  onProgress(0, '正在准备Steam下载内核')
-  const preparation = (dependencies.ensureTool || ensureDepotDownloader)(options.cacheRoot)
+  onProgress(0, nativeText('workshopComponent.phases.checking'))
+  const preparation = (dependencies.ensureTool || requireWorkshopExecutable)(options.cacheRoot)
   const executable = await new Promise((resolve, reject) => {
     const cancel = () => reject(signal.reason || new Error('下载已取消'))
     signal?.addEventListener('abort', cancel, { once: true })
@@ -117,6 +57,7 @@ async function runWorkshopSession(options, dependencies) {
       .finally(() => signal?.removeEventListener('abort', cancel))
   }).catch((error) => {
     if (signal?.aborted) throw signal.reason || error
+    if ([WORKSHOP_COMPONENT_REQUIRED, 'component_platform_unsupported'].includes(error.code)) throw error
     throw workshopDownloadError(error.message || 'Steam 下载内核准备失败', 'workshop_tool_failed')
   })
   abort()

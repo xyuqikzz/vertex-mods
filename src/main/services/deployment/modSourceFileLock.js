@@ -1,7 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { createRequire } from 'node:module'
-import { fileURLToPath } from 'node:url'
+import { createRequire, findPackageJSON } from 'node:module'
 
 const MAX_PATH = 260
 const require = createRequire(import.meta.url)
@@ -55,11 +54,11 @@ function hasNativeAclInterface(fileApi) {
 }
 
 function listNativeAddonCandidates() {
-  const moduleDir = path.dirname(fileURLToPath(import.meta.url))
+  const packageFile = findPackageJSON('./', import.meta.url)
   const roots = [
     process.resourcesPath ? path.join(process.resourcesPath, 'resources', 'node') : '',
     path.resolve(process.cwd(), 'resources', 'node'),
-    path.resolve(moduleDir, '..', '..', '..', 'resources', 'node')
+    packageFile ? path.join(path.dirname(packageFile), 'resources', 'node') : ''
   ].filter(Boolean)
   const candidates = []
   for (const root of roots) {
@@ -123,6 +122,15 @@ async function callNativeAcl(methodName, targetPath) {
       reject(error)
     }
   })
+}
+
+// 部署账本已验证文件身份的硬链接只需暂时恢复这一个源文件的 ACL。
+export async function setModSourceFileProtection(filePath, protect) {
+  const result = await callNativeAcl(
+    protect ? 'protectModSource' : 'restoreModSource',
+    normalizePath(filePath)
+  )
+  return result?.success === true && (protect ? result.readable === true : result.restored === true)
 }
 
 function buildNativeAclFailure(target, result = {}, fallbackCode = 'acl_operation_failed') {

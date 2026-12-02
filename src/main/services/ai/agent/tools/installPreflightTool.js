@@ -18,7 +18,7 @@ import { sanitizeInstallPreflightOutput } from './installPreflightOutputSanitize
 import { createStandardPreflightAuthorization } from '../../../../../shared/ai/permissions/ai-agent-install-authorization.js'
 import { assertToolExecutionActive } from './toolAbortUtils.js'
 import { resolveArchiveEvidence } from './archiveEvidence.js'
-import { previewFingerprint } from '../../../mcp/installGuard.js'
+import { installTargetStamp, previewFingerprint } from '../../../mcp/installGuard.js'
 
 function toSafeText(value = '', fallback = '') {
   return toNullishFallbackText(value, fallback)
@@ -178,7 +178,10 @@ export async function inspectInstallPlanTool(args = {}, ctx = {}) {
     }
     if (ctx.authorizationDomain === 'mcp' && standardPreflight?.status === 'completed') {
       const approval = plan?.sourceInstallTaskPayload?.items?.[0]?.meta?.mcpApproval
-      if (approval) approval.previewFingerprint = previewFingerprint(standardPreflight.standardInstallPlan)
+      if (approval) {
+        approval.previewFingerprint = previewFingerprint(standardPreflight.standardInstallPlan)
+        approval.targetStamp = await installTargetStamp(standardPreflight.standardInstallPlan)
+      }
     }
     const linkedSourceInstallTaskPayload =
       plan?.sourceInstallTaskPayload && typeof plan.sourceInstallTaskPayload === 'object'

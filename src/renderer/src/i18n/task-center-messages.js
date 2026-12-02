@@ -1,7 +1,10 @@
 // 任务中心（模组安装 + 文件下载）界面文案。游戏名、模组名、文件名、日志和主进程返回的原始说明不是翻译键。
 // vue-i18n 会把 | @ $ { } 当成语法，正文里不要出现这些字符（插值参数除外）。
+import { WORKSHOP_COMPONENT_REQUIRED, workshopComponentMessages } from '../../../shared/i18n/workshop-component-messages.js'
+
 export const taskCenterMessages = {
   'zh-CN': {
+    rollbackIncomplete: '部分更改尚未恢复，请查看任务诊断。',
     title: '任务中心',
     unknownGame: '未知游戏',
     nav: {
@@ -101,6 +104,7 @@ export const taskCenterMessages = {
       pause: '暂停',
       retry: '重试',
       recheck: '重新校验',
+      prepare_workshop: workshopComponentMessages['zh-CN'].resolveTask,
       select: '选择组件',
       handle: '查看并处理',
       view: '查看',
@@ -126,6 +130,7 @@ export const taskCenterMessages = {
       waiting: '排队中',
       waiting_user_action: '等待授权',
       selecting: '选择组件',
+      [WORKSHOP_COMPONENT_REQUIRED]: workshopComponentMessages['zh-CN'].taskWaiting,
       paused: '已暂停',
       recoverable: '可恢复',
       precheck_blocked: '预检未通过',
@@ -144,6 +149,7 @@ export const taskCenterMessages = {
       unknown: '未知状态'
     },
     itemStates: {
+      [WORKSHOP_COMPONENT_REQUIRED]: workshopComponentMessages['zh-CN'].taskWaiting,
       created: '准备中',
       prechecking: '预检中',
       precheck_blocked: '预检未通过',
@@ -369,6 +375,7 @@ export const taskCenterMessages = {
     }
   },
   'en-US': {
+    rollbackIncomplete: 'Some changes still need recovery. See task diagnostics.',
     title: 'Task Center',
     unknownGame: 'Unknown game',
     nav: {
@@ -468,6 +475,7 @@ export const taskCenterMessages = {
       pause: 'Pause',
       retry: 'Retry',
       recheck: 'Check again',
+      prepare_workshop: workshopComponentMessages['en-US'].resolveTask,
       select: 'Choose components',
       handle: 'Review',
       view: 'View',
@@ -493,6 +501,7 @@ export const taskCenterMessages = {
       waiting: 'Queued',
       waiting_user_action: 'Needs authorization',
       selecting: 'Choose components',
+      [WORKSHOP_COMPONENT_REQUIRED]: workshopComponentMessages['en-US'].taskWaiting,
       paused: 'Paused',
       recoverable: 'Recoverable',
       precheck_blocked: 'Pre-check failed',
@@ -511,6 +520,7 @@ export const taskCenterMessages = {
       unknown: 'Unknown status'
     },
     itemStates: {
+      [WORKSHOP_COMPONENT_REQUIRED]: workshopComponentMessages['en-US'].taskWaiting,
       created: 'Preparing',
       prechecking: 'Pre-checking',
       precheck_blocked: 'Pre-check failed',

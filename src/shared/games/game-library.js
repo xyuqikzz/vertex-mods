@@ -28,29 +28,62 @@ export function isSameGameInstallation(left = {}, right = {}) {
   )
 }
 
+export function createGameInstallationIndex() {
+  const byKey = new Map()
+  const bySteamId = new Map()
+  const steamId = (game) => Number(game.steamAppId || game.app_id)
+
+  return {
+    add(game) {
+      const key = gameLibraryKey(game)
+      if (!byKey.has(key)) byKey.set(key, game)
+      const id = steamId(game)
+      if (!Number.isSafeInteger(id) || id <= 0 || !gameLibraryRoot(game)) return
+      if (!bySteamId.has(id)) bySteamId.set(id, new Map())
+      const paths = bySteamId.get(id)
+      if (!paths.has(key)) paths.set(key, game)
+    },
+    matches(game) {
+      const key = gameLibraryKey(game)
+      const exact = byKey.get(key)
+      const matches = exact ? [exact] : []
+      for (const [otherKey, other] of bySteamId.get(steamId(game)) || []) {
+        if (otherKey !== key && isSameGameInstallation(other, game)) matches.push(other)
+      }
+      return matches
+    }
+  }
+}
+
 // 仅合并展示，每个来源仍保留自己的记录 ID、安装路径和模组数据。
 export function groupGameLibrary(records = []) {
-  const groups = new Map()
+  const groups = new Set()
+  const groupsByEntry = new Map()
+  const index = createGameInstallationIndex()
+  let nextOrder = 0
   for (const record of records) {
-    const matches = [...groups.values()].filter(group =>
-      group.sourceEntries.some(entry => isSameGameInstallation(entry, record))
-    )
+    const matches = [...new Set(index.matches(record).map(entry => groupsByEntry.get(entry)))]
+      .sort((left, right) => left.order - right.order)
     let group = matches[0]
     if (!group) {
-      const key = gameLibraryKey(record)
-      group = { ...record, libraryKey: key, sourceEntries: [] }
-      groups.set(key, group)
+      group = { game: record, order: nextOrder++, sourceEntries: [] }
+      groups.add(group)
     }
     // 父目录记录可能晚于多个子目录到达，合并所有匹配组以避免依赖记录顺序。
     for (const match of matches.slice(1)) {
       group.sourceEntries.push(...match.sourceEntries)
-      groups.delete(match.libraryKey)
+      for (const entry of match.sourceEntries) groupsByEntry.set(entry, group)
+      groups.delete(match)
     }
     group.sourceEntries.push(record)
+    groupsByEntry.set(record, group)
+    index.add(record)
   }
-  return [...groups.values()].map(game => ({ ...game,
-    availableSources: [...new Set(game.sourceEntries.map(record => normalizeSourcePlatform(record.source || record.currentSource)).filter(source => getSourcePlatformDefinition(source)))],
-    sourceMeta: Object.assign({}, ...game.sourceEntries.map(record => Object.fromEntries(Object.entries(record.sourceMeta || {}).filter(([, value]) => value))))
+  return [...groups].map(({ game, sourceEntries }) => ({ ...game,
+    libraryKey: gameLibraryKey(game),
+    sourceEntries,
+    availableSources: [...new Set(sourceEntries.map(record => normalizeSourcePlatform(record.source || record.currentSource)).filter(source => getSourcePlatformDefinition(source)))],
+    sourceMeta: Object.assign({}, ...sourceEntries.map(record => Object.fromEntries(Object.entries(record.sourceMeta || {}).filter(([, value]) => value))))
   }))
 }
 

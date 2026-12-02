@@ -1,9 +1,10 @@
+import { appendRecoveryFailure } from './installRecovery.js'
 import fs from 'fs-extra'
 import os from 'node:os'
 import path from 'node:path'
-import { collectDirectorySnapshot } from '../ipc/game/install-engine/fsSnapshot.js'
-import { isPathInsideOrEqual, isRealPathInside } from '../ipc/game/install-engine/pathSafety.js'
-import { withDeploymentScopeMutationLocks } from '../ipc/game/deploymentScopeMutationLock.js'
+import { collectDirectorySnapshot } from '../../ipc/game/install-engine/fsSnapshot.js'
+import { isPathInsideOrEqual, isRealPathInside } from '../../ipc/game/install-engine/pathSafety.js'
+import { withDeploymentScopeMutationLocks } from '../../ipc/game/deploymentScopeMutationLock.js'
 
 function metadataOf(mod) {
   return typeof mod.metadata_json === 'string' ? JSON.parse(mod.metadata_json || '{}') : mod.metadata_json || {}
@@ -130,16 +131,20 @@ export async function runModUpdateTransaction(options, apply, deps) {
           deps.restoreMod(current)
           if (useSafeDeployReconcile) {
             const restored = await deps.reconcile({ scope, scopeLockToken, mode: 'update_rollback', reason: 'update_rollback' })
-            if (!restored?.success) throw new Error(restored?.message || '旧版本部署恢复失败')
+            if (!restored?.success) throw Object.assign(new Error(restored?.message || '旧版本部署恢复失败'), restored)
           }
           if (needsFileSnapshot) {
             await restoreTargets(entries)
           }
-          recovered = true
+          recovered = !error.needRecovery
+          if (recovered) {
+            error.rollbackComplete = true
+            error.status = 'rolled_back'
+          }
         } catch (restoreError) {
-          throw Object.assign(new Error(`${error.message}；旧版本恢复失败：${restoreError.message}，已保留恢复文件`), {
-            code: 'mod_update_recovery_required', needRecovery: true, cause: error, recoveryPath: backupRoot
-          })
+          appendRecoveryFailure(error, 'restore_previous_mod', restoreError, backupRoot || oldSource)
+          error.code = 'mod_update_recovery_required'
+          throw error
         }
       }
       throw error

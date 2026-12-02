@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from 'vue'
+import { WORKSHOP_COMPONENT_REQUIRED } from '../../../../../../shared/i18n/workshop-component-messages.js'
 import { useI18n } from 'vue-i18n'
 import { VxProgress } from '@renderer/component/vertex-ui'
 import TaskCenterStatePill from './TaskCenterStatePill.vue'
@@ -34,10 +35,13 @@ const items = computed(() => {
       version: item.version || '',
       type: item.item_type || 'main',
       state: presentation.key,
+      needsRepair: (item.transaction?.rollbackStatus || item.rollback_status) === 'needs_repair',
       tone: presentation.tone,
       installing: isInstallPhaseItem(item),
       progress: Math.max(0, Math.min(100, Number(item.progress || 0))),
-      error: item.error_message || item.failure?.message || ''
+      error: presentation.key === WORKSHOP_COMPONENT_REQUIRED
+        ? t('workshopComponent.errors.workshop_component_required')
+        : item.error_message || item.failure?.message || ''
     }
   })
 })
@@ -90,6 +94,7 @@ function showProgress(item = {}) {
             "
           />
         </div>
+        <p v-if="item.needsRepair" role="status">{{ t('taskCenter.rollbackIncomplete') }}</p>
         <p v-if="item.error">{{ item.error }}</p>
       </article>
     </template>

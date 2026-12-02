@@ -1,6 +1,10 @@
+import { resolveRecoveryProposal, assertPatchSample } from './recoveryRulePatch.js'
+import { projectRuleEvidence } from '../ai/agent/tools/ruleEvidencePrivacy.js'
+import { createRecoverySharing } from './recoverySharing.js'
+import { recoveryPreviewHash, recoveryFilePreview } from './taskRecovery.js'
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
-import { capabilityAllows, toolDefinitions } from './catalog.js'
+import { capabilityAllows, toolDefinitions, MANAGEMENT_TOOLS } from './catalog.js'
 import { digest, fail } from './store.js'
 import { project, projectOpen } from './projection.js'
 import { mcpMessages, mcpText } from '../../../shared/mcp/messages.js'
@@ -57,10 +61,37 @@ export function createMcpRuntime({
   changed = () => {},
   followInterval = FOLLOW_INTERVAL
 }) {
+  const sharing = createRecoverySharing({
+    store,
+    backend,
+    accountState,
+    accountGeneration,
+    changed
+  })
   const workspaces = new Map()
   const refs = new Map()
   const running = new Map()
   const waiters = new Map()
+  let management
+  const getManagement = () =>
+    (management ||= backend.management(backend.registry, backend.getEvent).catch((error) => {
+      management = null
+      throw error
+    }))
+  const restoreSource = (client, workspace, id) => {
+    const source = store.operation(id)
+    if (
+      !source ||
+      !['profile_switch', 'profile_restore'].includes(source.kind) ||
+      source.principalId !== client.id ||
+      source.account !== workspace.account ||
+      source.gameId !== workspace.gameId ||
+      !['interrupted', 'failed_operation'].includes(source.status) ||
+      !source.result?.recoveryAvailable
+    )
+      throw fail('recovery_unavailable')
+    return source
+  }
   const checkedClient = (client) => {
     const current = store.client(client.id)
     if (!current || current.revoked || current.revision !== client.revision)
@@ -213,6 +244,11 @@ export function createMcpRuntime({
   const sampleOf = (workspace, args) => {
     if (args.archiveRef && args.taskRef) throw fail('invalid_arguments')
     if (args.archiveRef) return { filePath: readRef(workspace, args.archiveRef, 'archive').path }
+    if (sharing.isShared(args.taskRef)) {
+      const grant = sharing.requireGrant({ id: workspace.principalId }, workspace, args.taskRef)
+      if (!grant.evidence.canDraft || !grant.target) throw fail('rule_repair_unavailable')
+      return grant.target
+    }
     if (args.taskRef) return { jobId: taskFor(workspace, args.taskRef).jobId }
     return null
   }
@@ -418,16 +454,61 @@ export function createMcpRuntime({
       const current = checkedClient(client)
       return toolDefinitions.filter(
         (tool) =>
-          capabilityAllows(current, tool) && (!tool.internal || backend.toolEnabled(tool.internal))
+          capabilityAllows(current, tool) &&
+          (!tool.internal || backend.toolEnabled(tool.internal)) &&
+          (!MANAGEMENT_TOOLS.includes(tool.id) || backend.toolEnabled('vertex.mod.lifecycle_plan'))
       )
+    },
+    sharing,
+    async requestProfileRestore(id) {
+      const op = store.operation(id)
+      const client = op && store.client(op.principalId)
+      if (
+        !client ||
+        client.revoked ||
+        op.account !== accountState() ||
+        !client.capabilities?.manage ||
+        !allowedGame(client, op.gameId)
+      )
+        throw fail('permission_denied')
+      const pending = store
+        .operations()
+        .find(
+          (other) =>
+            other.kind === 'profile_restore' &&
+            other.request?.operationId === id &&
+            other.status === 'awaiting_confirmation'
+        )
+      if (pending) return pending.id
+      if (!op.result?.recoveryAvailable) throw fail('recovery_unavailable')
+      let workspace = [...workspaces.values()].find(
+        (w) =>
+          w.gameId === op.gameId &&
+          w.principalId === client.id &&
+          w.expiresAt > Date.now() &&
+          w.revision === client.revision &&
+          w.accountGeneration === accountGeneration()
+      )
+      if (!workspace) {
+        const opened = await runtime.call(client, 'workspace_open', { gameId: op.gameId })
+        workspace = workspaces.get(opened.data.workspaceRef)
+      }
+      const result = await runtime.call(client, 'profile_restore', {
+        workspaceRef: workspace.id,
+        operationId: id,
+        idempotencyKey: randomUUID()
+      })
+      return result.data.operationId
     },
     workspaceGame: (ref) => workspaces.get(ref)?.gameId || 0,
     invalidate(principalId) {
+      sharing.invalidate(principalId)
       for (const workspace of [...workspaces.values()])
         if (!principalId || workspace.principalId === principalId) drop(workspace)
       changed()
     },
     sweep() {
+      sharing.sweep()
       for (const workspace of [...workspaces.values()])
         if (
           workspace.expiresAt <= Date.now() ||
@@ -475,6 +556,10 @@ export function createMcpRuntime({
             kind: op.kind,
             status: op.status,
             errorCode: op.errorCode || '',
+            steps: op.result?.steps || [],
+            restored: op.result?.restored || [],
+            recoveryAvailable: !!op.result?.recoveryAvailable,
+            fileRecoveryRequired: !!op.result?.fileRecoveryRequired,
             stage: op.result?.stage || '',
             name: op.preview?.name || '',
             createdAt: op.createdAt,
@@ -586,21 +671,56 @@ export function createMcpRuntime({
         }
         return { status: op.status, data: operationView(op) }
       }
+      if (toolId === 'profile_list') {
+        const manager = await getManagement()
+        const result = await manager.list(workspace.gameId, args)
+        checkWorkspace(client, workspace.id, true)
+        return { status: 'succeeded', data: projectOpen(result) }
+      }
+      if (MANAGEMENT_TOOLS.includes(toolId)) {
+        const existing = store.findOperation(client.id, toolId, args.idempotencyKey)
+        if (existing) {
+          if (existing.argsHash !== digest(args) || existing.workspaceRef !== workspace.id)
+            throw fail('idempotency_conflict')
+          return { status: existing.status, data: operationView(existing) }
+        }
+        const original =
+          toolId === 'profile_restore' ? restoreSource(client, workspace, args.operationId) : null
+        const manager = await getManagement()
+        const plan = await manager.prepare(workspace.gameId, toolId, args, original)
+        checkWorkspace(client, workspace.id, true)
+        const { operation } = addOperation(client, workspace, toolId, args, {
+          request: args,
+          planHash: plan.hash,
+          scopes: plan.scopes,
+          preview: plan.preview
+        })
+        return { status: operation.status, data: operationView(operation) }
+      }
       if (toolId === 'install_tasks') {
         const tasks = store
           .tasks(client.id, workspace.gameId)
           .filter((item) => item.account === workspace.account)
+        const visible = [
+          ...sharing.list(client, workspace),
+          ...tasks.map(({ id, createdAt, phase }) => ({ taskRef: id, createdAt, phase }))
+        ].sort((a, b) => b.createdAt - a.createdAt)
         return {
           status: 'succeeded',
           data: {
-            total: tasks.length,
-            tasks: tasks
-              .slice(args.offset, args.offset + args.limit)
-              .map(({ id, createdAt, phase }) => ({ taskRef: id, createdAt, phase }))
+            total: visible.length,
+            tasks: visible.slice(args.offset, args.offset + args.limit)
           }
         }
       }
       if (['install_task_detail', 'install_failure_diagnose'].includes(toolId)) {
+        if (sharing.isShared(args.taskRef)) {
+          const grant = sharing.requireGrant(client, workspace, args.taskRef)
+          return {
+            status: 'succeeded',
+            data: { phase: 'diagnosis', taskRef: grant.id, evidence: grant.evidence }
+          }
+        }
         const task = taskFor(workspace, args.taskRef)
         return {
           status: 'succeeded',
@@ -736,10 +856,27 @@ export function createMcpRuntime({
       if (toolId === 'rule_current') {
         const rule = await backend.ruleCurrent(workspace.gameId)
         checkWorkspace(client, workspace.id)
-        return { status: 'succeeded', data: projectOpen(rule) }
+        const { ruleJson, ...metadata } = rule
+        const clean = projectRuleEvidence(ruleJson)
+        return { status: 'succeeded', data: { ...projectOpen(metadata), ruleJson: clean.value,
+          truncated: clean.truncated, redacted: clean.redacted } }
       }
       if (['archive_inspect', 'rule_preview'].includes(toolId)) {
+        if (toolId === 'archive_inspect' && sharing.isShared(args.taskRef)) {
+          const grant = sharing.requireGrant(client, workspace, args.taskRef)
+          if (args.archiveRef || args.entryPath) throw fail('invalid_arguments')
+          return {
+            status: 'succeeded',
+            data: {
+              entries: grant.evidence.archiveEntries.slice(args.offset, args.offset + args.limit),
+              truncated: grant.evidence.archiveTruncated === true
+            }
+          }
+        }
         const target = sampleOf(workspace, args)
+        const grant = sharing.isShared(args.taskRef) ? sharing.requireGrant(client, workspace, args.taskRef) : null
+        const proposal = toolId === 'rule_preview' ? resolveRecoveryProposal(args,
+          grant ? await backend.ruleCurrent(workspace.gameId) : null, grant?.evidence) : null
         if (!target && toolId === 'archive_inspect') throw fail('archive_required')
         const result =
           toolId === 'archive_inspect'
@@ -751,12 +888,17 @@ export function createMcpRuntime({
               )
             : await backend.previewRule(
                 workspace.gameId,
-                args.ruleJson,
+                proposal.rule,
                 target,
                 args,
                 ctx(client, workspace, { executionId: requestId })
               )
         checkWorkspace(client, workspace.id)
+        if (sharing.isShared(args.taskRef)) {
+          sharing.requireGrant(client, workspace, args.taskRef)
+          if (proposal?.rulePatch && result.preview?.matched) assertPatchSample(proposal, result.preview)
+          if (result.preview) result.preview = recoveryFilePreview(result.preview)
+        }
         delete result.compiled
         return { status: 'succeeded', data: projectOpen(result) }
       }
@@ -771,9 +913,12 @@ export function createMcpRuntime({
       }
       if (toolId === 'rule_submit') {
         const target = sampleOf(workspace, args)
+        const currentRule = await backend.ruleCurrent(workspace.gameId)
+        const grant = sharing.isShared(args.taskRef) ? sharing.requireGrant(client, workspace, args.taskRef) : null
+        const proposal = resolveRecoveryProposal(args, currentRule, grant?.evidence)
         const checked = await backend.previewRule(
           workspace.gameId,
-          args.ruleJson,
+          proposal.rule,
           target,
           { offset: 0, maxResults: 30 },
           ctx(client, workspace, { executionId: requestId })
@@ -785,11 +930,22 @@ export function createMcpRuntime({
             data: projectOpen({ validation: checked.validation }),
             errorCode: 'invalid_rule'
           }
-        const currentRule = await backend.ruleCurrent(workspace.gameId)
         if (!currentRule.writable) throw fail('rule_source_unsupported')
+        assertPatchSample(proposal, checked.preview)
+        const repair = grant
+          ? {
+              recoveryRef: grant.id,
+              recoveryJobId: grant.jobId,
+              sampleHash: recoveryPreviewHash(checked.preview),
+              archiveHash: await backend.sampleFingerprint(grant.target)
+            }
+          : {}
+        if (grant) sharing.requireGrant(client, workspace, grant.id)
+        checkWorkspace(client, workspace.id, true)
         const { operation } = addOperation(client, workspace, toolId, args, {
+          ...repair,
           reason: String(args.reason || '').slice(0, 300),
-          ruleJson: args.ruleJson,
+          ...(proposal.rulePatch ? { rulePatch: proposal.rulePatch } : { ruleJson: proposal.rule }),
           baseHash: digest(currentRule.ruleJson || null),
           preview: {
             gameName: workspace.gameName,
@@ -797,11 +953,16 @@ export function createMcpRuntime({
             currentOrigin: currentRule.origin,
             currentVersion: currentRule.ruleVersion || 0,
             currentCount: ruleCount(currentRule.ruleJson),
-            proposedCount: ruleCount(checked.compiled || args.ruleJson),
-            current: currentRule.ruleJson ? clipJson(currentRule.ruleJson) : null,
-            proposed: clipJson(args.ruleJson),
+            proposedCount: ruleCount(checked.compiled || proposal.rule),
+            partial: !!proposal.rulePatch,
+            current: proposal.rulePatch ? (proposal.before ? clipJson(proposal.before) : null) : currentRule.ruleJson ? clipJson(currentRule.ruleJson) : null,
+            proposed: clipJson(proposal.rulePatch ? proposal.after : proposal.rule),
             warnings: projectOpen(checked.validation.warnings || []),
-            sample: target ? projectOpen(checked.preview || null) : null
+            sample: grant
+              ? recoveryFilePreview(checked.preview)
+              : target
+                ? projectOpen(checked.preview || null)
+                : null
           }
         })
         return { status: operation.status, data: operationView(operation) }
@@ -857,14 +1018,78 @@ export function createMcpRuntime({
           follow(client, workspace, store.operation(id), job)
           return operationView(store.operation(id))
         }
+        if (MANAGEMENT_TOOLS.includes(op.kind)) {
+          const original =
+            op.kind === 'profile_restore'
+              ? restoreSource(client, workspace, op.request.operationId)
+              : null
+          const manager = await getManagement()
+          const assertActive = () => {
+            checkWorkspace(client, workspace.id, true)
+            if (
+              controller.signal.aborted ||
+              !runtime.catalog(client).some((tool) => tool.id === op.kind)
+            )
+              throw fail('interrupted')
+          }
+          const result = await manager.execute(
+            op,
+            original,
+            ctx(client, workspace, {
+              userConfirmed: true,
+              executionId: id,
+              signal: controller.signal,
+              assertActive
+            }),
+            (patch) => update(id, patch)
+          )
+          if (original)
+            update(original.id, {
+              result: { ...original.result, recoveryAvailable: false, restoredBy: id }
+            })
+          return operationView(update(id, { status: 'succeeded', result }))
+        }
         if (op.kind === 'rule_submit') {
           const currentRule = await backend.ruleCurrent(workspace.gameId)
           if (digest(currentRule.ruleJson || null) !== op.baseHash) throw fail('plan_changed')
+          let ruleToSave = op.ruleJson
+          if (op.recoveryRef) {
+            const grant = sharing.requireGrant(client, workspace, op.recoveryRef)
+            const now = await backend.taskRecovery(grant.jobId)
+            if (!now.evidence.canDraft || now.stamp !== grant.stamp) throw fail('plan_changed')
+            if ((await backend.sampleFingerprint(grant.target)) !== op.archiveHash)
+              throw fail('plan_changed')
+            const proposal = resolveRecoveryProposal({ ruleJson: op.ruleJson, rulePatch: op.rulePatch }, currentRule, now.evidence)
+            ruleToSave = proposal.rule
+            const next = await backend.previewRule(
+              workspace.gameId,
+              ruleToSave,
+              grant.target,
+              { offset: 0, maxResults: 30 },
+              ctx(client, workspace)
+            )
+            assertPatchSample(proposal, next.preview)
+            if (!next.validation?.valid || recoveryPreviewHash(next.preview) !== op.sampleHash)
+              throw fail('plan_changed')
+            sharing.requireGrant(client, workspace, op.recoveryRef)
+            const latest = await backend.ruleCurrent(workspace.gameId)
+            if (digest(latest.ruleJson || null) !== op.baseHash) throw fail('plan_changed')
+            sharing.requireGrant(client, workspace, op.recoveryRef)
+          }
+          checkWorkspace(client, workspace.id, true)
+          if (controller.signal.aborted) throw fail('cancelled')
+          const assertActive = () => {
+            checkWorkspace(client, workspace.id, true)
+            if (controller.signal.aborted) throw fail('cancelled')
+            if (op.recoveryRef) sharing.requireGrant(client, workspace, op.recoveryRef)
+          }
           const saved = await backend.saveRule(
             workspace.gameId,
-            op.ruleJson,
+            ruleToSave,
             op.reason,
-            ctx(client, workspace, { userConfirmed: true, executionId: op.id })
+            ctx(client, workspace, { userConfirmed: true, executionId: op.id, assertActive }),
+            op.baseHash,
+            !!op.rulePatch
           )
           return operationView(
             update(id, {
@@ -889,7 +1114,7 @@ export function createMcpRuntime({
         if (store.operation(id).result?.taskRef && op.kind === 'install_submit')
           return operationView(store.operation(id))
         update(id, {
-          status: 'failed_operation',
+          status: controller.signal.aborted ? 'interrupted' : 'failed_operation',
           errorCode: safeCode(error.code)
         })
         throw error

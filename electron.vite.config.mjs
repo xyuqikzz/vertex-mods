@@ -31,6 +31,7 @@ export default defineConfig(({ mode }) => {
     resolve: {
       alias: {
         '@renderer': resolve('src/renderer/src'),
+        '@shared': resolve('src/shared'),
         '@views': resolve('src/renderer/src/views'),
         '@resources': resolve('resources')
       }

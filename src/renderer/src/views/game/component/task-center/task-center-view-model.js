@@ -1,12 +1,18 @@
 import { clientI18n } from '../../../../i18n/index.js'
+import { gamePresentation } from '../../../../i18n/content.js'
+import { findTaskCenterLibraryGame } from './task-center-game-art.js'
 const uiText = (key, params) => clientI18n.i18n.global.t(key, params)
-import { resolveSourcePlatformLabel } from '../../../../../../shared/sources/source-platform-registry.js'
+import { resolveSourcePlatformLabel } from '@shared/sources/source-platform-registry.js'
 import {
   classifyInstallTaskState,
   getAllowedInstallTaskActions,
   getInstallTaskStatePresentation,
   INSTALL_TASK_STATE_GROUP
-} from '../../../../../../shared/tasks/install-task-center-policy.js'
+} from '@shared/tasks/install-task-center-policy.js'
+
+export function describeTaskError(error, fallbackKey = 'taskCenter.feedback.failed') {
+  return String(error?.message || '').trim() || uiText(fallbackKey)
+}
 
 function safeText(value = '', fallback = '') {
   return String(value ?? '').trim() || fallback
@@ -33,18 +39,6 @@ function clampProgress(value = 0) {
   return Math.max(0, Math.min(100, Math.round(safeNumber(value, 0))))
 }
 
-function resolveSourceTaskGame(job = {}, payload = {}) {
-  return safeText(
-    payload.gameName ||
-      payload.game_name ||
-      payload.sourceGameName ||
-      payload.source_game_name ||
-      job.game_name ||
-      job.game_key,
-    '未知游戏'
-  )
-}
-
 function resolveSourceTaskSource(job = {}, payload = {}) {
   const source = safeText(payload.businessSource || payload.source || job.source, 'vertex')
   return {
@@ -62,7 +56,8 @@ export function adaptSourceInstallTask(job = {}) {
   const itemTotal = safeNumber(job.item_count || job.itemCount || job.items?.length, 0)
   const itemCompleted = safeNumber(job.completed_item_count || job.completedItemCount, 0)
 
-  const gameName = safeText(
+  const gameKey = safeText(job.game_key || job.gameKey)
+  const savedName = safeText(
     payload.gameName ||
       payload.game_name ||
       payload.sourceGameName ||
@@ -73,7 +68,7 @@ export function adaptSourceInstallTask(job = {}) {
     id: safeText(job.job_id || job.jobId),
     kind: 'source',
     title: safeText(job.title, uiText('ui.sourceInstallationTask')),
-    game: resolveSourceTaskGame(job, payload),
+    get game() { return this.gameName || gameKey || uiText('taskCenter.unknownGame') },
     source,
     state,
     stateGroup: presentation.group,
@@ -83,8 +78,15 @@ export function adaptSourceInstallTask(job = {}) {
     // 展示层用这些原始值按当前语言拼文案；stateLabel / progressText 保留给 AI 上下文和旧调用方。
     stateKey: presentation.state,
     stepText: safeText(job.current_step || job.currentStep),
-    gameName,
-    gameKey: safeText(job.game_key || job.gameKey),
+    get gameName() {
+      const game = findTaskCenterLibraryGame(gameKey)
+      return gamePresentation({
+        name: savedName || game?.name,
+        englishTitle: payload.englishTitle || game?.englishTitle || game?.english_name,
+        chineseTitle: savedName || game?.chineseTitle
+      }).title || (/^thunderstore:/i.test(gameKey) ? gameKey.slice('thunderstore:'.length) : '')
+    },
+    gameKey,
     itemTotal,
     itemCompleted,
     failureStage: safeText(job.failure_stage || job.failureStage || failure.stage),

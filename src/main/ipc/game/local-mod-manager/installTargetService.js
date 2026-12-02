@@ -1,5 +1,5 @@
 import { toTextOrFallback as toSafeText, toSafeNumber } from '../../../../shared/utils/values.js'
-import AdmZip from 'adm-zip'
+import { createModZip } from '../../../utils/modZip.js'
 import fs from 'fs-extra'
 import path from 'path'
 import os from 'os'
@@ -16,12 +16,6 @@ import {
 
 function toSafeObject(value) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : {}
-}
-
-function normalizeSlash(value = '') {
-  return String(value || '')
-    .replace(/\\/g, '/')
-    .replace(/^\/+/, '')
 }
 
 function getGameRoot(payload = {}, item = null) {
@@ -54,22 +48,6 @@ function resolveSourceMeta(payload = {}, item = null) {
   }
 }
 
-function addFolderToZip(zip, folderPath = '', rootPath = folderPath, prefix = '') {
-  if (!fs.existsSync(folderPath)) return
-  const names = fs.readdirSync(folderPath)
-  for (const name of names) {
-    const absolutePath = path.join(folderPath, name)
-    const stat = fs.statSync(absolutePath)
-    const relativePath = normalizeSlash(path.relative(rootPath, absolutePath))
-    const zipPath = normalizeSlash(path.posix.join(prefix, relativePath))
-    if (stat.isDirectory()) {
-      addFolderToZip(zip, absolutePath, rootPath, prefix)
-    } else {
-      zip.addLocalFile(absolutePath, path.posix.dirname(zipPath))
-    }
-  }
-}
-
 async function createPreviewArchiveForPath(sourcePath = '') {
   const resolved = path.resolve(sourcePath)
   const stat = await fs.stat(resolved)
@@ -82,13 +60,12 @@ async function createPreviewArchiveForPath(sourcePath = '') {
 
   const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'vertex-local-mod-target-'))
   const archivePath = path.join(tempRoot, 'preview.zip')
-  const zip = new AdmZip()
-  if (stat.isDirectory()) {
-    addFolderToZip(zip, resolved, resolved)
-  } else {
-    zip.addLocalFile(resolved)
+  try {
+    await createModZip(resolved, archivePath)
+  } catch (error) {
+    await fs.remove(tempRoot)
+    throw error
   }
-  zip.writeZip(archivePath)
   return {
     archivePath,
     cleanup: async () => {

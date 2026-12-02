@@ -1,64 +1,27 @@
-// Thunderstore 列表页和版本安装弹窗共用：把包的依赖（字符串或对象）整理成安装确认里的依赖预览。
-import {
-  parseThunderstoreDependency,
-  parseThunderstorePackageFullName as parsePackageFullName
-} from '../../../../../shared/sources/thunderstore-identifiers.js'
-
-export function parseThunderstorePackageFullName(fullName = '') {
-  return parsePackageFullName(String(fullName || ''), {
-    strictNamespace: false,
-    fallbackToInput: false
-  })
-}
-
-function toDependencyReference(item) {
-  if (typeof item === 'string') {
-    return item.trim()
-  }
-
-  if (!item || typeof item !== 'object') {
-    return ''
-  }
-
-  const fullName = String(item?.full_name || item?.fullName || '').trim()
-  const requiredVersion = String(item?.version_number || item?.version || '').trim()
-  if (fullName && requiredVersion) {
-    return `${fullName}-${requiredVersion}`
-  }
-  return fullName
-}
-
-// 按「包名@版本」（不区分大小写）去重。
-export function buildThunderstoreDependencyPreviewItems(input = []) {
-  const source = Array.isArray(input) ? input : []
-  const result = []
-  const seen = new Set()
-
-  for (const item of source) {
-    const { fullName, requiredVersion } = parseThunderstoreDependency(
-      String(toDependencyReference(item) || '')
-    )
-    if (!fullName) {
-      continue
-    }
-
-    const normalizedKey = `${String(fullName).trim().toLowerCase()}@${String(requiredVersion || '')
-      .trim()
-      .toLowerCase()}`
-    if (seen.has(normalizedKey)) {
-      continue
-    }
-    seen.add(normalizedKey)
-
-    const parsed = parseThunderstorePackageFullName(fullName)
-    result.push({
-      key: normalizedKey,
-      fullName,
-      namespace: parsed.namespace,
-      packageName: parsed.packageName || fullName,
-      requiredVersion
+export function buildThunderstoreDependencyPreview(modal, t) {
+  const packages = (modal.installPlan || []).slice(0, -1)
+  return {
+    state: modal.versionDetailLoading ? 'resolving' : 'ready',
+    count: packages.length,
+    progressText: t('ui.resolvingDependencies'),
+    emptyText: t('ui.thisVersionHasNoDependencies'),
+    items: packages.map(item => {
+      const declared = item.declaredVersions.join(', ')
+      const download = modal.mode === 'download'
+      let statusText = t('modBrowser.dependencyDownload')
+      if (!download && item.reuseInstalled) statusText = t('modBrowser.dependencyReuse')
+      else if (!download && item.installedVersion && item.installedVersion !== item.version) statusText = t('modBrowser.dependencyReplace')
+      else if (!download && item.installedVersion === item.version) statusText = t('modBrowser.dependencyRepair')
+      return {
+        key: item.fullName,
+        name: item.fullName,
+        meta: t('modBrowser.dependencyTarget', { version: item.version }),
+        note: item.installedVersion
+          ? t('modBrowser.dependencyDeclaredInstalled', { declared, installed: item.installedVersion })
+          : t('modBrowser.dependencyDeclared', { declared }),
+        status: !download && item.reuseInstalled ? 'installed' : 'install',
+        statusText
+      }
     })
   }
-
-  return result
 }

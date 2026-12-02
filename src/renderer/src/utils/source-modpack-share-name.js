@@ -2,7 +2,7 @@ import { clientI18n } from '../i18n/index.js'
 const uiText = (key, params) => clientI18n.i18n.global.t(key, params)
 import { uiMessage } from '../i18n/message.js'
 import { h } from 'vue'
-import { Modal } from 'ant-design-vue'
+import { confirmDialog } from '@renderer/common/confirm-dialog.js'
 import { $message } from '@renderer/common/message.js'
 
 function normalizeShareName(value = '') {
@@ -10,11 +10,11 @@ function normalizeShareName(value = '') {
 }
 
 export function requestSourceModpackShareName(defaultName = '') {
-  const fallbackName = normalizeShareName(defaultName) || '未命名整合包'
+  const fallbackName = normalizeShareName(defaultName) || uiText('ui.unnamedModpack')
   let currentName = fallbackName
 
   return new Promise((resolve) => {
-    const modal = Modal.confirm({
+    const modal = confirmDialog({
       get title() { return uiText('ui.nameSharedModpack') },
       get okText() { return uiText('ui.generateShareCode') },
       get cancelText() { return uiText('ui.cancel') },
@@ -70,7 +70,7 @@ export function requestSourceModpackShareName(defaultName = '') {
                   lineHeight: '1.6'
                 }
               },
-              '该名称会显示在分享预览和外部来源整合包列表中。'
+              uiText('ui.sharedModpackNameHint')
             )
           ]
         ),
@@ -78,14 +78,12 @@ export function requestSourceModpackShareName(defaultName = '') {
         const name = normalizeShareName(currentName)
         if (!name) {
           $message.warning(uiMessage('ui.enterANameForTheSharedModpack'))
-          return Promise.reject()
+          return false
         }
         resolve(name)
         return undefined
-      },
-      onCancel: () => {
-        resolve('')
       }
     })
+    modal.then((confirmed) => { if (!confirmed) resolve('') })
   })
 }

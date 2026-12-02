@@ -338,7 +338,7 @@ export function writeInstallRulePlanMetadata(metadata = {}, plan = {}, context =
   return planMetadata
 }
 
-export function resolveInstallRulePlanFromMetadata(metadata = {}) {
+export function resolveInstallRulePlanFromMetadata(metadata = {}, fallback = {}) {
   const target = toSafeObject(metadata)
   if (target.installRulePlan && typeof target.installRulePlan === 'object') {
     return target.installRulePlan
@@ -366,7 +366,7 @@ export function resolveInstallRulePlanFromMetadata(metadata = {}) {
   if (target.vamhubInstallPlan && typeof target.vamhubInstallPlan === 'object') {
     return target.vamhubInstallPlan
   }
-  return {}
+  return fallback
 }
 
 export function normalizeStoredInstallRulePlan(metadata = {}) {

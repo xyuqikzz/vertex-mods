@@ -1,4 +1,4 @@
-import { withDeploymentScopeMutationLocks } from '../ipc/game/deploymentScopeMutationLock.js'
+import { withDeploymentScopeMutationLocks } from '../../ipc/game/deploymentScopeMutationLock.js'
 
 export async function runModPriorityTransaction({
   ids,

@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { VxButton } from '@renderer/component/vertex-ui'
 import { ToolIcon } from '@renderer/component/tool-page'
+import TaskRecoveryPanel from './TaskRecoveryPanel.vue'
 import TaskCenterDiagnostics from './TaskCenterDiagnostics.vue'
 import TaskCenterGameTile from './TaskCenterGameTile.vue'
 import TaskCenterItems from './TaskCenterItems.vue'
@@ -222,6 +223,7 @@ watch(
           @submit="emit('action', 'retry', task, { componentSelections: $event })"
         />
         <TaskCenterOverview v-else :task="task" :detail="detail" :stages="stages" />
+        <TaskRecoveryPanel v-if="canDiagnoseSourceInstallTask(task)" :key="task.id" :job-id="String(task.id)" />
       </template>
       <TaskCenterItems v-else-if="activeTab === 'items'" :task="task" :detail="detail" />
       <TaskCenterLogs v-else-if="activeTab === 'logs'" :logs="detail.logs || []" />

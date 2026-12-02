@@ -1,3 +1,4 @@
+import { readTaskRecovery } from './taskRecovery.js'
 import { lstat, realpath } from 'node:fs/promises'
 import path from 'node:path'
 import { invokeAgentTool } from '../ai/agent/toolRegistry.js'
@@ -8,12 +9,22 @@ import { getGameList } from '../../db/games/game.js'
 import { fail, digest } from './store.js'
 import { project } from './projection.js'
 import { getAiAgentFeatureFlags } from '../../ipc/game/featureFlags.js'
-import { archiveHash, gameFingerprint, previewFingerprint } from './installGuard.js'
+import { archiveHash, configApprovalRows, gameFingerprint, previewFingerprint } from './installGuard.js'
 import { validateInstallRuleConfig } from '../ai/agent/tools/installRuleConfigWriterTool.js'
 
 const checked = (result) => {
   if (result?.success === false) {
     const code = String(result.errorCode || '')
+    if (
+      [
+        'plan_changed',
+        'interrupted',
+        'permission_denied',
+        'reference_not_found',
+        'cancelled'
+      ].includes(code)
+    )
+      throw fail(code)
     throw fail(
       /credential|auth|api_key/i.test(code)
         ? 'credential_required'
@@ -87,7 +98,11 @@ const requireGame = (id) => {
 }
 // 样本包只来自 MCP 运行时解析过的引用：用户选的本地包（filePath）或本连接的下载任务（jobId）。
 const sampleArgs = (target) =>
-  target?.filePath ? { filePath: target.filePath } : target?.jobId ? { jobId: target.jobId } : {}
+  target?.filePath
+    ? { filePath: target.filePath }
+    : target?.jobId
+      ? { jobId: target.jobId, ...(target.itemId ? { itemId: target.itemId } : {}) }
+      : {}
 const JOB_DONE = new Set(['completed', 'completed_with_warning'])
 const JOB_FAILED = new Set(['failed', 'partial_failed', 'precheck_blocked'])
 async function inspectArtifact(filePath) {
@@ -103,6 +118,59 @@ async function inspectArtifact(filePath) {
   return { path: canonical, hash: await archiveHash(canonical), size: info.size }
 }
 
+// 在写入前同步重读实际生效的规则，覆盖本地优先于云端的两种来源。
+async function loadEffectiveRuleReader(row) {
+  const source = String(row.source || '')
+  if (!RULE_SOURCES.has(source))
+    return () => ({
+      source,
+      writable: false,
+      origin: 'unsupported',
+      ruleVersion: 0,
+      ruleJson: null
+    })
+  if (source === 'nexus') {
+    const override = await import('../../db/sources/nexus/nexusRuleOverride.js')
+    const cloud = await import('../../db/sources/nexus/nexusRule.js')
+    return () => {
+      const local = override.getNexusGameRuleOverride({
+        domainName: row.source_slug,
+        nexusGameId: Number(row.source_id) || 0
+      })
+      const localRule = parseRule(local?.ruleJson)
+      if (localRule)
+        return {
+          source,
+          writable: true,
+          origin: 'local',
+          ruleVersion: local.ruleVersion,
+          ruleJson: localRule
+        }
+      const remote = cloud.getLatestNexusGameRuleByNexusGameId(Number(row.source_id) || 0)
+      const remoteRule = parseRule(remote?.ruleJson)
+      return {
+        source,
+        writable: true,
+        origin: remoteRule ? 'cloud' : 'none',
+        ruleVersion: remoteRule ? remote.ruleVersion : 0,
+        ruleJson: remoteRule
+      }
+    }
+  }
+  const modio = await import('../../db/sources/modio/modioRule.js')
+  return () => {
+    const latest = modio.getLatestModioGameRuleByModioGameId(Number(row.source_id) || 0)
+    const rule = parseRule(latest?.ruleJson)
+    return {
+      source,
+      writable: true,
+      origin: rule ? (latest.sourceType === 'local_override' ? 'local' : 'cloud') : 'none',
+      ruleVersion: rule ? latest.ruleVersion : 0,
+      ruleJson: rule
+    }
+  }
+}
+
 export const mcpBackend = {
   game,
   managementGames: () => getGameList().map((row) => ({ id: Number(row.id), name: row.name })),
@@ -116,6 +184,64 @@ export const mcpBackend = {
   },
   invoke: invokeAgentTool,
   inspectArtifact,
+  async management(registry, getEvent) {
+    const { createModManagement } = await import('./modManagement.js')
+    const { resolveInstalledDependencyMods, inspectModConfigTransition } = await import('../gameOperations.js')
+    const { createModLifecyclePlanTool } = await import('../ai/agent/tools/modLifecycleTool.js')
+    const thunderPayload = (g, m, enabled) => ({
+      community: g.source_slug || g.source_id,
+      appId: g.app_id,
+      profileName: m.profile_name || 'default',
+      packageFullName: m.source_mod_key,
+      enabled
+    })
+    return createModManagement({
+      db,
+      game,
+      registry,
+      dependencies: resolveInstalledDependencyMods,
+      inspectConfig: inspectModConfigTransition,
+      lifecyclePlan: (args) => createModLifecyclePlanTool(args),
+      lifecycleExecute: (args, ctx) =>
+        invokeAgentTool('vertex.mod.lifecycle_execute', args, { ...ctx, event: getEvent() }),
+      async previewThunder(g, m, enabled) {
+        const { previewThunderstoreToggle } = await import('../../ipc/game/thunderstore.js')
+        return previewThunderstoreToggle(thunderPayload(g, m, enabled), m.id)
+      },
+      async thunderToggle(g, m, enabled, check) {
+        const { thunderstoreSetModEnabled } = await import('../../ipc/game/thunderstore.js')
+        if (g.source !== 'thunderstore') throw fail('source_unavailable')
+        return thunderstoreSetModEnabled(thunderPayload(g, m, enabled), check)
+      }
+    })
+  },
+  async sampleFingerprint(target) {
+    const tasks = await import('../../ipc/game/source-install-task/taskStore.js')
+    const item = tasks.getJobItems(target.jobId).find((i) => i.item_id === target.itemId)
+    const file = item && tasks.getArtifactByKey(item.artifact_key)?.file_path
+    if (!file) throw fail('archive_required')
+    return (await inspectArtifact(file)).hash
+  },
+  async taskRecovery(jobId) {
+    const tasks = await import('../../ipc/game/source-install-task/taskStore.js')
+    return readTaskRecovery(jobId, {
+      getJob: tasks.getJob,
+      getItems: tasks.getJobItems,
+      artifact: tasks.getArtifactByKey,
+      logs: (id) => tasks.getJobLogs(id, 20),
+      games: () =>
+        db.all('SELECT id,source,source_id,source_slug,app_id,client_root_path FROM games'),
+      diagnose: (id) =>
+        invokeAgentTool('vertex.install.failure_diagnose', { jobId: id }, { mode: 'safe' }),
+      inspect: (target) =>
+        invokeAgentTool(
+          'vertex.install.archive.inspect',
+          { ...target, limit: 80 },
+          { mode: 'safe' }
+        ),
+      rule: (id) => mcpBackend.ruleCurrent(id)
+    })
+  },
   async read(id, args, workspace, ctx) {
     const row = workspace.gameId ? game(workspace.gameId) : null
     if (workspace.gameId && !row) throw fail('reference_not_found')
@@ -203,48 +329,9 @@ export const mcpBackend = {
     if (state === 'waiting_user_action') return 'waiting_user'
     return 'pending'
   },
-  // 当前生效的安装规则：本地覆盖优先，其次云端规则。只有 Nexus / Mod.io 支持保存本地规则。
   async ruleCurrent(gameId) {
-    const row = requireGame(gameId)
-    const source = String(row.source || '')
-    if (!RULE_SOURCES.has(source))
-      return { source, writable: false, origin: 'unsupported', ruleVersion: 0, ruleJson: null }
-    if (source === 'nexus') {
-      const override = await import('../../db/sources/nexus/nexusRuleOverride.js')
-      const cloud = await import('../../db/sources/nexus/nexusRule.js')
-      const local = override.getNexusGameRuleOverride({
-        domainName: row.source_slug,
-        nexusGameId: Number(row.source_id) || 0
-      })
-      const localRule = parseRule(local?.ruleJson)
-      if (localRule)
-        return {
-          source,
-          writable: true,
-          origin: 'local',
-          ruleVersion: local.ruleVersion,
-          ruleJson: localRule
-        }
-      const remote = cloud.getLatestNexusGameRuleByNexusGameId(Number(row.source_id) || 0)
-      const remoteRule = parseRule(remote?.ruleJson)
-      return {
-        source,
-        writable: true,
-        origin: remoteRule ? 'cloud' : 'none',
-        ruleVersion: remoteRule ? remote.ruleVersion : 0,
-        ruleJson: remoteRule
-      }
-    }
-    const modio = await import('../../db/sources/modio/modioRule.js')
-    const latest = modio.getLatestModioGameRuleByModioGameId(Number(row.source_id) || 0)
-    const rule = parseRule(latest?.ruleJson)
-    return {
-      source,
-      writable: true,
-      origin: rule ? (latest.sourceType === 'local_override' ? 'local' : 'cloud') : 'none',
-      ruleVersion: rule ? latest.ruleVersion : 0,
-      ruleJson: rule
-    }
+    const read = await loadEffectiveRuleReader(requireGame(gameId))
+    return read()
   },
   async inspectArchive(gameId, target, args, ctx) {
     const row = requireGame(gameId)
@@ -308,13 +395,22 @@ export const mcpBackend = {
         offset: args.offset || 0,
         maxResults: args.maxResults || 20
       },
-      { ...ctx, pageContext: context(row) }
+      { ...ctx, expectedGameId: row.id, pageContext: context(row) }
     )
     return { ...result, preview }
   },
-  async saveRule(gameId, ruleJson, reason, ctx) {
+  async saveRule(gameId, ruleJson, reason, ctx, expectedBaseHash, preserveRuleSource = false) {
     const row = requireGame(gameId)
     if (!RULE_SOURCES.has(row.source)) throw fail('rule_source_unsupported')
+    const read = await loadEffectiveRuleReader(row)
+    const beforeRuleWrite = () => {
+      try {
+        ctx.assertActive?.()
+        return digest(read().ruleJson || null) === expectedBaseHash ? '' : 'plan_changed'
+      } catch (error) {
+        return error.code || 'interrupted'
+      }
+    }
     const result = checked(
       await invokeAgentTool(
         'vertex.install_rule.save_config',
@@ -327,7 +423,7 @@ export const mcpBackend = {
           ...(Number(row.app_id) > 0 ? { appId: Number(row.app_id) } : {}),
           reason: String(reason || '').slice(0, 300)
         },
-        ctx
+        { ...ctx, beforeRuleWrite, preserveRuleSource }
       )
     )
     return { ruleVersion: result.ruleVersion }
@@ -401,7 +497,8 @@ export const mcpBackend = {
         items[0]?.item?.sourceModId || candidate.modId || candidate.id,
         items[0]?.item?.sourceFileId || candidate.fileId,
         actual?.hash || 'download',
-        actual ? previewFingerprint(plan.standardPreflight?.standardInstallPlan) : candidate.version
+        actual ? previewFingerprint(plan.standardPreflight?.standardInstallPlan) : candidate.version,
+        items[0]?.meta?.mcpApproval?.targetStamp
       ]),
       agentTaskId: task.taskId,
       planHash: digest(plan),
@@ -412,6 +509,7 @@ export const mcpBackend = {
         archiveName: actual ? path.basename(actual.path) : String(candidate.fileName || ''),
         downloadOnly,
         changes: plan.standardPreflight?.standardInstallPlan?.changeSet?.summary || {},
+        configChanges: configApprovalRows(plan.standardPreflight?.standardInstallPlan?.replayContext?.declarative?.config),
         targets: (plan.standardPreflight?.standardInstallPlan?.changeSet?.entries || [])
           .slice(0, 100)
           .map((entry) => String(entry.targetPath || ''))

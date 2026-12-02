@@ -1,3 +1,4 @@
+import { nativeUiMessages } from '../../../../shared/i18n/native-ui-messages.js'
 import fs from 'fs'
 import path from 'path'
 import { HEALTH_STATUS, ITEM_STATE, parseJsonObject, toSafeText } from './contracts.js'
@@ -300,6 +301,7 @@ function collectTargetChecks(item = {}, job = {}) {
       ? changeSet.items
       : []
   const deployTargets = (changeEntries.length ? changeEntries : operations)
+    .filter((operation) => disabledUpdate || operation.action !== 'skip')
     .map((operation) => ({
       path: physicalPath(toSafeText(operation.to || operation.target || operation.targetPath)),
       kind: toSafeText(operation.kind || (operation.type === 'mkdir' ? 'dir' : 'file'))
@@ -309,7 +311,7 @@ function collectTargetChecks(item = {}, job = {}) {
 
   deployTargets.forEach((target, index) => {
     const stat = fs.existsSync(target.path) ? fs.statSync(target.path) : null
-    const passed = target.kind === 'dir' ? stat?.isDirectory() === true : !!stat
+    const passed = target.kind === 'dir' ? stat?.isDirectory() === true : stat?.isFile() === true
     checks.push(
       createCheck(
         `deployed_${target.kind}:${item.item_id}:${index}`,
@@ -355,6 +357,12 @@ export function runInstallHealthCheck(options = {}) {
       )
     )
 
+    if (item.state === ITEM_STATE.SKIPPED_INSTALLED) {
+      const verified = !!options.findInstalledModByItem?.(item)
+      const text = options.translate || ((key) => nativeUiMessages['zh-CN'][key])
+      checks.push(createCheck(`reused_files:${item.item_id}`, verified ? HEALTH_STATUS.PASSED : HEALTH_STATUS.FAILED,
+        text('installReusedFiles'), text(verified ? 'installReusedValid' : 'installReusedInvalid')))
+    }
     if (item.state === ITEM_STATE.INSTALLED) {
       checks.push(...collectTargetChecks(item, job))
     }

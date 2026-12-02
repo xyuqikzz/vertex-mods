@@ -1,4 +1,4 @@
-import { invokeSafe as invokeIpc } from '@renderer/common/ipcRenderer.js'
+import { invokeInstallWrite, invokeSafe as invokeIpc } from '@renderer/common/ipcRenderer.js'
 
 export async function resolveFicsitGamePath(payload = {}) {
   return await invokeIpc('ficsitResolveGamePath', payload)
@@ -29,7 +29,7 @@ export async function executeSourceInstall(payload = {}) {
 }
 
 export async function submitSourceInstallTask(payload = {}) {
-  return await invokeIpc('source-install-task:create', payload)
+  return await invokeInstallWrite('source-install-task:create', payload)
 }
 
 export async function setFicsitModEnabled(payload = {}) {

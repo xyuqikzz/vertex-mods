@@ -38,3 +38,7 @@ export function toPlainJson(value, fallback = {}) {
     return fallback
   }
 }
+
+export function objectOrEmpty(value) {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : {}
+}

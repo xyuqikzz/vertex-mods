@@ -22,15 +22,17 @@
 | `tasks` | 安装任务中心展示策略与任务计数 |
 | `downloads` | 下载引擎及并发配置 |
 | `system` | 系统已安装应用的身份与卸载结果契约 |
-| `ipc` | 跨进程能力和通道声明 |
+| `ipc` | 跨进程能力和通道声明。`contracts/install-writes.js` 定义安装任务创建、Nexus 与 Mod.io 规则写入的请求和响应 |
 | `utils` | 与业务无关的通用缓存工具 |
 
 ## 依赖边界
 
 - 共享模块可以引用其他共享业务域的明确契约；避免双向依赖和循环，不按调用方进程复制实现。
 - 文件系统、数据库、网络请求、窗口与进程操作留在相应进程或服务层。共享代码不导入 `main`、`renderer`、`preload`、Electron、Node 内置模块或 Vue 状态。
-- 外部依赖须能在两端使用；当前仅使用 `crypto-js` 的摘要与编码模块。增加依赖时同时核验跨环境兼容性及边界检查。
+- 外部依赖须能在两端使用。摘要与编码使用 `crypto-js`，安装写入契约使用 `zod`。运行 `npm run typecheck:ipc` 可检查这些契约的 JavaScript 类型。
 - 新模块进入其业务域；内容 AI 翻译配置放在 `translation`，界面语言放在 `i18n`。不在根目录堆积实现，不建立全局 `index.js`，不保留旧路径转发层。
 - 安装规则的能力入口为 `installation/install-rule-declarations.js`，公共说明为 `installation/install-rule-documentation.js`，编译入口为 `installation/install-rule-compiler.js`。实际规则正文仍在渲染端现有技术参考与用户指南。
 
 修改共享模块时核对主进程与渲染进程调用方，运行代码检查和构建，并按变更范围验证实际功能与错误路径。
+
+安装写入 IPC 的边界错误包含 `code`、`messageKey`、`messageParams` 和本地化的 `message`。请求字段错误为 `ipc_invalid_request`，执行抛错为 `ipc_write_failed`，返回格式异常为 `ipc_invalid_result`。后两种情况应通过查询接口核对当前状态，再决定是否重试。

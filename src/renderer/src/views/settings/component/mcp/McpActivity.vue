@@ -1,4 +1,6 @@
 <script setup>
+import { mcpRequest, openMcpApprovals } from '@renderer/component/mcp/mcp-state.js'
+import McpOperationReceipt from './McpOperationReceipt.vue'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { VxModal, VxSegmented } from '@renderer/component/vertex-ui'
@@ -66,11 +68,35 @@ function toggle(group, position) {
   expanded.value = next
 }
 
+const restoreBusy = ref(''),
+  restoreError = ref('')
+async function requestRestore(id) {
+  if (restoreBusy.value) return
+  restoreBusy.value = id
+  restoreError.value = ''
+  try {
+    const r = await mcpRequest({ action: 'requestProfileRestore', id })
+    await openMcpApprovals(r.operationId)
+  } catch (e) {
+    restoreError.value = e.code
+  } finally {
+    restoreBusy.value = ''
+  }
+}
 function entryStatus(entry) {
   const op = entry.operation
   if (
     op &&
-    ['install_submit', 'rule_submit', 'install_control', 'archive_request'].includes(op.kind)
+    [
+      'install_submit',
+      'rule_submit',
+      'install_control',
+      'archive_request',
+      'mod_set_enabled',
+      'mod_reorder',
+      'profile_switch',
+      'profile_restore'
+    ].includes(op.kind)
   ) {
     const label = op.stage ? t(`mcp.stage.${op.stage}`) : t(`mcp.state.${op.status}`)
     const tone = ['failed_operation', 'interrupted'].includes(op.status)
@@ -156,6 +182,12 @@ async function copyId(id) {
               }}<span v-if="entry.detail" class="mcp-activity__detail">{{ entry.detail }}</span>
               <template v-if="entry.operation?.name"> · {{ entry.operation.name }}</template>
               <small v-if="errorText(entry)">{{ errorText(entry) }}</small>
+              <McpOperationReceipt
+                :operation="entry.operation"
+                :restore-busy="restoreBusy"
+                :restore-error="restoreError"
+                @restore="requestRestore"
+              />
             </span>
             <span class="tool-status" :class="entryStatus(entry).tone">{{
               entryStatus(entry).label
@@ -190,6 +222,12 @@ async function copyId(id) {
             {{ t(`mcp.toolNames.${entry.tool}`)
             }}<span v-if="entry.detail" class="mcp-activity__detail">{{ entry.detail }}</span>
             <small v-if="errorText(entry)">{{ errorText(entry) }}</small>
+            <McpOperationReceipt
+              :operation="entry.operation"
+              :restore-busy="restoreBusy"
+              :restore-error="restoreError"
+              @restore="requestRestore"
+            />
           </span>
           <span class="tool-status" :class="entryStatus(entry).tone">{{
             entryStatus(entry).label

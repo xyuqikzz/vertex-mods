@@ -1,36 +1,10 @@
-import { isVNode, reactive, shallowRef } from 'vue'
+import { computed, isVNode, ref, shallowRef } from 'vue'
 
 const DEFAULT_DIALOG_WIDTH = 520
 
-const defaultState = () => ({
-  open: false,
-  title: '',
-  subtitle: '',
-  description: '',
-  tone: 'default',
-  toneLabel: '',
-  confirmText: '确认',
-  cancelText: '取消',
-  showCancel: true,
-  loading: false,
-  disabled: false,
-  closeOnMask: false,
-  focusAction: '',
-  details: [],
-  impacts: [],
-  tags: [],
-  width: DEFAULT_DIALOG_WIDTH,
-  showIcon: true
-})
-
-export const confirmDialogState = reactive(defaultState())
-export const confirmDialogContent = shallowRef(null)
-export const confirmDialogContentKind = shallowRef('text')
-
-let activeResolve = null
-let activeController = null
-let activeOptions = {}
-let activeSettled = false
+const activeOptions = shallowRef(null)
+const submitting = ref(false)
+let activeDialog = null
 
 function normalizeText(value, fallback = '') {
   const text = String(value ?? fallback ?? '').trim()
@@ -49,7 +23,7 @@ function normalizeTone(options = {}) {
   if (type === 'warning') return 'warning'
   if (type === 'success') return 'success'
   if (type === 'danger' || type === 'error') return 'danger'
-  if (options.danger) return 'danger'
+  if (options.danger || options.okType === 'danger' || options.okButtonProps?.danger) return 'danger'
   return 'default'
 }
 
@@ -85,22 +59,25 @@ function normalizeContent(value) {
   return { kind: 'text', value: String(value) }
 }
 
-function applyDialogState(options = {}) {
+const content = computed(() => normalizeContent(activeOptions.value?.content))
+export const confirmDialogContent = computed(() => content.value.value)
+export const confirmDialogContentKind = computed(() => content.value.kind)
+
+export const confirmDialogState = computed(() => {
+  const options = activeOptions.value ?? {}
   const tone = normalizeTone(options)
   const showCancel = options.showCancel !== false
-  const content = normalizeContent(options.content)
-
-  Object.assign(confirmDialogState, {
-    open: true,
+  return {
+    open: activeOptions.value !== null,
     title: normalizeText(options.title, ''),
     subtitle: normalizeText(options.subtitle, ''),
     description: normalizeText(options.description, ''),
     tone,
     toneLabel: normalizeText(options.toneLabel, ''),
-    confirmText: normalizeText(options.okText ?? options.confirmText, '确认'),
-    cancelText: normalizeText(options.cancelText, '取消'),
+    confirmText: normalizeText(options.okText ?? options.confirmText) || undefined,
+    cancelText: normalizeText(options.cancelText) || undefined,
     showCancel,
-    loading: Boolean(options.loading),
+    loading: submitting.value || Boolean(options.loading),
     disabled: Boolean(options.disabled),
     closeOnMask: Boolean(options.closeOnMask),
     focusAction: normalizeFocusAction(options.focusAction, tone, showCancel),
@@ -109,114 +86,58 @@ function applyDialogState(options = {}) {
     tags: Array.isArray(options.tags) ? options.tags.filter(Boolean) : [],
     width: normalizeWidth(options.width),
     showIcon: options.showIcon !== false && options.icon !== ''
-  })
-
-  confirmDialogContentKind.value = content.kind
-  confirmDialogContent.value = content.value
-  activeOptions = { ...options }
-}
-
-function finalizeDialog(confirmed = false, settlePromise = true) {
-  if (!confirmDialogState.open && !activeController) {
-    return
   }
+})
 
-  confirmDialogState.open = false
-  confirmDialogState.loading = false
-
-  if (settlePromise && !activeSettled && typeof activeResolve === 'function') {
-    activeSettled = true
-    activeResolve(confirmed)
-  }
-
-  activeResolve = null
-  activeController = null
-  activeOptions = {}
-}
-
-async function handleConfirmAction() {
-  if (confirmDialogState.loading || confirmDialogState.disabled) {
-    return
-  }
-
-  const onOk = activeOptions.onOk || activeOptions.onConfirm
-  if (typeof onOk !== 'function') {
-    finalizeDialog(true)
-    return
-  }
-
-  confirmDialogState.loading = true
+export async function handleConfirmAction() {
+  const dialog = activeDialog
+  if (!dialog || confirmDialogState.value.loading || confirmDialogState.value.disabled) return
+  const onOk = activeOptions.value.onOk ?? activeOptions.value.onConfirm
+  submitting.value = true
   try {
-    const result = await onOk()
-    if (result === false) {
-      confirmDialogState.loading = false
-      return
-    }
-    finalizeDialog(true)
+    if (typeof onOk !== 'function' || (await onOk()) !== false) dialog.finish(true)
   } catch {
-    confirmDialogState.loading = false
+    // 校验失败或写入失败时允许在当前弹窗内重试。
+  } finally {
+    if (activeDialog === dialog) submitting.value = false
   }
 }
 
-function handleCancelAction() {
-  if (confirmDialogState.loading) {
-    return
+export function handleCancelAction() {
+  const dialog = activeDialog
+  if (!dialog || confirmDialogState.value.loading) return
+  try {
+    activeOptions.value.onCancel?.()
+  } catch {
+    // 取消回调仅做清理，不中断关闭流程。
   }
-
-  if (typeof activeOptions.onCancel === 'function') {
-    try {
-      activeOptions.onCancel()
-    } catch {
-      // 取消回调仅做清理，不中断关闭流程
-    }
-  }
-
-  finalizeDialog(false)
+  dialog.finish(false)
 }
 
 export function confirmDialog(options = {}) {
-  if (activeController) {
-    activeController.destroy()
+  activeDialog?.finish(false)
+  let settle
+  const result = new Promise((resolve) => { settle = resolve })
+  const dialog = {
+    finish(confirmed) {
+      if (activeDialog !== dialog) return
+      activeDialog = null
+      activeOptions.value = null
+      submitting.value = false
+      settle(confirmed)
+    }
   }
-
-  let resolvePromise
-  const promise = new Promise((resolve) => {
-    resolvePromise = resolve
-  })
-
-  activeSettled = false
-  activeResolve = resolvePromise
-  applyDialogState(options)
-
-  activeController = Object.assign(promise, {
-    destroy() {
-      if (activeSettled) return
-      activeSettled = true
-      finalizeDialog(false, false)
-      resolvePromise(false)
-    },
+  activeDialog = dialog
+  activeOptions.value = options
+  return Object.assign(result, {
+    destroy: () => dialog.finish(false),
     update(nextOptions = {}) {
-      if (activeSettled) return
-      applyDialogState({
-        ...activeOptions,
-        ...nextOptions
+      if (activeDialog !== dialog) return
+      // 保留文本 getter，使打开的弹窗也能响应界面语言切换。
+      activeOptions.value = Object.defineProperties({}, {
+        ...Object.getOwnPropertyDescriptors(activeOptions.value),
+        ...Object.getOwnPropertyDescriptors(nextOptions)
       })
     }
   })
-
-  return activeController
 }
-
-export function installConfirmDialog(Modal) {
-  if (!Modal || Modal.__vertexConfirmPatched) {
-    return
-  }
-
-  const originalConfirm = typeof Modal.confirm === 'function' ? Modal.confirm.bind(Modal) : null
-
-  Modal.confirm = (options = {}) => confirmDialog(options)
-  Modal.__vertexConfirmPatched = true
-  Modal.__vertexConfirmOriginal = originalConfirm
-}
-
-export { handleConfirmAction, handleCancelAction }

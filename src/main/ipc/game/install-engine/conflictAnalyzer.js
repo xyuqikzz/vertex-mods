@@ -1,4 +1,4 @@
-import fs from 'fs-extra'
+import { hasTargetTypeConflict, readInstallTargetStat } from './conflictPolicyResolver.js'
 import path from 'path'
 import {
   createEmptyConflictResult,
@@ -117,6 +117,23 @@ export async function analyzePlanConflicts(changeSet = {}, context = {}) {
       continue
     }
 
+    const targetStat = await readInstallTargetStat(targetPath)
+    if (hasTargetTypeConflict(entry.kind, targetStat)) {
+      const { nativeText } = await import('../../../services/uiLanguage.js')
+      conflicts.push(createConflict(
+        entry.kind === 'dir' ? 'target_file_blocks_directory' : 'target_directory_blocks_file',
+        'blocker', entry, { message: nativeText('installTargetTypeMismatch', { path: relativePath }) }
+      ))
+      continue
+    }
+    if (targetStat && (entry.kind === 'dir' || entry.action === 'skip')) continue
+    if (targetStat && (entry.action === 'fail' || entry.conflictPolicy === 'fail')) {
+      const { nativeText } = await import('../../../services/uiLanguage.js')
+      conflicts.push(createConflict('target_file_policy_fail', 'blocker', entry, {
+        message: nativeText('installPolicyConflict', { path: relativePath }), detail: { conflictPolicy: 'fail' }
+      }))
+      continue
+    }
     const ownerList = readOwnerList(ownerIndex, targetPath, relativePath)
     const otherOwner = ownerList.find(
       (owner) => toSafeNumber(owner.modId || owner.mod_id, 0) !== currentModId
@@ -135,35 +152,7 @@ export async function analyzePlanConflicts(changeSet = {}, context = {}) {
       continue
     }
 
-    const targetStat = await fs.stat(targetPath).catch(() => null)
-    if (entry.kind === 'dir' && targetStat?.isDirectory()) {
-      continue
-    }
-    if (entry.kind === 'dir' && targetStat && !targetStat.isDirectory()) {
-      conflicts.push(
-        createConflict('target_file_blocks_directory', 'blocker', entry, {
-          message: '目录部署目标位置已有同名文件'
-        })
-      )
-      continue
-    }
-
     if (targetStat) {
-      const policy = toSafeText(entry.conflictPolicy || entry.appliedPolicy).toLowerCase()
-      const action = toSafeText(entry.action).toLowerCase()
-      if (action === 'skip' || policy === 'skip') {
-        // per-route 冲突策略 skip：目标已存在时按规则有意跳过，不计为冲突。
-        continue
-      }
-      if (action === 'fail' || policy === 'fail') {
-        conflicts.push(
-          createConflict('target_file_policy_fail', 'blocker', entry, {
-            message: '目标文件已存在，冲突策略为 fail，已阻断安装',
-            detail: { conflictPolicy: 'fail' }
-          })
-        )
-        continue
-      }
       warnings.push(
         createConflict('target_file_exists', 'warning', entry, {
           message: '目标文件已存在，安装时需要覆盖或备份'

@@ -20,7 +20,8 @@ import {
   markDeployScopeReconciled,
   updateModDeployTransaction
 } from '../../db/mods/modDeployment.js'
-import { normalizeStoredInstallRulePlan } from './installRulePlatform.js'
+import { hasTargetTypeConflict, readInstallTargetStat, resolveExistingFileOutcome } from './install-engine/conflictPolicyResolver.js'
+import { resolveInstallRulePlanFromMetadata, normalizeStoredInstallRulePlan } from './installRulePlatform.js'
 import { isRealPathInside } from './install-engine/pathSafety.js'
 import {
   createSourceStagingUnreadableError,
@@ -34,11 +35,11 @@ import {
   resolveExistingTargetDisposition,
   shouldRemoveTargetDuringRollback
 } from './deploymentTargetOwnership.js'
-import { withDeploymentScopeMutationLocks } from './deploymentScopeMutationLock.js'
+import { assertApprovedDeploymentTarget, withDeploymentScopeMutationLocks } from './deploymentScopeMutationLock.js'
 import { normalizeDeploymentPath } from '../../utils/deploymentPathIdentity.js'
 import { requiresIndependentDeployment } from './deploymentFilePolicy.js'
 import { assertManagedConfigDeploymentAllowed } from './install-engine/managedConfigJournal.js'
-import { lockModSource, unlockModSource } from '../../services/modSourceFileLock.js'
+import { lockModSource, unlockModSource, setModSourceFileProtection } from '../../services/deployment/modSourceFileLock.js'
 import {
   createDeploymentJournal, checkpointDeploymentJournal, listPendingDeploymentJournals, readDeploymentJournalSession,
   DEPLOYMENT_BACKUP_RETENTION_MS
@@ -348,62 +349,74 @@ function resolvePlanOperationRelativePath(operation = {}, targetPath = '', targe
   return normalizeRelativePath(path.basename(safeTargetPath))
 }
 
-async function collectPlannedOperationEntries(record = {}, stagingPath = '', targetPath = '') {
-  const metadata = parseJsonObject(record.metadata_json)
-  const plan = normalizeStoredInstallRulePlan(metadata)
-  const operations = Array.isArray(plan.operations) ? plan.operations : []
-  if (!operations.length) return []
+async function deploymentError(code, key, filePath) {
+  const { nativeText } = await import('../../services/uiLanguage.js')
+  return Object.assign(new Error(nativeText(key, { path: filePath })), { code, path: filePath })
+}
 
-  const safeStagingPath = path.resolve(toSafeText(stagingPath))
-  const safeTargetPath = path.resolve(toSafeText(targetPath))
+async function assertDeploymentTargetKind(kind, filePath) {
+  const stat = await readInstallTargetStat(filePath)
+  if (hasTargetTypeConflict(kind, stat))
+    throw await deploymentError('deployment_target_type_conflict', 'installTargetTypeMismatch', filePath)
+  return stat
+}
+
+async function checkTargetBeforeWrite(entry, owner) {
+  const stat = await assertDeploymentTargetKind(entry.targetType || 'file', entry.targetPath)
+  const policy = resolveExistingFileOutcome(entry.conflictPolicy).action
+  if (entry.targetType !== 'dir' && stat && Number(owner?.owner_mod_id) !== entry.winnerModId &&
+      (policy === 'skip' || policy === 'fail'))
+    throw await deploymentError('deployment_target_changed', 'installPolicyConflict', entry.targetPath)
+  return stat
+}
+
+async function collectPlannedOperationEntries(plan, stagingPath, targetRoot, cachedEntries) {
+  if (!Array.isArray(plan.operations))
+    throw await deploymentError('invalid_install_operations', 'installPlanSourceInvalid', stagingPath)
+  const changes = plan.changeSet?.entries || plan.changeSet?.items || []
+  const skipped = new Set(changes.filter((e) => e?.action === 'skip')
+    .map((e) => normalizePathKey(e.targetPath || e.to || e.target)))
   const entries = []
-
-  for (const operation of operations) {
-    const sourcePath = path.resolve(toSafeText(operation?.sourcePath || operation?.source))
-    const operationTargetPath = path.resolve(toSafeText(operation?.targetPath || operation?.target))
-    const targetRelativePath = resolvePlanOperationRelativePath(
-      operation,
-      operationTargetPath,
-      safeTargetPath
-    )
+  for (const operation of plan.operations) {
+    const source = toSafeText(operation?.sourcePath || operation?.source || operation?.from)
+    const target = toSafeText(operation?.targetPath || operation?.target || operation?.to)
+    if (!source || !target || !path.isAbsolute(source) || !path.isAbsolute(target) ||
+        !isPathInsideOrEqual(stagingPath, source) || !isRealPathInside(stagingPath, source) ||
+        !isPathInsideOrEqual(targetRoot, target) || normalizePathKey(targetRoot) === normalizePathKey(target))
+      throw await deploymentError('invalid_install_operation_path', 'installPlanSourceInvalid', source || target || stagingPath)
+    const sourcePath = path.resolve(source)
+    const targetPath = path.resolve(target)
     const targetType = normalizePlanOperationKind(operation)
-
-    if (!sourcePath || !operationTargetPath || !targetRelativePath) continue
-    if (!isPathInsideOrEqual(safeStagingPath, sourcePath)) continue
-    if (!isPathInsideOrEqual(safeTargetPath, operationTargetPath)) continue
-
-    const sourceStat = await fs.stat(sourcePath).catch(() => null)
-    if (targetType === 'dir') {
-      if (!sourceStat?.isDirectory()) continue
-      entries.push({
-        sourcePath,
-        targetRelativePath,
-        targetPath: operationTargetPath,
-        fileSize: 0,
-        fileHash: '',
-        targetType
-      })
-      continue
-    }
-
-    if (!sourceStat?.isFile()) continue
+    const relative = resolvePlanOperationRelativePath(operation, targetPath, targetRoot)
+    if (!relative || normalizePathKey(path.resolve(targetRoot, relative)) !== normalizePathKey(targetPath))
+      throw await deploymentError('invalid_install_operation_path', 'installPlanSourceInvalid', targetPath)
+    const stat = await fs.stat(sourcePath).catch((error) => {
+      if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null
+      throw error
+    })
+    if (!stat || hasTargetTypeConflict(targetType, stat))
+      throw await deploymentError('install_operation_source_missing', 'installPlanSourceInvalid', sourcePath)
+    const cached = cachedEntries.get(normalizePathKey(targetPath))
+    const reusable = cached && normalizePathKey(cached.sourcePath) === normalizePathKey(sourcePath) &&
+      cached.fileSize === stat.size && cached.targetType === targetType
     entries.push({
-      sourcePath,
-      targetRelativePath,
-      targetPath: operationTargetPath,
-      fileSize: toSafeNumber(sourceStat.size, 0),
-      fileHash: await calculateFileHash(sourcePath),
-      targetType
+      sourcePath, targetPath, targetRelativePath: relative, targetType,
+      conflictPolicy: operation.conflictPolicy || operation.conflict_policy || operation.appliedPolicy,
+      approvedSkip: skipped.has(normalizePathKey(targetPath)),
+      fileSize: targetType === 'dir' ? 0 : stat.size,
+      fileHash: targetType === 'dir' ? '' : reusable ? cached.fileHash : await calculateFileHash(sourcePath)
     })
   }
-
   return entries
 }
 
 async function buildManifestRowsForRecord(scope = {}, record = {}, options = {}) {
   const { stagingPath, targetPath } = resolveRecordDeployPaths(record)
   const recordId = toSafeNumber(record.id, 0)
+  const storedPlan = resolveInstallRulePlanFromMetadata(parseJsonObject(record.metadata_json), null)
+  const explicit = storedPlan !== null
   if (!recordId || !stagingPath || !targetPath) {
+    if (explicit) throw await deploymentError('invalid_install_operation_path', 'installPlanSourceInvalid', stagingPath || targetPath || String(recordId))
     return { record, entries: [], skippedReason: 'missing_deploy_path' }
   }
 
@@ -424,25 +437,23 @@ async function buildManifestRowsForRecord(scope = {}, record = {}, options = {})
     stagingPath,
     targetPath,
     persistedRows: !options.full && definitionMatches ? persistedRows : [],
+    readDeclaredEntries: explicit ? (cached) => collectPlannedOperationEntries(
+      storedPlan, stagingPath, targetPath, new Map(cached.map((e) => [normalizePathKey(e.targetPath), e]))
+    ) : undefined,
     scanManifest: async () => {
       if (!(await fs.pathExists(stagingPath))) {
         throw createSourceStagingUnreadableError({ record, sourcePath: stagingPath,
           stage: 'source_manifest_scan', error: Object.assign(new Error('暂存源目录不存在'), { code: 'ENOENT' }) })
       }
-      const plannedEntries = await collectPlannedOperationEntries(record, stagingPath, targetPath)
-      return plannedEntries.length
-        ? plannedEntries
-        : await collectStagingFileEntries(stagingPath, targetPath)
+      return collectStagingFileEntries(stagingPath, targetPath)
     }
   })
-  const stagingEntries = manifestResult.entries
-
-  for (const entry of stagingEntries) {
+  for (const entry of manifestResult.entries) {
     const sourcePath = path.resolve(entry.sourcePath)
     const targetRelativePath = normalizeRelativePath(entry.targetRelativePath)
     if (
       !targetRelativePath ||
-      (manifestResult.reused !== true && !(await fs.pathExists(sourcePath)))
+      (!explicit && manifestResult.reused !== true && !(await fs.pathExists(sourcePath)))
     ) {
       continue
     }
@@ -466,6 +477,8 @@ async function buildManifestRowsForRecord(scope = {}, record = {}, options = {})
       targetBoundaryRoot: path.resolve(targetPath),
       fileSize: toSafeNumber(entry.fileSize, 0),
       fileHash,
+      conflictPolicy: entry.conflictPolicy,
+      approvedSkip: entry.approvedSkip,
       definitionHash,
       targetType,
       enabled,
@@ -484,12 +497,21 @@ export async function buildFileOwnerIndex(scope = {}, options = {}) {
     activeOnly: true,
     order: 'deploy'
   })
+  return collectFileOwners(normalizedScope,activeRecords,options)
+}
+
+async function collectFileOwners(normalizedScope, activeRecords, options = {}) {
   const ownerIndex = new Map()
   const manifestRows = []
   const skipped = []
+  const preservedTargets = new Set()
+  const owners = new Map(loadCurrentOwnerRows(normalizedScope).map((r) => [normalizePathKey(r.target_path), r.owner_mod_id]))
 
   for (const record of activeRecords) {
-    const result = await buildManifestRowsForRecord(normalizedScope, record, options)
+    const cache = options.previewManifestCache
+    const key = cache && JSON.stringify([record.id, record.priority_order])
+    const result = cache?.get(key) || await buildManifestRowsForRecord(normalizedScope, record, options)
+    if (cache) cache.set(key, result)
     if (result.skippedReason) {
       skipped.push({
         id: toSafeNumber(record.id, 0),
@@ -500,6 +522,22 @@ export async function buildFileOwnerIndex(scope = {}, options = {}) {
     }
 
     for (const entry of result.entries) {
+      const key = normalizePathKey(entry.targetPath)
+      const stat = await assertDeploymentTargetKind(entry.targetType, entry.targetPath)
+      const foreignDirectory = entry.targetType === 'dir' && stat && !owners.has(key)
+      if (foreignDirectory) {
+        preservedTargets.add(key)
+        continue
+      }
+      const policy = resolveExistingFileOutcome(entry.conflictPolicy).action
+      const foreignFile = entry.targetType === 'file' && stat && Number(owners.get(key)) !== entry.modId
+      if (entry.approvedSkip || (foreignFile && policy === 'skip')) {
+        preservedTargets.add(key)
+        skipped.push({ id: entry.modId, reason: 'conflict_policy_skip', targetPath: entry.targetPath })
+        continue
+      }
+      if (foreignFile && policy === 'fail')
+        throw await deploymentError('target_file_policy_fail', 'installPolicyConflict', entry.targetPath)
       manifestRows.push(entry)
       // 关键：按归一化后的绝对 target_path 建索引。
       // 单纯按 targetRelativeKey 去重会漏一种情况：两个 mod 的 target_root 不同
@@ -514,11 +552,34 @@ export async function buildFileOwnerIndex(scope = {}, options = {}) {
     }
   }
 
-  return { scope: normalizedScope, records: activeRecords, ownerIndex, manifestRows, skipped }
+  return { scope: normalizedScope, records: activeRecords, ownerIndex, manifestRows, skipped, preservedTargets }
 }
 
 export async function buildDeploymentPlan(scope = {}, options = {}) {
   const indexResult = await buildFileOwnerIndex(scope, options)
+  return planFromFileOwners(indexResult)
+}
+
+// 预演使用与真实部署相同的暂存扫描、文件身份及优先级比较，只在内存投影启停和排序。
+export async function previewDeploymentOwners(scope, overrides, options = {}) {
+  const normalized = normalizeDeployScope(scope)
+  const records = listModRecordsByDeployScope(normalized, { order: 'deploy' })
+    .map((record) => {
+      const change = overrides.get(record.id)
+      return change
+        ? {
+            ...record,
+            is_active: Number(change.active),
+            priority_order: change.priority ?? record.priority_order
+          }
+        : record
+    })
+    .filter((record) => record.is_active === 1)
+  const index = await collectFileOwners(normalized, records, options)
+  return { ...planFromFileOwners(index), owners: loadCurrentOwnerRows(normalized) }
+}
+
+function planFromFileOwners(indexResult) {
   const plan = []
 
   for (const candidates of indexResult.ownerIndex.values()) {
@@ -536,6 +597,7 @@ export async function buildDeploymentPlan(scope = {}, options = {}) {
       fileHash: winner.fileHash,
       fileSize: winner.fileSize,
       targetType: winner.targetType || 'file',
+      conflictPolicy: winner.conflictPolicy,
       sort: winner.sort,
       enabled: winner.enabled,
       installedAt: winner.installedAt
@@ -711,10 +773,17 @@ async function writeDeploymentEntry(entry = {}, session = {}, env = {}) {
   const sourcePath = path.resolve(toSafeText(entry.sourcePath))
   const targetPath = path.resolve(toSafeText(entry.targetPath))
   entry.deploymentPolicy = requiresIndependentDeployment(targetPath) ? 'independent_copy' : ''
-  env = { ...env, forceCopy: env.forceCopy === true || requiresIndependentDeployment(targetPath) }
   const targetBoundaryRoot = toSafeText(entry.targetBoundaryRoot || entry.boundaryRoot)
+  // 源在游戏目录外时，指向它的符号链接会让后续更新和回滚越过同一部署边界。
+  env = {
+    ...env,
+    forceCopy: env.forceCopy === true || requiresIndependentDeployment(targetPath),
+    allowSymlink: env.allowSymlink !== false && !!targetBoundaryRoot &&
+      isPathInsideOrEqual(targetBoundaryRoot, sourcePath) && isRealPathInside(targetBoundaryRoot, sourcePath)
+  }
   assertPathInsideBoundary(targetPath, targetBoundaryRoot, '部署目标越界，已阻止写入')
   await fs.ensureDir(path.dirname(targetPath))
+  await assertDeploymentTargetKind(entry.targetType || 'file', targetPath)
 
   if (toSafeText(entry.targetType || 'file').toLowerCase() === 'dir') {
     await fs.ensureDir(targetPath)
@@ -768,7 +837,8 @@ async function writeDeploymentEntry(entry = {}, session = {}, env = {}) {
         fallbackReason: String(error?.message || error),
         sessionId: session.sessionId
       })
-      await removeTargetIfExists(targetPath, { boundaryRoot: targetBoundaryRoot })
+      await assertDeploymentTargetKind('file', targetPath)
+      await removeTargetIfExists(targetPath, { boundaryRoot: targetBoundaryRoot, kind: 'file' })
     }
   }
 
@@ -819,7 +889,8 @@ async function writeDeploymentEntry(entry = {}, session = {}, env = {}) {
         sessionId: session.sessionId
       })
       if (await fs.pathExists(targetPath)) {
-        await removeTargetIfExists(targetPath, { boundaryRoot: targetBoundaryRoot }).catch(() => {})
+        await assertDeploymentTargetKind('file', targetPath)
+        await removeTargetIfExists(targetPath, { boundaryRoot: targetBoundaryRoot, kind: 'file' })
       }
     }
   }
@@ -935,7 +1006,7 @@ async function targetFingerprint(targetPath) {
   return [stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs, stat.nlink].join(':')
 }
 
-async function detachLegacyConfiguration(entry, owner, session, records, backupRoot, checkpoint) {
+async function isLinkedConfiguration(entry, owner) {
   if (!owner || !requiresIndependentDeployment(entry.targetPath)) return false
   const metadata = parseJsonObject(owner.metadata_json)
   const sourcePath = toSafeText(metadata.sourcePath)
@@ -948,6 +1019,12 @@ async function detachLegacyConfiguration(entry, owner, session, records, backupR
   ])
   if (!target?.isFile() || !source?.isFile() || !source.ino || source.dev !== target.dev || source.ino !== target.ino ||
       !(target.nlink > 1 || link?.isSymbolicLink())) return false
+  return true
+}
+
+async function detachLegacyConfiguration(entry, owner, session, records, backupRoot, checkpoint) {
+  if (!await isLinkedConfiguration(entry, owner)) return false
+  assertApprovedDeploymentTarget(entry.targetPath)
   const record = records.find((item) => Number(item.id) === Number(entry.winnerModId))
   const root = toSafeText(entry.targetBoundaryRoot)
   if (!root || !isPathInsideOrEqual(root, entry.targetPath)) throw new Error('配置文件迁移缺少可信边界')
@@ -1029,6 +1106,7 @@ async function isCurrentTargetSame(entry = {}, currentOwner = null, options = {}
         (await fs.lstat(entry.targetPath)).nlink === 1) return true
     if (options.incremental && before && metadata.targetFingerprint === before) return true
     const targetHash = await calculateFileHash(entry.targetPath)
+    if (options.observation) options.observation.hash = targetHash
     const after = await targetFingerprint(entry.targetPath)
     entry.targetFingerprint = after
     if (before !== after) throw new Error('部署目标在校验期间发生变化')
@@ -1038,11 +1116,56 @@ async function isCurrentTargetSame(entry = {}, currentOwner = null, options = {}
   }
 }
 
+async function existingTargetDisposition(entry, owner, stat, observedHash) {
+  const fileHash = !owner && stat?.isFile() ? observedHash ?? await calculateFileHash(entry.targetPath) : ''
+  return resolveExistingTargetDisposition({
+    targetExists: !!stat, targetType: stat?.isFile() ? 'file' : stat?.isDirectory() ? 'dir' : 'other',
+    currentOwnerModId: toSafeNumber(owner?.owner_mod_id, 0), targetFileHash: fileHash, incomingFileHash: entry.fileHash
+  })
+}
+
+// 审批使用执行器的同一套磁盘判断。同一所有者及暂存哈希相同，仍可能需要修复已修改的副本。
+export async function inspectDeploymentImpact(entry, owner, { scope, preservedTargets, incremental, ownerRecord }) {
+  const target = entry?.targetPath || owner.target_path
+  const root = entry?.targetBoundaryRoot || parseJsonObject(owner?.metadata_json).targetBoundaryRoot ||
+    resolveRecordDeployPaths(ownerRecord || {}).targetPath
+  const linkedConfig = entry && await isLinkedConfiguration(entry, owner)
+  if (linkedConfig) {
+    assertTargetInsideRoot(path.dirname(target), root)
+    assertTargetInsideRoot(entry.sourcePath, resolveRecordDeployPaths(ownerRecord || {}).stagingPath)
+  } else assertTargetInsideRoot(target, root)
+  const stat = await readInstallTargetStat(target)
+  const stamp = stat ? [stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs, stat.nlink] : null
+  if (!entry) {
+    if (preservedTargets?.has(normalizePathKey(target)) ||
+        (stat?.isDirectory() && (await fs.readdir(target)).length)) return { stamp }
+    const backups = loadRestoreBackupsForTarget(scope, target)
+    const restore = backups.length && await restoreLatestAvailableDeploymentBackup(backups, {
+      removedOwnerModId: owner.owner_mod_id, removedOwnerFileHash: owner.file_hash,
+      getBackupFileHash: (b) => calculateFileHash(b.backup_path),
+      restoreEntry: async (b) => ({ status: await fs.pathExists(b.backup_path) ? 'restored' : 'missing',
+        id: b.id, hash: await fs.pathExists(b.backup_path) && b.targetType === 'file' ? await calculateFileHash(b.backup_path) : '' })
+    })
+    const diskHash = stat?.isFile() ? await calculateFileHash(target) : ''
+    return { stamp, diskHash, type: restore?.status === 'restored' ? (stat ? 'overwrite' : 'add') : stat ? 'remove' : '', restore: restore?.restoredEntry }
+  }
+  if (linkedConfig) return { stamp, diskHash: await calculateFileHash(target), type: 'overwrite' }
+  const observation = {}
+  if (await isCurrentTargetSame(entry, owner, { incremental, observation })) return { stamp }
+  if (entry.targetType === 'dir' && stat?.isDirectory()) return { stamp }
+  const diskHash = observation.hash ?? (stat?.isFile() ? await calculateFileHash(target) : '')
+  const disposition = await existingTargetDisposition(entry, owner, stat, diskHash)
+  return { stamp, diskHash, type: disposition.action === 'adopt_identical' ? 'adopt' : stat ? 'overwrite' : 'add' }
+}
+
 async function removeTargetIfExists(targetPath = '', options = {}) {
   const safeTargetPath = path.resolve(toSafeText(targetPath))
   const boundaryRoot = toSafeText(options.boundaryRoot || options.targetBoundaryRoot)
   assertPathInsideBoundary(safeTargetPath, boundaryRoot, '部署目标越界，已阻止删除')
   if (!(await fs.pathExists(safeTargetPath))) return
+  if (options.checkApproval) assertApprovedDeploymentTarget(safeTargetPath)
+  if (options.kind === 'file') return fs.unlink(safeTargetPath)
+  if (options.kind === 'dir') return fs.rmdir(safeTargetPath)
 
   try {
     await removePathByNodeApi(safeTargetPath)
@@ -1053,6 +1176,70 @@ async function removeTargetIfExists(targetPath = '', options = {}) {
     })
     await fs.remove(safeTargetPath)
   }
+}
+
+// Windows 的硬链接共享 ACL。只有账本、暂存根、文件身份及内容都相符时，
+// 才能使用本应用的源保护接口移除旧目录项。普通占用、越界或未知权限错误原样返回。
+function createOwnedLinkRemover(records) {
+  const unlocked = new Map()
+  async function remove(target, boundaryRoot, owner) {
+    try {
+      return await removeTargetIfExists(target, { boundaryRoot, kind: parseJsonObject(owner?.metadata_json).targetType || 'file', checkApproval: true })
+    } catch (error) {
+      if (process.platform !== 'win32' || !['EPERM', 'EACCES'].includes(error.code) || !owner)
+        throw error
+      const record = records.find((row) => row.id === owner.owner_mod_id)
+      const source = toSafeText(parseJsonObject(owner.metadata_json).sourcePath)
+      const staging = record && resolveRecordDeployPaths(record).stagingPath
+      if (!staging || !source || record.source_lock_state !== 'locked' || unlocked.has(source))
+        throw error
+      assertPathInsideBoundary(source, staging)
+      assertPathInsideBoundary(target, boundaryRoot)
+      const [from, to] = await Promise.all([
+        fs.lstat(source, { bigint: true }),
+        fs.lstat(target, { bigint: true })
+      ])
+      if (
+        !from.isFile() ||
+        !to.isFile() ||
+        from.nlink < 2n ||
+        !from.ino ||
+        from.ino !== to.ino ||
+        from.dev !== to.dev ||
+        !owner.file_hash ||
+        (await calculateFileHash(target)) !== owner.file_hash
+      )
+        throw error
+      dbInstance.run("UPDATE mods SET source_lock_state='repair_required' WHERE id=?", [record.id])
+      unlocked.set(source, record.id)
+      try {
+        if (!(await setModSourceFileProtection(source, false))) throw error
+        await removeTargetIfExists(target, { boundaryRoot, kind: 'file' })
+      } finally {
+        await relock()
+      }
+    }
+  }
+  async function relock() {
+    for (const [source, id] of unlocked) {
+      try {
+        if (await setModSourceFileProtection(source, true)) {
+          dbInstance.run("UPDATE mods SET source_lock_state='locked' WHERE id=?", [id])
+          unlocked.delete(source)
+        }
+      } catch (error) {
+        logDeployment('warn', '恢复模组源文件保护失败', { modId: id, code: error.code })
+      }
+    }
+    if (unlocked.size) {
+      const { nativeText } = await import('../../services/uiLanguage.js')
+      throw Object.assign(new Error(nativeText('deploymentRelockFailed')), {
+        code: 'source_protection_relock_failed',
+        needRecovery: true
+      })
+    }
+  }
+  return { remove, relock }
 }
 
 async function cleanupEmptyParentDirs(targetPath = '', stopRoot = '') {
@@ -1113,6 +1300,7 @@ function loadRestoreBackupsForTarget(scope = {}, targetPath = '') {
 async function restoreBackupEntryToTarget(scope = {}, backupEntry = {}, session = {}, options = {}) {
   const restoredEntry = await restoreDeploymentBackupEntry(backupEntry, {
     boundaryRoot: options.boundaryRoot,
+    assertTarget: assertApprovedDeploymentTarget,
     removeTarget: removeTargetIfExists,
     copyBackup: async (backupPath, targetPath, copyOptions = {}) => {
       try {
@@ -1212,7 +1400,7 @@ export async function rollbackDeploymentSession(scope = {}, session = {}, option
     if (alreadyRestored.has(normalizePathKey(entry.targetPath)) || protectedTargets.has(normalizePathKey(entry.targetPath))) continue
     try {
       await removeTargetIfExists(entry.targetPath, {
-        boundaryRoot: entry.targetBoundaryRoot || entry.boundaryRoot
+        boundaryRoot: entry.targetBoundaryRoot || entry.boundaryRoot, kind: entry.targetType
       })
     } catch (error) {
       failures.push({
@@ -1298,31 +1486,6 @@ export async function rollbackDeploymentSession(scope = {}, session = {}, option
   return result
 }
 
-function ensureDeployBackupEntriesTable() {
-  dbInstance.run(`
-    CREATE TABLE IF NOT EXISTS mod_deploy_backup_entries
-    (
-      id             INTEGER PRIMARY KEY AUTOINCREMENT,
-      session_id     TEXT    NOT NULL DEFAULT '',
-      game_id        INTEGER NOT NULL DEFAULT 0,
-      endpoint_type  INTEGER NOT NULL DEFAULT 0,
-      deploy_domain  TEXT    NOT NULL DEFAULT '',
-      mod_id         INTEGER NOT NULL DEFAULT 0,
-      target_path    TEXT    NOT NULL DEFAULT '',
-      backup_path    TEXT    NOT NULL DEFAULT '',
-      reason         TEXT    NOT NULL DEFAULT '',
-      state          TEXT    NOT NULL DEFAULT 'active',
-      metadata_json  TEXT    NOT NULL DEFAULT '{}',
-      created_at     TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at     TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP
-    );
-  `)
-  dbInstance.run(`
-    CREATE INDEX IF NOT EXISTS idx_mod_deploy_backup_entries_session
-    ON mod_deploy_backup_entries (session_id, game_id, endpoint_type, deploy_domain);
-  `)
-}
-
 function rebuildDeployLedger(
   scope = {},
   manifestRows = [],
@@ -1334,7 +1497,6 @@ function rebuildDeployLedger(
   if (!dbInstance.tableExists('mod_file_manifest') || !dbInstance.tableExists('mod_file_owners')) {
     throw new Error('部署账本尚未就绪')
   }
-  ensureDeployBackupEntriesTable()
   const restoredBackupEntries = Array.isArray(session.restoredBackupEntries)
     ? session.restoredBackupEntries
     : []
@@ -1569,6 +1731,7 @@ export async function applyDeploymentPlan(scope = {}, plan = [], context = {}) {
   }
   if (context.persistJournal) createDeploymentJournal(dbInstance, normalizedScope, session, backupRoot)
   const boundaryRecords = listModRecordsByDeployScope(normalizedScope, { activeOnly: false })
+  const ownedLinks = createOwnedLinkRemover(boundaryRecords)
   const resolveBoundary = (modId) => resolveRecordDeployPaths(
     [...records, ...boundaryRecords].find((record) => Number(record.id) === Number(modId)) || {}
   ).targetPath
@@ -1587,13 +1750,19 @@ export async function applyDeploymentPlan(scope = {}, plan = [], context = {}) {
 
   try {
     for (const ownerRow of currentOwnerRows) {
-      if (planMap.has(normalizePathKey(ownerRow.target_path))) continue
+      const ownerKey = normalizePathKey(ownerRow.target_path)
+      if (planMap.has(ownerKey) || context.preservedTargets?.has(ownerKey)) continue
 
       const targetPath = path.resolve(toSafeText(ownerRow.target_path))
       const targetRoot = assertTargetInsideRoot(targetPath,
         parseJsonObject(ownerRow.metadata_json).targetBoundaryRoot || resolveBoundary(ownerRow.owner_mod_id))
       await assertManagedConfigDeploymentAllowed({ journalRoot, target: targetPath, boundary: targetRoot })
+      const kind = parseJsonObject(ownerRow.metadata_json).targetType || 'file'
+      const existing = await assertDeploymentTargetKind(kind, targetPath)
+      // Directory ownership never includes unrelated children created by the player or another mod.
+      if (kind === 'dir' && existing && (await fs.readdir(targetPath)).length) continue
       const restoreBackupEntries = loadRestoreBackupsForTarget(normalizedScope, targetPath)
+      if (existing) assertApprovedDeploymentTarget(targetPath)
       const backupEntry = await backupTargetBeforeReplace(
         normalizedScope.gameId,
         targetPath,
@@ -1614,10 +1783,10 @@ export async function applyDeploymentPlan(scope = {}, plan = [], context = {}) {
         targetPath,
         targetBoundaryRoot: targetRoot,
         winnerModId: 0,
-        action: 'delete'
+        action: 'delete', targetType: kind
       })
       checkpoint()
-      await removeTargetIfExists(targetPath, { boundaryRoot: targetRoot })
+      await ownedLinks.remove(targetPath,targetRoot,ownerRow)
 
       let shouldCleanupTargetParents = restoreBackupEntries.length === 0
       if (restoreBackupEntries.length) {
@@ -1677,7 +1846,7 @@ export async function applyDeploymentPlan(scope = {}, plan = [], context = {}) {
         }
       }
 
-      if (shouldCleanupTargetParents) {
+      if (shouldCleanupTargetParents && existing) {
         const removedDirectories = await cleanupEmptyParentDirs(targetPath, targetRoot)
         cleanupEmptyDirCount += removedDirectories.length
         removedDirectories.forEach((dirPath) => {
@@ -1695,6 +1864,7 @@ export async function applyDeploymentPlan(scope = {}, plan = [], context = {}) {
     for (const entry of plan) {
       const currentOwner = currentOwnerMap.get(normalizePathKey(entry.targetPath))
       entry.targetBoundaryRoot ||= resolveBoundary(entry.winnerModId)
+      await checkTargetBeforeWrite(entry, currentOwner)
       if (await detachLegacyConfiguration(entry, currentOwner, session, records, backupRoot, checkpoint)) {
         replacedCount++
         continue
@@ -1712,6 +1882,8 @@ export async function applyDeploymentPlan(scope = {}, plan = [], context = {}) {
         continue
       }
 
+      if (!(entry.targetType === 'dir' && (await readInstallTargetStat(entry.targetPath))?.isDirectory()))
+        assertApprovedDeploymentTarget(entry.targetPath)
       await assertManagedConfigDeploymentAllowed({ journalRoot, target: entry.targetPath, boundary: targetRoot })
 
       if (currentOwner && !requiresIndependentDeployment(entry.targetPath)) {
@@ -1727,21 +1899,11 @@ export async function applyDeploymentPlan(scope = {}, plan = [], context = {}) {
       }
       await assertDeploymentSourceReadable(entry, records)
 
-      const targetExists = await fs.pathExists(entry.targetPath)
+      const targetStat = await checkTargetBeforeWrite(entry, currentOwner)
+      const targetExists = !!targetStat
       const isDirEntry = toSafeText(entry.targetType || 'file').toLowerCase() === 'dir'
-      const targetStat = targetExists ? await fs.stat(entry.targetPath).catch(() => null) : null
       const targetAlreadyDirectory = isDirEntry && targetStat?.isDirectory() === true
-      let targetFileHash = ''
-      if (targetExists && !currentOwner && !isDirEntry && targetStat?.isFile()) {
-        targetFileHash = await calculateFileHash(entry.targetPath).catch(() => '')
-      }
-      const targetDisposition = resolveExistingTargetDisposition({
-        targetExists,
-        targetType: targetStat?.isFile() ? 'file' : targetStat?.isDirectory() ? 'dir' : 'other',
-        currentOwnerModId: toSafeNumber(currentOwner?.owner_mod_id, 0),
-        targetFileHash,
-        incomingFileHash: entry.fileHash
-      })
+      const targetDisposition = await existingTargetDisposition(entry, currentOwner, targetStat)
       if (targetDisposition.action === 'adopt_identical') {
         entry.installMethod = 'adopted'
         entry.targetFingerprint = await targetFingerprint(entry.targetPath)
@@ -1778,7 +1940,7 @@ export async function applyDeploymentPlan(scope = {}, plan = [], context = {}) {
         if (backupEntry) session.backupEntries.push(backupEntry)
         session.appliedEntries.push({ ...entry, action: 'replace' })
         checkpoint()
-        await removeTargetIfExists(entry.targetPath, { boundaryRoot: targetRoot })
+        await ownedLinks.remove(entry.targetPath,targetRoot,currentOwner)
         replacedCount += 1
       }
 
@@ -1794,6 +1956,7 @@ export async function applyDeploymentPlan(scope = {}, plan = [], context = {}) {
       checkpoint()
     }
 
+    await ownedLinks.relock()
     return {
       success: true,
       session,
@@ -1808,9 +1971,18 @@ export async function applyDeploymentPlan(scope = {}, plan = [], context = {}) {
       cleanupEmptyDirCount
     }
   } catch (error) {
-    const rollback = await rollbackDeploymentSession(normalizedScope, session)
+    const rollback = await rollbackDeploymentSession(normalizedScope, session).catch((rollbackError) => ({
+      success: false,
+      failures: [{ stage: 'rollback', message: rollbackError.message }]
+    }))
+    try {
+      await ownedLinks.relock()
+    } catch (lockError) {
+      rollback.success = false
+      rollback.failures.push({ stage: 'source_protection', message: lockError.message })
+    }
     if (context.persistJournal) {
-      try { checkpointDeploymentJournal(dbInstance, session, rollback.success ? 'rolled_back' : 'needs_repair') }
+      try { checkpointDeploymentJournal(dbInstance, session, rollback.success && !error.needRecovery ? 'rolled_back' : 'needs_repair') }
       catch (journalError) { rollback.success = false; rollback.failures.push({ stage: 'journal', message: journalError.message }) }
     }
     return {
@@ -1827,8 +1999,9 @@ export async function applyDeploymentPlan(scope = {}, plan = [], context = {}) {
       cleanupEmptyDirCount,
       code: toSafeText(error.code),
       ...serializeSourceStagingError(error),
-      rollbackComplete: rollback.success,
+      rollbackComplete: rollback.success && !error.needRecovery,
       rollbackFailures: rollback.failures,
+      recoveryPath: rollback.success && !error.needRecovery ? undefined : backupRoot,
       needRecovery: !rollback.success || error.needRecovery === true,
       message: `${String(error?.message || '部署失败')}${rollback.success ? '' : '；部分文件未能恢复，已保留备份，请重试修复部署'}`
     }
@@ -1871,6 +2044,7 @@ async function reconcileDeployUnlocked(payload = {}) {
     const planResult = await buildDeploymentPlan(scope, { full: mode !== 'incremental' })
     applyResult = await applyDeploymentPlan(scope, planResult.plan, {
       records: planResult.records,
+      preservedTargets: planResult.preservedTargets,
       sessionId: createTaskId('session'),
       transactionId,
       persistJournal: true,
@@ -1887,6 +2061,7 @@ async function reconcileDeployUnlocked(payload = {}) {
         transactionId,
         rollbackComplete: applyResult.rollbackComplete,
         rollbackFailures: applyResult.rollbackFailures,
+        recoveryPath: applyResult.recoveryPath,
         needRecovery: applyResult.needRecovery,
         sessionId: applyResult.session?.sessionId || taskId,
         skipped: planResult.skipped,
@@ -1902,8 +2077,9 @@ async function reconcileDeployUnlocked(payload = {}) {
             : {},
         message: applyResult.message || '部署失败，已回滚'
       }
+      failedResult.status = failedResult.needRecovery || failedResult.rollbackComplete === false ? 'needs_repair' : 'rolled_back'
       updateModDeployTransaction(transactionId, {
-        status: failedResult.needRecovery ? 'needs_repair' : 'rolled_back',
+        status: failedResult.status,
         errorCode: failedResult.code || 'DEPLOY_ROLLED_BACK',
         errorMessage: failedResult.message,
         result: failedResult
@@ -1979,7 +2155,9 @@ async function reconcileDeployUnlocked(payload = {}) {
     const sourceError = serializeSourceStagingError(error)
     let rollback = null
     if (applyResult?.success && !committed) {
-      rollback = await rollbackDeploymentSession(scope, applyResult.session)
+      rollback = await rollbackDeploymentSession(scope, applyResult.session).catch((failure) => ({
+        success: false, failures: [{ stage: 'rollback', message: failure.message }]
+      }))
       try {
         checkpointDeploymentJournal(dbInstance, applyResult.session, rollback.success ? 'rolled_back' : 'needs_repair')
       } catch (journalError) {
@@ -1996,12 +2174,14 @@ async function reconcileDeployUnlocked(payload = {}) {
       rollbackComplete: rollback?.success ?? applyResult?.rollbackComplete ?? false,
       rollbackFailures: rollback?.failures || applyResult?.rollbackFailures || [],
       needRecovery: rollback ? !rollback.success : applyResult?.needRecovery === true,
+      code: toSafeText(error?.code),
       ...sourceError,
       message: String(error?.message || '部署协调失败')
     }
+    result.status = result.needRecovery ? 'needs_repair' : result.rollbackComplete ? 'rolled_back' : 'failed'
     if (result.needRecovery) result.message += '；恢复未完成，已保留备份，请重试修复部署'
     updateModDeployTransaction(transactionId, {
-      status: result.needRecovery ? 'needs_repair' : result.rollbackComplete ? 'rolled_back' : 'failed',
+      status: result.status,
       errorCode: result.code || 'RECONCILE_FAILED',
       errorMessage: result.message,
       result

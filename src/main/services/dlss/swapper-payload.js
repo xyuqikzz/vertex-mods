@@ -11,11 +11,13 @@ import { consumerVersions, consumerPath } from '../../../shared/dlss-swapper/con
 import { downloadVerified } from './downloads.js'
 import { componentProgress } from './progress.js'
 
+export const DLSS_PAYLOAD_VERSION = '2.2.9'
+
 // Assemble reviewed components independently. Only the byte-locked legacy NR
 // runtime still needs extraction from Swapper when no verified cache exists.
 // Existing flat caches are import sources only; new files have their own cache.
-export function createSwapperPayload({ root, bundledDirectory, fetcher, sevenZip }) {
-  const directory = bundledDirectory || path.join(root, 'payload-components')
+export function createSwapperPayload({ root, fetcher, sevenZip }) {
+  const directory = path.join(root, 'payload-components')
   const assets = createAssetManager(path.join(root, 'components'), componentCatalog, { fetcher })
   let preparing
   async function verify(at = directory) {
@@ -49,13 +51,9 @@ export function createSwapperPayload({ root, bundledDirectory, fetcher, sevenZip
     const report = componentProgress(log, { name: '基础组件' })
     report({ phase: 'checking' })
     if (await verify()) {
-      report({ phase: 'cached', source: bundledDirectory ? 'bundled' : 'cache' })
+      report({ phase: 'cached', source: 'cache' })
       return source()
     }
-    if (bundledDirectory)
-      throw Object.assign(new Error('安装包中的组件缺失或校验失败，请修复 Vertex 安装包。'), {
-        code: 'component_bundle_invalid'
-      })
     for (const component of componentCatalog) {
       const progress = componentProgress(log, { name: component.name, version: component.version })
       if (await assets.verify(component.id)) {
@@ -142,7 +140,7 @@ export function createSwapperPayload({ root, bundledDirectory, fetcher, sevenZip
     dlssVersion: '310.9.1.0',
     verify,
     source,
-    version: 'components-2.2.9',
+    version: `components-${DLSS_PAYLOAD_VERSION}`,
     packageFiles,
     ensure(log) {
       preparing ||= prepare(log).finally(() => {

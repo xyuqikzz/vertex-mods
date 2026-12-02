@@ -1,3 +1,5 @@
+import { assistantStatusMessages } from './assistant-status-messages.js'
+import { ipcContractMessages } from '../../../shared/i18n/ipc-contract-messages.js'
 import { modOperationMessages } from './mod-operation-messages.js'
 import { sourceRuleMessages } from './source-rule-messages.js'
 import { interfaceMessages } from './interface-messages.js'
@@ -13,18 +15,24 @@ import { toolMessages } from './tool-messages.js'
 import { steamAccountMessages } from './steam-account-messages.js'
 import { appUpdateMessages } from '../../../shared/i18n/app-update-messages.js'
 import { trainerMessages } from '../../../shared/i18n/trainer-messages.js'
+import { dlssComponentMessages } from '../../../shared/i18n/dlss-component-messages.js'
+import { workshopComponentMessages } from '../../../shared/i18n/workshop-component-messages.js'
 import { mcpMessages } from '../../../shared/mcp/messages.js'
 
 export const messages = {
   'zh-CN': {
+    assistantStatus: assistantStatusMessages['zh-CN'],
+    ipcContract: ipcContractMessages['zh-CN'],
     modOperations: modOperationMessages['zh-CN'],
     sourceRules: sourceRuleMessages['zh-CN'],
     mcp: mcpMessages['zh-CN'],
     trainer: trainerMessages['zh-CN'],
+    dlssComponents: dlssComponentMessages['zh-CN'],
     updates: appUpdateMessages['zh-CN'],
     ui: interfaceMessages['zh-CN'],
     modelSettings: modelSettingsMessages['zh-CN'],
     steamAccount: steamAccountMessages['zh-CN'],
+    workshopComponent: workshopComponentMessages['zh-CN'],
     tools: toolMessages['zh-CN'],
     modBrowser: modBrowserMessages['zh-CN'],
     taskCenter: taskCenterMessages['zh-CN'],
@@ -368,14 +376,18 @@ export const messages = {
     startup: { failed: '客户端连接初始化失败，请重新加载。' }
   },
   'en-US': {
+    assistantStatus: assistantStatusMessages['en-US'],
+    ipcContract: ipcContractMessages['en-US'],
     modOperations: modOperationMessages['en-US'],
     sourceRules: sourceRuleMessages['en-US'],
     mcp: mcpMessages['en-US'],
     trainer: trainerMessages['en-US'],
+    dlssComponents: dlssComponentMessages['en-US'],
     updates: appUpdateMessages['en-US'],
     ui: interfaceMessages['en-US'],
     modelSettings: modelSettingsMessages['en-US'],
     steamAccount: steamAccountMessages['en-US'],
+    workshopComponent: workshopComponentMessages['en-US'],
     tools: toolMessages['en-US'],
     modBrowser: modBrowserMessages['en-US'],
     taskCenter: taskCenterMessages['en-US'],

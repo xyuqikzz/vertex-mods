@@ -63,6 +63,7 @@ import { resolveGameNameDictBatch, resolveGameNameSearchNameFromDict } from '@re
 import { useAiPageContextProvider } from '@renderer/composables/ai-page-context-overrides.js'
 import { resolveSourcePlatformLabel, filterBrowsableSourceEntries, listModCenterSources } from '../../../../shared/sources/source-platform-registry.js'
 import { useUserStore } from '@renderer/store/userStore.js'
+import { requestWorkshopComponent } from '@renderer/store/workshopComponent.js'
 import {
   SOURCE_MODPACK_VIEWS,
   isSourceModpackView
@@ -195,6 +196,11 @@ const modpackMounted = ref(false)
 const modpackNavMeta = ref({})
 const modpackInitialCode = ref('')
 const isModpackPanel = computed(() => activePanel.value === PANEL.MODPACK)
+const isWorkshopSource = () => route.name === 'Game' && !isModpackPanel.value && currentSource.value === GAME_SOURCE.WORKSHOP
+
+watch(isWorkshopSource, active => {
+  if (active) void requestWorkshopComponent({ automatic: true, isCurrent: isWorkshopSource })
+})
 
 /**
  * 从客户端固定配置选择默认来源

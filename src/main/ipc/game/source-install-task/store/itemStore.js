@@ -1,15 +1,14 @@
+import { hasInstalledFileEvidence } from '../../../../services/deployment/installedFileEvidence.js'
 import { all, buildUpdateSql, run } from './db.js'
 import {
   ITEM_STATE,
   nowIso,
-  parseJsonObject,
   stringifyJson,
   toSafeNumber,
   toSafeText
 } from '../contracts.js'
 import { parseItemDependencyRefs, parseItemMetadata } from '../itemMetadata.js'
 import { sanitizeSourceInstallTaskPayloadForPersistence } from '../taskSecurity.js'
-import { inspectSourceModpackActualItem } from '../../../../db/mods/sourceModpackInstances.js'
 
 // 纯元数据解析已下沉 itemMetadata.js（无 DB 依赖），此处再导出以保持 taskStore 公共 API 不变。
 export { parseItemDependencyRefs, parseItemMetadata }
@@ -145,74 +144,52 @@ function buildSourceModKeyCandidates(source = '', sourceModKey = '', installPayl
   return [...candidates].filter(Boolean)
 }
 
-export function findInstalledModByItem(item = {}) {
-  const metadata = parseJsonObject(item.metadata_json, {})
-  const installPayload = metadata.installPayload || {}
-  if (installPayload.updateTargetModId) {
-    const row = all('SELECT * FROM mods WHERE id = ?', [Number(installPayload.updateTargetModId)])[0]
-    const profile = toSafeText(installPayload.profileName || installPayload.targetProfileName).toLowerCase()
-    const source = toSafeText(installPayload.sourceType || metadata.source).toLowerCase()
-    if (!row || !profile || toSafeText(row.profile_name || 'default').toLowerCase() !== profile ||
-        toSafeText(row.source).toLowerCase() !== source || String(row.mod_id) !== String(installPayload.modId)) return null
-    const version = normalizeVersionText(row.version || row.mod_version)
-    // 更新前的记录不能被当成已安装；提交后重启/重试则可复用同一条记录，包括禁用模组。
-    if (String(row.option_id) === String(installPayload.updateExpectedFileId) &&
-        version === normalizeVersionText(installPayload.updateExpectedVersion)) return null
-    return String(row.option_id) === String(installPayload.id) &&
-      version === normalizeVersionText(installPayload.version || installPayload.modVersion) ? row : null
-  }
-  // 同版本也可能因规则变化需要替换；只允许已完成的替换任务查询其落盘记录。
-  if (installPayload.sourceModpackInstanceId && installPayload.sourceModpackOperation === 'replace' &&
-      ![ITEM_STATE.INSTALLED, ITEM_STATE.SKIPPED_INSTALLED].includes(item.state)) return null
-  const source = toSafeText(metadata.source || installPayload.sourceType || 'nexus').toLowerCase()
-  const sourceModKey = toSafeText(item.source_mod_key || installPayload.sourceModKey)
-  const gameId = toSafeNumber(
-    installPayload.localGameInstallationId || installPayload.gameId || metadata.gameId, 0
-  )
-  const version = normalizeVersionText(item.version || installPayload.version || installPayload.modVersion)
-  const profileName = toSafeText(installPayload.profileName || installPayload.targetProfileName)
-  const keyCandidates = buildSourceModKeyCandidates(source, sourceModKey, installPayload)
-  if (!keyCandidates.length) {
-    return null
-  }
+function resolveItemGame(source, payload) {
+  const localId = Number(payload.localGameInstallationId || 0)
+  const local = localId > 0 ? all('SELECT * FROM games WHERE id=?', [localId])[0] : null
+  if (localId && !local) return null
+  const meta = payload.sourceMeta || {}
+  const sourceId = toSafeText(payload.sourceGameId || payload.community || meta.sourceId)
+  const slug = toSafeText(payload.sourceGameSlug || payload.domainName || meta.sourceSlug)
+  const appId = toSafeText(payload.appId || payload.appid || payload.steamAppId)
+  if (!sourceId && !slug && !appId) return local
+  // gameId is also used for platform IDs. Only a unique registered installation is authoritative.
+  const rows = all(`SELECT * FROM games WHERE lower(source)=? AND
+    ((?<>'' AND source_id=?) OR (?<>'' AND source_slug=? COLLATE NOCASE) OR (?<>'' AND app_id=?))
+    LIMIT 2`, [source, sourceId, sourceId, slug, slug, appId, appId])
+  if (rows.length > 1 || (local && rows.length && rows[0].id !== local.id)) return null
+  return rows[0] || local
+}
 
-  const placeholders = keyCandidates.map(() => '?').join(', ')
-  const profileClause = profileName ? ' AND lower(profile_name) = ?' : ''
-  const rows = all(
-    gameId > 0
-      ? `
-          SELECT *
-          FROM mods
-          WHERE game_id = ?
-            AND lower(source) = ?
-            AND source_mod_key IN (${placeholders})
-            AND is_active = 1
-            ${profileClause}
-          ORDER BY datetime(updated_at) DESC, id DESC
-        `
-      : `
-          SELECT *
-          FROM mods
-          WHERE lower(source) = ?
-            AND source_mod_key IN (${placeholders})
-            AND is_active = 1
-            ${profileClause}
-          ORDER BY datetime(updated_at) DESC, id DESC
-        `,
-    gameId > 0
-      ? [gameId, source, ...keyCandidates, ...(profileName ? [profileName.toLowerCase()] : [])]
-      : [source, ...keyCandidates, ...(profileName ? [profileName.toLowerCase()] : [])]
-  )
-  if (!rows.length) {
-    return null
+export function findInstalledModByItem(item = {}) {
+  const metadata = item.metadata || parseItemMetadata(item)
+  const payload = metadata.installPayload || {}
+  const source = toSafeText(payload.sourceType || payload.source || metadata.source).toLowerCase()
+  const version = normalizeVersionText(item.version || payload.version || payload.modVersion)
+  const endpoint = Number(payload.taskType ?? payload.endpointType ?? 0)
+  const profile = toSafeText(payload.profileName || payload.targetProfileName || payload.sourceMeta?.profileName || 'default').toLowerCase()
+  if (!source || !version || ![0, 1].includes(endpoint) ||
+      (payload.endpointType != null && Number(payload.endpointType) !== endpoint)) return null
+  const game = resolveItemGame(source, payload)
+  if (!game || (source !== 'thunderstore' && endpoint === 0 && Number(game.is_server_installed) === 1 &&
+      Number(game.server_install_mod_type) === 1 && Number(payload.installType) !== 1)) return null
+  if (payload.sourceModpackInstanceId && payload.sourceModpackOperation === 'replace' &&
+      ![ITEM_STATE.INSTALLED, ITEM_STATE.SKIPPED_INSTALLED].includes(item.state)) return null
+  const base = `SELECT * FROM mods WHERE game_id=? AND endpoint_type=? AND lower(source)=?
+    AND lower(COALESCE(NULLIF(profile_name,''),'default'))=?`
+  const params = [game.id, endpoint, source, profile]
+  let rows
+  if (payload.updateTargetModId) {
+    rows = all(base + ' AND id=? AND mod_id=? AND option_id=?', [...params, payload.updateTargetModId, payload.modId, payload.id])
+    if (String(payload.id) === String(payload.updateExpectedFileId) &&
+        version === normalizeVersionText(payload.updateExpectedVersion)) return null
+  } else {
+    const keys = buildSourceModKeyCandidates(source, item.source_mod_key || payload.sourceModKey, payload)
+    if (!keys.length) return null
+    rows = all(base + ` AND is_active=? AND source_mod_key IN (${keys.map(() => '?').join(',')})`,
+      [...params, payload.deferActivation === true ? 0 : 1, ...keys])
   }
-  return rows.find((row) => {
-    if (version && normalizeVersionText(row.version || row.mod_version) !== version) return false
-    // 整合包修复不能因为数据库记录尚在而跳过缺失/被改动的实际文件。
-    if (installPayload.sourceModpackInstanceId) {
-      const actual = inspectSourceModpackActualItem(row.id)
-      return actual.exists && !actual.contentMissing && actual.contentIntact
-    }
-    return true
-  }) || null
+  const matches = rows.filter((r) => normalizeVersionText(r.version || r.mod_version) === version)
+  if (matches.length !== 1 || !hasInstalledFileEvidence(matches[0], !!payload.sourceModpackInstanceId)) return null
+  return matches[0]
 }

@@ -1,5 +1,6 @@
 <script setup>
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { resolveUiMessage } from '@renderer/i18n/message.js'
 import { marked } from 'marked'
 import AgentActionRow from './AgentActionRow.vue'
 import AgentToolTraceItem from './AgentToolTraceItem.vue'
@@ -81,11 +82,12 @@ const renderedMessages = computed(() =>
     .filter((message) => !HIDDEN_MESSAGE_TYPES.has(message?.type))
     .filter((message, index, list) => message.executionId || !isDuplicateAssistantMessage(list[index - 1], message))
     .map((message) => {
+      const content = message.messageKey ? resolveUiMessage(message) : message.content
       const contentParts =
         message?.role === 'assistant'
-          ? splitAiAssistantReasoningContent(message.content)
+          ? splitAiAssistantReasoningContent(content)
           : {
-              answerContent: message.content,
+              answerContent: content,
               reasoningContent: '',
               hasReasoning: false,
               reasoningPending: false

@@ -18,6 +18,7 @@ const NOT_A_GAME =
 let registryRunner = (args) =>
   execFileSync('reg', args, {
     encoding: 'utf8',
+    timeout: 3500,
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'ignore']
   })

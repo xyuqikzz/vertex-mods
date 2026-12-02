@@ -999,7 +999,10 @@ function loadQuickLaunchGamesFromCache() {
   }
 }
 
-async function buildQuickLaunchGames(list = []) {
+let quickLaunchRequestId = 0
+
+async function buildQuickLaunchGames(list = [], { refreshing = false, scanFailed = false } = {}) {
+  const requestId = ++quickLaunchRequestId
   quickLaunchLoading.value = true
   try {
     const launchableSourceList = list.filter(
@@ -1009,6 +1012,7 @@ async function buildQuickLaunchGames(list = []) {
     const launchableSignature = createQuickLaunchSignature(launchableList)
 
     if (!launchableList.length) {
+      if (refreshing || scanFailed) return
       quickLaunchGames.value = []
       setCachedQuickLaunchPayload([], '', true)
       return
@@ -1034,6 +1038,17 @@ async function buildQuickLaunchGames(list = []) {
         return
       }
     }
+
+    if (!quickLaunchGames.value.length || (!refreshing && cachedQuickLaunch.signature !== launchableSignature)) {
+      quickLaunchGames.value = groupGameLibrary(launchableList.map(game => mapQuickLaunchGameWithSource({
+        ...game,
+        displayName: game.name,
+        englishTitle: game.english_name || game.name,
+        displayCover: game.coverImage || game.cover_image || '',
+        displaySubtitleKey: 'quickLaunch.locallyInstalled'
+      })))
+    }
+    if (refreshing) return
 
     const gameAppIds = launchableList
       .map((item) => Number(item.app_id))
@@ -1065,6 +1080,7 @@ async function buildQuickLaunchGames(list = []) {
     }
 
     const dictNameMap = await resolveQuickLaunchDictNameMap(launchableList, gameDetailMap)
+    if (requestId !== quickLaunchRequestId) return
 
     const nextQuickLaunchGames = launchableList.map((item) => {
       const detail = gameDetailMap.get(Number(item.app_id)) || {}
@@ -1108,12 +1124,12 @@ async function buildQuickLaunchGames(list = []) {
     quickLaunchGames.value = groupGameLibrary(nextQuickLaunchGames)
     setCachedQuickLaunchPayload(quickLaunchGames.value, launchableSignature, isDetailRequestSuccess)
   } finally {
-    quickLaunchLoading.value = false
+    if (requestId === quickLaunchRequestId) quickLaunchLoading.value = refreshing && !quickLaunchGames.value.length
   }
 }
 
-function refreshHomeGameList() {
-  ipcRenderer.send('getHomeGameListData')
+function refreshHomeGameList(force = false) {
+  ipcRenderer.send('getHomeGameListData', { force })
 }
 
 function refreshQuickLaunchGames() {
@@ -1382,9 +1398,9 @@ async function previewModInternal(game) {
   $message.warning(uiMessage('ui.thisSourceDoesNotSupportOnlinePreview'))
 }
 
-useIpc('getHomeGameListDataSuccess', (data = []) => {
+useIpc('getHomeGameListDataSuccess', (data = [], status = {}) => {
   homeGameList.value = Array.isArray(data) ? data : []
-  buildQuickLaunchGames(homeGameList.value).then()
+  void buildQuickLaunchGames(homeGameList.value, status)
 })
 
 useIpc('homeGameListNeedRefresh', () => {
@@ -1443,7 +1459,7 @@ defineOptions({
             @manage-mod="openQuickGameModManagement"
             @preview-mod="previewMod"
             @open-game-dir="openQuickGameDirectory"
-            @refresh-games="refreshQuickLaunchGames"
+            @refresh-games="refreshHomeGameList(true)"
             @open-mod-center="openModCenter"
           />
           <home-modules :module-list="module_list" :icon-map="iconMap" @use-module="useModule" />

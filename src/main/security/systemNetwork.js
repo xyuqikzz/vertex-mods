@@ -1,5 +1,6 @@
 import { net } from 'electron'
 import axios from 'axios'
+import { Readable } from 'node:stream'
 
 const chromiumErrorCodes = {
   ERR_NAME_NOT_RESOLVED: 'ENOTFOUND',
@@ -13,6 +14,40 @@ const chromiumErrorCodes = {
   ERR_CERT_DATE_INVALID: 'CERT_HAS_EXPIRED',
   ERR_CERT_AUTHORITY_INVALID: 'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
   ERR_CERT_COMMON_NAME_INVALID: 'ERR_TLS_CERT_ALTNAME_INVALID'
+}
+
+// Electron 的 net.fetch 会拒绝手动跳转。逐跳返回地址，让调用方校验后再请求，并流式读取文件。
+export function requestSystemDownload(url, { signal, headers } = {}) {
+  return new Promise((resolve, reject) => {
+    signal?.throwIfAborted()
+    const request = net.request({ url, headers, redirect: 'manual', credentials: 'omit' })
+    let incoming
+    const abort = () => {
+      incoming?.destroy(signal.reason)
+      request.abort()
+      reject(signal.reason)
+    }
+    signal?.addEventListener('abort', abort, { once: true })
+    request.once('close', () => signal?.removeEventListener('abort', abort))
+    request.on('error', error => {
+      incoming?.destroy(error)
+      reject(error)
+    })
+    request.once('redirect', (status, _method, location) => {
+      resolve({ status, ok: false, headers: new Headers({ location }), body: null })
+      request.abort()
+    })
+    request.once('response', response => {
+      incoming = response
+      response.once('aborted', () => response.destroy(new Error('Download was aborted')))
+      response.once('close', () => {
+        if (!response.readableEnded) request.abort()
+      })
+      const status = response.statusCode
+      resolve({ status, ok: status >= 200 && status < 300, headers: new Headers(response.headers), body: Readable.toWeb(response) })
+    })
+    request.end()
+  })
 }
 
 // Only receives options already approved by networkPolicy. Chromium inherits the

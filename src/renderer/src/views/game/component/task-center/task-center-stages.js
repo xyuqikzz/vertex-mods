@@ -2,6 +2,7 @@
 // 阶段只分三段：准备（预检、排队、等依赖）/ 下载（授权、下载）/ 安装（解析、预案、部署、校验）。
 // 解析、预案、部署、校验在主进程里没有各自的耗时进度，细分步骤写在状态文字和日志里，不单独占阶段点。
 // 规则见 Vertex 项目文档《任务中心安装流程阶段评估》。
+import { WORKSHOP_COMPONENT_REQUIRED } from '../../../../../../shared/i18n/workshop-component-messages.js'
 
 export const TASK_STAGE_KEYS = Object.freeze(['prepare', 'download', 'install'])
 
@@ -223,6 +224,7 @@ export function resolveTaskRowAction(task = {}) {
 
 /** 操作按钮的文案键：校验失败时「重试」写成「重新校验」。 */
 export function resolveActionLabelKey(action = '', task = {}) {
+  if (action === 'retry' && taskFailureStage(task) === WORKSHOP_COMPONENT_REQUIRED) return 'prepare_workshop'
   if (action === 'retry' && taskFailureStage(task) === HEALTH_CHECK_FAILED) return 'recheck'
   return action
 }
@@ -230,6 +232,7 @@ export function resolveActionLabelKey(action = '', task = {}) {
 /** 列表和详情使用的状态文案键：等待授权、选择组件、失败环节等按详情细分。 */
 export function resolveTaskStateKey(task = {}, detail = {}) {
   if (task.kind === 'legacy') return 'legacy'
+  if (taskFailureStage(task) === WORKSHOP_COMPONENT_REQUIRED) return WORKSHOP_COMPONENT_REQUIRED
   if (isSelectionPendingTask(task, detail)) return 'selecting'
   const state = text(task.stateKey || task.state)
   if (state === 'failed') {
@@ -241,6 +244,7 @@ export function resolveTaskStateKey(task = {}, detail = {}) {
 
 export function resolveTaskTone(task = {}) {
   if (task.kind === 'legacy') return 'muted'
+  if (taskFailureStage(task) === WORKSHOP_COMPONENT_REQUIRED) return 'warning'
   if (['queued', 'waiting'].includes(task.state)) return 'muted'
   if (task.state === 'completed_with_warning') return 'warning'
   return (
@@ -269,6 +273,9 @@ const ITEM_TONE_ICON = Object.freeze({
  */
 export function resolveItemPresentation(item = {}) {
   const state = text(item?.state)
+  if (item?.failure_stage === WORKSHOP_COMPONENT_REQUIRED) {
+    return { key: WORKSHOP_COMPONENT_REQUIRED, tone: 'warning', icon: ITEM_TONE_ICON.warning }
+  }
   if (isSelectionPendingItem(item)) {
     return { key: 'selecting', tone: 'warning', icon: ITEM_TONE_ICON.warning }
   }

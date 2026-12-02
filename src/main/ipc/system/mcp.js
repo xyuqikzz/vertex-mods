@@ -1,3 +1,8 @@
+import {
+  bindLocalRecovery,
+  createLocalRecoveryDrafts
+} from '../../services/mcp/localRecoveryDrafts.js'
+import { createProfileRegistryBridge } from '../../services/mcp/profileRegistryBridge.js'
 import { existsSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -87,12 +92,32 @@ function initializeMcpIpc() {
       // 通知失败不影响审批本身，审批窗和设置页仍会显示待批准请求。
     }
   }
-  const runtime = createMcpRuntime({
+  const accountState = () => digest(accountVault.token() || 'local')
+  const accountGeneration = () => accountVault.snapshot().token
+  const localRecovery = createLocalRecoveryDrafts({
     store,
     backend: mcpBackend,
+    accountState,
+    accountGeneration,
+    changed
+  })
+  bindLocalRecovery(localRecovery)
+  const profiles = createProfileRegistryBridge(getMainWindow)
+  const runtime = createMcpRuntime({
+    store,
+    backend: {
+      ...mcpBackend,
+      registry: profiles.request,
+      getEvent: () => {
+        const sender = getMainWindow()?.webContents
+        if (!sender || sender.isDestroyed())
+          throw Object.assign(new Error(), { code: 'interrupted' })
+        return { sender, reply: (channel, ...args) => sender.send(channel, ...args) }
+      }
+    },
     // 凭据只在本机计算摘要；窗口会话代次单独失效，持久任务归属可跨重启恢复。
-    accountState: () => digest(accountVault.token() || 'local'),
-    accountGeneration: () => accountVault.snapshot().token,
+    accountState,
+    accountGeneration,
     changed
   })
   const pairing = createPairing({
@@ -130,6 +155,41 @@ function initializeMcpIpc() {
       if (assertTrustedSender(event, 'mcp:manage') !== 'main')
         return { success: false, errorCode: 'permission_denied' }
       const action = payload.action || 'read'
+      if (action === 'requestProfileRestore')
+        return { success: true, operationId: await runtime.requestProfileRestore(payload.id) }
+      if (action === 'profileRegistryReply') {
+        profiles.reply(payload)
+        return { success: true }
+      }
+      if (
+        [
+          'recoveryEvidence',
+          'recoveryPanel',
+          'shareRecovery',
+          'revokeRecovery',
+          'saveLocalRecovery'
+        ].includes(action)
+      ) {
+        const jobId = String(payload.jobId || '').trim()
+        if (!jobId || jobId.length > 160) return { success: false, errorCode: 'invalid_arguments' }
+        if (action === 'shareRecovery')
+          return {
+            success: true,
+            ...(await runtime.sharing.share(jobId, payload.clientId, payload.stamp))
+          }
+        if (action === 'revokeRecovery') {
+          if (!runtime.sharing.panel(jobId).shares.some((g) => g.id === payload.taskRef))
+            throw Object.assign(new Error(), { code: 'reference_not_found' })
+          runtime.sharing.revoke(payload.taskRef)
+        }
+        if (action === 'recoveryEvidence') {
+          const { gameId, evidence, stamp } = await mcpBackend.taskRecovery(jobId)
+          return { success: true, gameId, evidence, stamp }
+        }
+        if (action === 'saveLocalRecovery') await localRecovery.save(jobId, payload.draftId)
+        const panel = runtime.sharing.panel(jobId)
+        return { success: true, ...panel, drafts: [...localRecovery.read(jobId), ...panel.drafts] }
+      }
       if (action === 'configure') await service.apply(store.saveConfig(payload.config))
       else if (action === 'create') {
         const created = store.createClient(payload.client)

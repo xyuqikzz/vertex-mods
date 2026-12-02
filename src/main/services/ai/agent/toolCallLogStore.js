@@ -5,27 +5,6 @@ const MAX_DIGEST_LENGTH = 2000
 const SENSITIVE_KEY_PATTERN =
   /(api.?key|token|cookie|secret|password|authorization|auth.?header|session(?!_?ids?$))/i
 const PRIVATE_PATH_LIST_KEY_PATTERN = /(private.?paths?|path.?list|paths?)/i
-const readyDatabases = new WeakSet()
-
-function assertDatabase(database) {
-  if (!database || typeof database !== 'object' || typeof database.run !== 'function') {
-    throw new Error('agent_tool_call_log database is not available')
-  }
-}
-
-function clearStatementCache(database) {
-  if (typeof database.clearStatementCache === 'function') {
-    database.clearStatementCache()
-  }
-}
-
-function runSchema(database, sql, params = []) {
-  clearStatementCache(database)
-  const result = database.run(sql, params)
-  clearStatementCache(database)
-  return result
-}
-
 function stripSensitive(value, depth = 0) {
   if (depth > 4) return undefined
   if (Array.isArray(value)) {
@@ -71,72 +50,7 @@ function toLogFlag(value) {
   return value === true ? 1 : 0
 }
 
-function readTableColumns(database) {
-  if (!database || typeof database.all !== 'function') return new Set()
-  return new Set(database.all(`PRAGMA table_info(agent_tool_call_log)`).map((column) => column.name))
-}
-
-function ensureColumn(database, columns, name, definition) {
-  if (columns.has(name)) return
-  runSchema(database, `ALTER TABLE agent_tool_call_log ADD COLUMN ${name} ${definition}`)
-  columns.add(name)
-}
-
-export function ensureAgentToolCallLogTable(database) {
-  assertDatabase(database)
-  if (readyDatabases.has(database)) return
-
-  runSchema(
-    database,
-    `
-    CREATE TABLE IF NOT EXISTS agent_tool_call_log
-    (
-      id               INTEGER PRIMARY KEY AUTOINCREMENT,
-      session_id       TEXT NOT NULL DEFAULT '',
-      execution_id     TEXT NOT NULL DEFAULT '',
-      task_id          TEXT NOT NULL DEFAULT '',
-      tool_name        TEXT NOT NULL,
-      permission_level TEXT NOT NULL DEFAULT '',
-      dangerous        INTEGER NOT NULL DEFAULT 0,
-      permission_mode  TEXT NOT NULL DEFAULT '',
-      requires_confirmation TEXT NOT NULL DEFAULT '',
-      permission_reason TEXT NOT NULL DEFAULT '',
-      confirmation_required INTEGER NOT NULL DEFAULT 0,
-      args_digest      TEXT NOT NULL DEFAULT '',
-      result_status    TEXT NOT NULL DEFAULT '',
-      result_digest    TEXT NOT NULL DEFAULT '',
-      duration_ms      INTEGER NOT NULL DEFAULT 0,
-      created_at       TEXT NOT NULL
-    );
-  `
-  )
-
-  const columns = readTableColumns(database)
-  ensureColumn(database, columns, 'permission_mode', `TEXT NOT NULL DEFAULT ''`)
-  ensureColumn(database, columns, 'requires_confirmation', `TEXT NOT NULL DEFAULT ''`)
-  ensureColumn(database, columns, 'permission_reason', `TEXT NOT NULL DEFAULT ''`)
-  ensureColumn(database, columns, 'confirmation_required', `INTEGER NOT NULL DEFAULT 0`)
-
-  runSchema(
-    database,
-    `
-    CREATE INDEX IF NOT EXISTS idx_agent_tool_call_log_execution
-    ON agent_tool_call_log (execution_id, id);
-  `
-  )
-  runSchema(
-    database,
-    `
-    CREATE INDEX IF NOT EXISTS idx_agent_tool_call_log_tool
-    ON agent_tool_call_log (tool_name, created_at);
-  `
-  )
-
-  readyDatabases.add(database)
-}
-
 export function logAgentToolCallToDatabase(database, entry = {}) {
-  ensureAgentToolCallLogTable(database)
   return database.run(
     `INSERT INTO agent_tool_call_log
       (session_id, execution_id, task_id, tool_name, permission_level, dangerous,
@@ -164,7 +78,6 @@ export function logAgentToolCallToDatabase(database, entry = {}) {
 }
 
 export function listAgentToolCallLogsFromDatabase(database, options = {}) {
-  ensureAgentToolCallLogTable(database)
   const query = buildAgentToolLogListQuery(options)
   return database.all(query.sql, query.params)
 }

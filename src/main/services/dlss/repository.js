@@ -1,7 +1,4 @@
 export function createDlssRepository(db) {
-  db.exec(
-    'CREATE TABLE IF NOT EXISTS dlss_bindings (id TEXT PRIMARY KEY, instance_key TEXT NOT NULL UNIQUE, record TEXT NOT NULL)'
-  )
   return {
     list: () =>
       db

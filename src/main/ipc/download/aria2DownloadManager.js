@@ -204,6 +204,7 @@ export class Aria2DownloadManager {
       typeof options.getRequestHeaders === 'function' ? options.getRequestHeaders : () => ({})
     this.onProgress = typeof options.onProgress === 'function' ? options.onProgress : noop
     this.onSuccess = typeof options.onSuccess === 'function' ? options.onSuccess : noop
+    this.getOtherOccupiedSlots = options.getOtherOccupiedSlots || (() => 0)
     this.onFailed = typeof options.onFailed === 'function' ? options.onFailed : noop
     this.onCanceled = typeof options.onCanceled === 'function' ? options.onCanceled : noop
     this.onLog = typeof options.onLog === 'function' ? options.onLog : noop
@@ -356,7 +357,7 @@ export class Aria2DownloadManager {
       return
     }
 
-    while (this.activeDownloads.size + this.preparingTaskIds.size < this.maxConcurrentDownloads) {
+    while (this.getOccupiedSlotCount() + this.getOtherOccupiedSlots() < this.maxConcurrentDownloads) {
       const nextTask = this.downloadQueue.shift()
       if (!nextTask) {
         break
@@ -379,22 +380,22 @@ export class Aria2DownloadManager {
     Promise.resolve()
       .then(() => this.prepareTask(nextTask) || nextTask)
       .then(async (preparedTask) => {
-        this.preparingTaskIds.delete(safeTaskId)
-
         if (this.pendingCancelTaskIds.has(safeTaskId)) {
           this.pendingCancelTaskIds.delete(safeTaskId)
           this.completedTaskIds.add(safeTaskId)
           this.onCanceled(preparedTask, '任务已取消', null)
-          this.processNext()
           return
         }
 
         await this.startPreparedTask(preparedTask)
       })
       .catch((error) => {
-        this.preparingTaskIds.delete(safeTaskId)
+        this.pendingCancelTaskIds.delete(safeTaskId)
         this.completedTaskIds.add(safeTaskId)
         this.onFailed(nextTask, `下载任务准备失败：${error?.message || error}`, null)
+      })
+      .finally(() => {
+        this.preparingTaskIds.delete(safeTaskId)
         this.processNext()
       })
   }

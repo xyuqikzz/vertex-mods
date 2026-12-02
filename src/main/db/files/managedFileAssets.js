@@ -7,62 +7,7 @@ function normalizeAssetId(value = '') {
   return toSafeText(value) || uuidv4()
 }
 
-export function ensureManagedFileAssetTables() {
-  dbInstance.run(`
-    CREATE TABLE IF NOT EXISTS managed_file_assets
-    (
-      asset_id          TEXT PRIMARY KEY,
-      asset_type        TEXT NOT NULL DEFAULT 'download',
-      source_platform   TEXT NOT NULL DEFAULT 'vertex',
-      game_id           TEXT NOT NULL DEFAULT '',
-      steam_app_id      TEXT NOT NULL DEFAULT '',
-      profile_name      TEXT NOT NULL DEFAULT '',
-      file_path         TEXT NOT NULL UNIQUE,
-      storage_root_type TEXT NOT NULL DEFAULT 'external_reference',
-      storage_root_path TEXT NOT NULL DEFAULT '',
-      size_bytes        INTEGER NOT NULL DEFAULT 0,
-      hash_md5          TEXT NOT NULL DEFAULT '',
-      hash_sha256       TEXT NOT NULL DEFAULT '',
-      managed_mode      TEXT NOT NULL DEFAULT 'referenced',
-      ref_count         INTEGER NOT NULL DEFAULT 0,
-      last_used_at      TEXT NOT NULL DEFAULT '',
-      delete_policy     TEXT NOT NULL DEFAULT 'manual_only',
-      state             TEXT NOT NULL DEFAULT 'active',
-      delete_error      TEXT NOT NULL DEFAULT '',
-      created_at        TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at        TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      deleted_at        TEXT NOT NULL DEFAULT ''
-    );
-  `)
-
-  dbInstance.run(`
-    CREATE TABLE IF NOT EXISTS managed_file_asset_owners
-    (
-      id                     INTEGER PRIMARY KEY AUTOINCREMENT,
-      asset_id               TEXT NOT NULL,
-      owner_type             TEXT NOT NULL DEFAULT '',
-      owner_id               TEXT NOT NULL DEFAULT '',
-      relation_type          TEXT NOT NULL DEFAULT 'source',
-      delete_policy_override TEXT NOT NULL DEFAULT '',
-      created_at             TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at             TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      UNIQUE (asset_id, owner_type, owner_id, relation_type)
-    );
-  `)
-
-  dbInstance.run(`
-    CREATE INDEX IF NOT EXISTS idx_managed_file_assets_state
-    ON managed_file_assets (state, asset_type, source_platform);
-  `)
-
-  dbInstance.run(`
-    CREATE INDEX IF NOT EXISTS idx_managed_file_asset_owners_owner
-    ON managed_file_asset_owners (owner_type, owner_id);
-  `)
-}
-
 export function upsertManagedFileAsset(asset = {}) {
-  ensureManagedFileAssetTables()
 
   const filePath = toSafeText(asset.file_path || asset.filePath)
   if (!filePath) {
@@ -127,21 +72,18 @@ export function upsertManagedFileAsset(asset = {}) {
 }
 
 export function getManagedFileAssetById(assetId = '') {
-  ensureManagedFileAssetTables()
   const safeAssetId = toSafeText(assetId)
   if (!safeAssetId) return null
   return dbInstance.get('SELECT * FROM managed_file_assets WHERE asset_id = ? LIMIT 1', [safeAssetId])
 }
 
 export function getManagedFileAssetByPath(filePath = '') {
-  ensureManagedFileAssetTables()
   const safeFilePath = toSafeText(filePath)
   if (!safeFilePath) return null
   return dbInstance.get('SELECT * FROM managed_file_assets WHERE file_path = ? LIMIT 1', [safeFilePath])
 }
 
 export function listManagedFileAssets(query = {}) {
-  ensureManagedFileAssetTables()
   const states =
     Array.isArray(query.states) && query.states.length
       ? query.states
@@ -193,7 +135,6 @@ export function listManagedFileAssets(query = {}) {
 }
 
 export function linkManagedFileAssetOwner(assetId = '', owner = {}) {
-  ensureManagedFileAssetTables()
   const safeAssetId = toSafeText(assetId)
   const ownerType = toSafeText(owner.owner_type || owner.ownerType)
   const ownerId = toSafeText(owner.owner_id || owner.ownerId)
@@ -227,14 +168,12 @@ export function linkManagedFileAssetOwner(assetId = '', owner = {}) {
 }
 
 export function listManagedFileAssetOwners(assetId = '') {
-  ensureManagedFileAssetTables()
   const safeAssetId = toSafeText(assetId)
   if (!safeAssetId) return []
   return dbInstance.all('SELECT * FROM managed_file_asset_owners WHERE asset_id = ?', [safeAssetId])
 }
 
 export function listManagedFileAssetOwnersByOwner(owner = {}) {
-  ensureManagedFileAssetTables()
   const ownerType = toSafeText(owner.owner_type || owner.ownerType)
   const ownerId = toSafeText(owner.owner_id || owner.ownerId)
   if (!ownerType || !ownerId) return []
@@ -245,7 +184,6 @@ export function listManagedFileAssetOwnersByOwner(owner = {}) {
 }
 
 export function deleteManagedFileAssetOwnersByOwner(owner = {}) {
-  ensureManagedFileAssetTables()
   const rows = listManagedFileAssetOwnersByOwner(owner)
   const ownerType = toSafeText(owner.owner_type || owner.ownerType)
   const ownerId = toSafeText(owner.owner_id || owner.ownerId)
@@ -259,7 +197,6 @@ export function deleteManagedFileAssetOwnersByOwner(owner = {}) {
 }
 
 export function updateManagedFileAssetState(assetId = '', state = 'active', deleteError = '') {
-  ensureManagedFileAssetTables()
   const safeAssetId = toSafeText(assetId)
   if (!safeAssetId) return null
   const now = new Date().toISOString()
@@ -282,7 +219,6 @@ export function deleteManagedFileAssetById(assetId = '') {
 }
 
 export function refreshManagedFileAssetRefCount(assetId = '') {
-  ensureManagedFileAssetTables()
   const safeAssetId = toSafeText(assetId)
   if (!safeAssetId) return 0
   const row = dbInstance.get(

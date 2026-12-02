@@ -97,12 +97,12 @@ const COVER_PLACEHOLDER_TONES = Object.freeze([
 
 const GAME_STATUS = Object.freeze({
   ready: { key: 'ready', get label() { return uiText('ui.ready') } },
+  unverified: { key: 'unverified', get label() { return uiText('ui.gameFolderUnverified') } },
   missing: { key: 'missing', get label() { return uiText('ui.missingFolder') } },
   unbound: { key: 'unbound', get label() { return uiText('ui.notReadyLocally') } }
 })
 
-// 网格分组顺序：可启动 → 未绑定目录 → 目录缺失。
-const STATUS_RANK = Object.freeze({ ready: 0, unbound: 1, missing: 2 })
+const STATUS_RANK = Object.freeze({ ready: 0, unverified: 1, unbound: 2, missing: 3 })
 
 const RECENT_MOD_LIMIT = 3
 const MENU_WIDTH = Object.freeze({ sort: 180, more: 228 })
@@ -374,7 +374,8 @@ function getLibraryActiveModCount(game = {}) {
 
 function getEntryStatus(entry = {}) {
   if (entry?.isGameLocalPathExist) return GAME_STATUS.ready
-  if (String(entry?.client_root_path || '').trim() && !entry?.isGameFolderExist) {
+  if (entry?.isGameFolderExist === null) return GAME_STATUS.unverified
+  if (String(entry?.client_root_path || '').trim() && entry?.isGameFolderExist === false) {
     return GAME_STATUS.missing
   }
   return GAME_STATUS.unbound
@@ -383,6 +384,7 @@ function getEntryStatus(entry = {}) {
 function getGameStatus(game = {}) {
   const statuses = getLibraryEntries(game).map(getEntryStatus)
   if (statuses.some((status) => status.key === GAME_STATUS.ready.key)) return GAME_STATUS.ready
+  if (statuses.some((status) => status.key === GAME_STATUS.unverified.key)) return GAME_STATUS.unverified
   if (statuses.some((status) => status.key === GAME_STATUS.missing.key)) return GAME_STATUS.missing
   return GAME_STATUS.unbound
 }
@@ -405,6 +407,7 @@ function getCardMeta(game = {}) {
   const status = getGameStatus(game)
   const hasSources = (game?.availableSources || []).length > 0
   if (status.key === GAME_STATUS.missing.key) return hasSources ? '需要重新定位目录' : '找不到游戏目录'
+  if (status.key === GAME_STATUS.unverified.key) return status.label
   if (status.key === GAME_STATUS.unbound.key) return '未绑定游戏目录'
   if (!hasSources) return '本机识别 · 未关联模组来源'
   const modCount = getLibraryModCount(game)
@@ -582,14 +585,14 @@ function mapGameWithSourceInfo(game = {}) {
   }
 }
 
-async function rebuildPageWithSourceInfo(rawList = []) {
+function rebuildPageWithSourceInfo(rawList = []) {
   pageList.value = groupGameLibrary(
     (Array.isArray(rawList) ? rawList : []).map(mapGameWithSourceInfo)
   ).filter(shouldShowLibraryGame)
 }
 
-function refreshLibrary() {
-  ipcRenderer.send('getGameListData')
+function refreshLibrary(force = false) {
+  ipcRenderer.send('getGameListData', { force })
 }
 
 // 只有手动刷新显示转圈和完成提示；进入页面时的静默刷新不打扰用户。
@@ -597,7 +600,7 @@ function refreshLibraryManually() {
   if (isRefreshing.value) return
   manualRefreshPending = true
   isRefreshing.value = true
-  refreshLibrary()
+  refreshLibrary(true)
 }
 
 // ===== 列数：按滚动区内容宽度计算 =====
@@ -1226,13 +1229,14 @@ onBeforeUnmount(() => {
   gridResizeObserver = null
 })
 
-useIpc('getGameListDataSuccess', async (data = []) => {
-  await rebuildPageWithSourceInfo(Array.isArray(data) ? data : [])
-  isLibraryLoaded.value = true
-  isRefreshing.value = false
-  if (manualRefreshPending) {
+useIpc('getGameListDataSuccess', (data = [], status = {}) => {
+  rebuildPageWithSourceInfo(Array.isArray(data) ? data : [])
+  if (!status.refreshing || data.length) isLibraryLoaded.value = true
+  if (manualRefreshPending && status.manual) {
     manualRefreshPending = false
-    $message.success(uiMessage('ui.gameLibraryRefreshed'))
+    isRefreshing.value = false
+    if (status.scanFailed) $message.warning(uiMessage('ui.gameLibraryRefreshFailed'))
+    else $message.success(uiMessage('ui.gameLibraryRefreshed'))
   }
 })
 

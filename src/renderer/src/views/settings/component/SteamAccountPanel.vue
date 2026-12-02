@@ -6,6 +6,8 @@ import { VxButton, VxConfirmModal } from '@renderer/component/vertex-ui'
 import { ToolNotice } from '@renderer/component/tool-page'
 import SettingGroup from './SettingGroup.vue'
 import ipcRenderer from '@renderer/common/ipcRenderer.js'
+import { requestWorkshopComponent } from '@renderer/store/workshopComponent.js'
+import { WORKSHOP_COMPONENT_REQUIRED } from '../../../../../shared/i18n/workshop-component-messages.js'
 
 const { t } = useI18n()
 const account = ref({ connected: false, user: null, phase: 'idle', remembered: false })
@@ -50,6 +52,8 @@ watch(() => [account.value.user?.steamId, account.value.user?.avatar, account.va
 const loading = ref(true)
 const busy = ref(false)
 const error = ref('')
+const componentError = ref('')
+const preparingPlugin = ref(false)
 const storageFailed = ref(false)
 const confirmLogout = ref(false)
 const authorizing = computed(() => busy.value || account.value.phase === 'authorizing')
@@ -84,20 +88,35 @@ async function poll() {
   if (!disposed) timer = setTimeout(poll, 1500)
 }
 async function action(name) {
-  if (name === 'login' && authorizing.value) return
-  if (name === 'login') busy.value = true
+  if (name === 'login' && (authorizing.value || preparingPlugin.value)) return
   error.value = ''
+  componentError.value = ''
   try {
+    if (name === 'login') {
+      preparingPlugin.value = true
+      if (!await requestWorkshopComponent({ isCurrent: () => !disposed }) || disposed) return
+      preparingPlugin.value = false
+      busy.value = true
+    }
     const result = await ipcRenderer.invoke(`steam-account:${name}`)
     if (!result?.success)
       throw Object.assign(new Error(), {
         code: result?.code
       })
   } catch (failure) {
-    if (failure.code !== 'steam_login_cancelled' && !disposed) error.value = errorKeys[failure.code] || 'action'
+    if (!disposed) {
+      if ([WORKSHOP_COMPONENT_REQUIRED, 'component_platform_unsupported'].includes(failure.code)) {
+        componentError.value = failure.code
+      } else if (failure.code !== 'steam_login_cancelled') {
+        error.value = errorKeys[failure.code] || 'action'
+      }
+    }
     if (name === 'logout') throw failure
   } finally {
-    if (name === 'login') busy.value = false
+    if (name === 'login') {
+      preparingPlugin.value = false
+      busy.value = false
+    }
     if (!disposed) await refresh()
   }
 }
@@ -173,7 +192,7 @@ onBeforeUnmount(() => {
             :variant="account.user ? 'secondary' : 'primary'"
             size="sm"
             :loading="authorizing"
-            :disabled="loading || storageFailed"
+            :disabled="loading || storageFailed || preparingPlugin"
             @click="action('login')"
           >
             {{ account.user ? t('steamAccount.reauthorize') : t('steamAccount.signIn') }}
@@ -194,6 +213,7 @@ onBeforeUnmount(() => {
       </div>
     </SettingGroup>
     <ToolNotice v-if="error" tone="danger" class="steam-account__error">{{ t(`steamAccount.errors.${error}`) }}</ToolNotice>
+    <ToolNotice v-else-if="componentError" tone="warning" class="steam-account__error">{{ t(`workshopComponent.errors.${componentError}`) }}</ToolNotice>
     <VxConfirmModal
       v-model="confirmLogout"
       :title="t('steamAccount.signOutTitle')"

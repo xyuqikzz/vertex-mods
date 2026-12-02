@@ -7,6 +7,7 @@ import { VxButton, VxProgress } from '@renderer/component/vertex-ui'
 import { ToolIcon } from '@renderer/component/tool-page'
 import ipcRenderer from '@renderer/common/ipcRenderer.js'
 import TaskCenterStatePill from './TaskCenterStatePill.vue'
+import { WORKSHOP_COMPONENT_REQUIRED } from '../../../../../../shared/i18n/workshop-component-messages.js'
 import {
   isInstallPhaseItem,
   isInstallPhaseTask,
@@ -37,12 +38,14 @@ const failure = computed(() => {
 const waitingAuthorization = computed(() =>
   Number(props.detail?.nexusAuthorization?.waitingCount || 0)
 )
+const waitingWorkshop = computed(() => props.task?.failureStage === WORKSHOP_COMPONENT_REQUIRED)
 
 const isCancelled = computed(() => props.task?.stateGroup === 'cancelled')
 const stoppedStage = computed(() => props.stages.find((stage) => stage.status === 'stopped'))
 
 const summaryTone = computed(() => {
   if (props.task?.kind !== 'legacy' && isCancelled.value) return 'muted'
+  if (waitingWorkshop.value) return 'warning'
   if (failure.value.message || props.task?.stateGroup === 'failed') return 'danger'
   if (props.task?.stateGroup === 'attention') return 'warning'
   if (props.task?.state === 'completed_with_warning') return 'warning'
@@ -64,6 +67,7 @@ const activeItemTitle = computed(() => {
 
 // 失败原因、用户操作提示和当前步骤来自主进程，按原文展示；其余说明走语言资源。
 const summaryTitle = computed(() => {
+  if (waitingWorkshop.value) return t('workshopComponent.taskWaiting')
   if (waitingAuthorization.value > 0) return t('taskCenter.detail.waitingAuthTitle')
   if (failure.value.message) return failure.value.message
   if (props.task?.kind === 'legacy') return t('taskCenter.states.legacy')
@@ -80,6 +84,7 @@ const summaryTitle = computed(() => {
 })
 
 const summaryDescription = computed(() => {
+  if (waitingWorkshop.value) return t('workshopComponent.errors.workshop_component_required')
   if (waitingAuthorization.value > 0) {
     return t('taskCenter.detail.waitingAuthText', { count: waitingAuthorization.value })
   }

@@ -81,7 +81,7 @@ const manualCount = computed(() => Math.max(selectedExportItems.value.length - d
 const canExport = computed(() => selectedCount.value > 0 && directInstallCount.value > 0 && !exporting.value)
 const exportBlockedReason = computed(() =>
   selectedCount.value > 0 && directInstallCount.value === 0
-    ? '至少需要选择 1 个可直接安装条目，缺少文件或安装规则的条目只会记录为手动处理。'
+    ? uiText('ui.selectAtLeastOneDirectlyInstallableItemItemsMissingFiles')
     : ''
 )
 
@@ -91,7 +91,7 @@ watch(visible, (open) => {
     return
   }
   resetState()
-})
+}, { immediate: true })
 
 watch(selectedIds, () => {
   refreshEstimate()
@@ -213,7 +213,7 @@ function normalizeExternalItem(item = {}, index = 0) {
       'Mod',
     fileName: item.fileName || item.file_name || raw.fileName || raw.optionName || '',
     sourcePlatform: item.sourcePlatform || item.source || raw.sourceType || props.context?.sourcePlatform || 'local',
-    sourceLabel: item.sourceLabel || item.sourcePlatform || item.source || props.context?.sourcePlatform || '本地',
+    sourceLabel: item.sourceLabel || item.sourcePlatform || item.source || props.context?.sourcePlatform || uiText('ui.local'),
     sourcePath,
     archivePath,
     stagingPath,
@@ -250,10 +250,10 @@ function normalizeLibraryItem(item = {}, index = 0) {
     ...item,
     exportKey: String(item.id || `library-${index + 1}`),
     libraryItemId: item.id,
-    displayName: item.display_name || item.displayName || item.file_name || '本地资产',
+    displayName: item.display_name || item.displayName || item.file_name || uiText('ui.localAsset'),
     fileName: item.file_name || item.fileName || '',
     sourcePlatform: item.source_platform || item.sourcePlatform || 'local',
-    sourceLabel: '本地资产库',
+    sourceLabel: uiText('ui.localAssetLibrary'),
     sourcePath: metadata.sourceRoot || item.library_root_path || '',
     sizeBytes: metadata.sizeBytes || item.size_bytes || 0,
     metadata
@@ -375,7 +375,7 @@ async function loadLibrary() {
     itemSourceMode.value = 'library'
     const result = await listLocalModLibrary(buildPayload({ state: 'active' }))
     if (!result?.success) {
-      $message.error(result?.message || '读取本地资产库失败')
+      $message.error(result?.message || uiText('ui.couldNotReadTheLocalAssetLibrary'))
       return
     }
     libraryItems.value = (Array.isArray(result.data) ? result.data : []).map((item, index) =>
@@ -384,7 +384,7 @@ async function loadLibrary() {
     selectedIds.value = libraryItems.value.map((item) => getItemKey(item)).filter(Boolean)
   } catch (error) {
     console.error('读取本地资产库失败', error)
-    $message.error(String(error?.message || '读取本地资产库失败'))
+    $message.error(String(error?.message || uiText('ui.couldNotReadTheLocalAssetLibrary')))
   } finally {
     loading.value = false
   }
@@ -449,7 +449,7 @@ async function exportPackage() {
     const result = await createOfflinePack(buildPayload(buildSelectedPayload()))
     if (!result?.success) {
       if (!result?.canceled) {
-        $message.error(result?.message || '导出离线安装包失败')
+        $message.error(result?.message || uiText('ui.couldNotExportOfflinePackage'))
       }
       return
     }
@@ -457,7 +457,7 @@ async function exportPackage() {
     const sourceWarnings = Array.isArray(result.data?.sourceWarnings)
       ? result.data.sourceWarnings
       : []
-    $message.success(result.message || '离线安装包已导出')
+    $message.success(result.message || uiText('ui.offlinePackageExported'))
     if (sourceWarnings.length > 0) {
       $message.warning(uiMessage('ui.originalArchivesWereMissingForValueItemsStagingFoldersWere', { value1: (sourceWarnings.length) }))
     }
@@ -468,7 +468,7 @@ async function exportPackage() {
     visible.value = false
   } catch (error) {
     console.error('导出离线安装包失败', error)
-    $message.error(String(error?.message || '导出离线安装包失败'))
+    $message.error(String(error?.message || uiText('ui.couldNotExportOfflinePackage')))
   } finally {
     exporting.value = false
   }
@@ -481,15 +481,15 @@ async function openExportFolder(options = {}) {
   try {
     const result = await openVxpackExportFolder({ packagePath })
     if (!result?.success) {
-      $message.error(result?.message || '打开导出目录失败')
+      $message.error(result?.message || uiText('ui.couldNotOpenExportFolder'))
       return
     }
     if (options.showSuccess !== false) {
-      $message.success(result.message || '已打开导出目录')
+      $message.success(result.message || uiText('ui.exportFolderOpened'))
     }
   } catch (error) {
     console.error('打开导出目录失败', error)
-    $message.error(String(error?.message || '打开导出目录失败'))
+    $message.error(String(error?.message || uiText('ui.couldNotOpenExportFolder')))
   } finally {
     opening.value = false
   }

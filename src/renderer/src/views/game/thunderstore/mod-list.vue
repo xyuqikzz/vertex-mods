@@ -9,7 +9,6 @@ import { useSourceModTranslation, useSourceTranslationActions } from '@renderer/
 import { useModSourceProfileFiles } from '@renderer/hooks/useModSourceProfileFiles.js'
 
 import { parseThunderstorePackageFullName as parsePackageFullName } from '../../../../../shared/sources/thunderstore-identifiers.js'
-import { buildThunderstoreDependencyPreviewItems } from './thunderstore-dependency-preview.js'
 
 
 const { t: uiText } = useI18n()
@@ -17,7 +16,7 @@ import { uiMessage } from '../../../i18n/message.js'
 
 import { gamePresentation, contentLocale } from '@renderer/i18n/content.js'
 import { computed, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue'
-import { Modal } from 'ant-design-vue'
+import { confirmDialog } from '@renderer/common/confirm-dialog.js'
 import { openLocalModsWithGameRootCheck } from '@renderer/views/game/source/local-mod-binding.js'
 import {
   navigateToModManagement,
@@ -46,10 +45,7 @@ import {
   getCommunityDetailWithCover,
   getCommunityFilters,
   getCommunityModListPage,
-  getCommunityPackageDetail,
   getCommunityPackageVersions,
-  getPackageVersionDetail,
-  getAllPackageVersionDependencies,
   getR2modmanGameMetaByCommunity
 } from '@renderer/utils/community-api.js'
 import {
@@ -208,8 +204,9 @@ function createEmptyInstallVersionModalState() {
     versionListLoading: false,
     versionDetailLoading: false,
     selectedVersionDetail: null,
-    dependencyItems: [],
-    dependencyItemsLoading: false
+    installPlan: [],
+    dependencyPolicy: 'latest',
+    planError: null
   }
 }
 
@@ -284,12 +281,6 @@ let thunderstoreListToken = 0
 let thunderstoreListReloadTimer = null
 let thunderstoreInstallModalToken = 0
 const thunderstorePackageVersionsCache = new TtlLruCache({ max: 300, ttl: 10 * 60 * 1000 })
-const thunderstorePackageVersionDetailCache = new TtlLruCache({ max: 800, ttl: 10 * 60 * 1000 })
-const thunderstorePackageVersionDependenciesCache = new TtlLruCache({
-  max: 800,
-  ttl: 10 * 60 * 1000
-})
-
 const activeProfileName = computed(() => {
   return resolveProfileNameInList(selectedProfileName.value, profileList.value)
 })
@@ -602,7 +593,7 @@ function buildThunderstoreAiContextMod() {
   )
   const dependencyCount = Math.max(
     selectedVersion.dependencyCount,
-    Array.isArray(modal.dependencyItems) ? modal.dependencyItems.length : 0
+    Math.max(0, modal.installPlan.length - 1)
   )
   const selectedFileName = String(
     selectedVersion.fileName || (versionNumber ? `${fullName}@${versionNumber}` : fullName)
@@ -863,12 +854,6 @@ function resolveThunderstoreModalDefaultVersion(mode, versions = [], currentVers
   return String(safeVersions[0]?.version_number || '').trim()
 }
 
-function buildThunderstoreVersionCacheKey(fullName = '', versionNumber = '') {
-  return `${normalizeThunderstoreFullName(fullName)}@${String(versionNumber || '')
-    .trim()
-    .toLowerCase()}`
-}
-
 function createThunderstoreDownloadBatchId(fullName = '') {
   const seed = String(fullName || '')
     .trim()
@@ -923,9 +908,11 @@ function buildThunderstoreSourceInstallPayload(planItem = {}, gameExePath = '', 
       sourceModKey: ['thunderstore', String(community.value.identifier || '').trim(), fullName]
         .filter(Boolean)
         .join(':'),
+      taskDependencies: planItem.taskDependencies,
+      preventDependencyDowngrade: options.preventDependencyDowngrade === true,
       cleanupSourceArchiveAfterInstall: false,
       metadata: {
-        category: 'thunderstore',
+        category: options.isDependency ? 'thunderstore_dependency' : 'thunderstore',
         source: 'thunderstore',
         community: String(community.value.identifier || '').trim(),
         profileName
@@ -1239,222 +1226,6 @@ async function getThunderstorePackageVersionsByFullName(fullName, sourceItem = n
   return mergedVersions
 }
 
-async function getThunderstoreLatestPackageDetail(fullName, options = {}) {
-  const normalized = normalizeThunderstoreFullName(fullName)
-  const latestCacheKey = buildThunderstoreVersionCacheKey(fullName, 'latest')
-  if (thunderstorePackageVersionDetailCache.has(latestCacheKey)) {
-    return thunderstorePackageVersionDetailCache.get(latestCacheKey) || null
-  }
-  const syncPageItem = options?.syncPageItem !== false
-
-  const communityIdentifier = getCurrentCommunityIdentifier()
-  const { namespace, packageName } = parseThunderstorePackageFullName(fullName)
-  if (!communityIdentifier || !namespace || !packageName) {
-    throw new Error(uiText('ui.missingPackageDetailsContextValue', { value1: (fullName) }))
-  }
-
-  const detail = await getCommunityPackageDetail(communityIdentifier, namespace, packageName)
-  const latestVersion = pickLatestVersion(detail)
-  const result = {
-    fullName: String(detail?.full_name || fullName).trim(),
-    namespace,
-    packageName: String(detail?.name || packageName).trim(),
-    packageOwner: String(detail?.owner || namespace).trim(),
-    displayName: String(detail?.name || packageName || fullName).trim(),
-    version: String(latestVersion?.version_number || detail?.latest_version_number || '').trim(),
-    downloadUrl: String(latestVersion?.download_url || '').trim(),
-    fileSize: Number(latestVersion?.file_size || 0),
-    icon: String(latestVersion?.icon || '').trim(),
-    description: String(latestVersion?.description || '').trim(),
-    packageUrl: String(
-      detail?.package_url ||
-        buildCommunityPackagePageUrl(communityIdentifier, namespace, packageName)
-    ).trim()
-  }
-
-  thunderstorePackageVersionDetailCache.set(latestCacheKey, result)
-  if (result.version) {
-    thunderstorePackageVersionDetailCache.set(
-      buildThunderstoreVersionCacheKey(fullName, result.version),
-      result
-    )
-  }
-
-  if (syncPageItem) {
-    updateThunderstorePageItem(fullName, (currentItem) => {
-      const currentVersions = Array.isArray(currentItem?.versions) ? currentItem.versions : []
-      const hasRealVersions = currentVersions.some((item) =>
-        String(item?.version_number || '').trim()
-      )
-      return {
-        ...currentItem,
-        owner: currentItem?.owner || result.packageOwner,
-        package_url: currentItem?.package_url || result.packageUrl,
-        versions: hasRealVersions ? currentVersions : detail?.versions || currentVersions
-      }
-    })
-  }
-  if (normalized && result.version) {
-    const cachedVersions = thunderstorePackageVersionsCache.get(normalized) || []
-    if (!cachedVersions.length) {
-      thunderstorePackageVersionsCache.set(
-        normalized,
-        sortThunderstoreVersions(detail?.versions || [])
-      )
-    }
-  }
-
-  return result
-}
-
-async function getThunderstorePackageVersionDetailByFullName(
-  fullName,
-  versionNumber,
-  options = {}
-) {
-  const safeVersion = String(versionNumber || '').trim()
-  if (!safeVersion) {
-    return getThunderstoreLatestPackageDetail(fullName, options)
-  }
-
-  const normalized = normalizeThunderstoreFullName(fullName)
-  const cacheKey = buildThunderstoreVersionCacheKey(fullName, safeVersion)
-  if (thunderstorePackageVersionDetailCache.has(cacheKey)) {
-    return thunderstorePackageVersionDetailCache.get(cacheKey) || null
-  }
-  const syncPageItem = options?.syncPageItem !== false
-
-  const communityIdentifier = getCurrentCommunityIdentifier()
-  const { namespace, packageName } = parseThunderstorePackageFullName(fullName)
-  if (!namespace || !packageName) {
-    throw new Error(uiText('ui.invalidPackageNameValue', { value1: (fullName) }))
-  }
-
-  const detail = await getPackageVersionDetail(namespace, packageName, safeVersion)
-  const result = {
-    fullName: String(detail?.full_name || fullName).trim(),
-    namespace,
-    packageName: String(detail?.name || packageName).trim(),
-    packageOwner: String(detail?.owner || namespace).trim(),
-    displayName: String(detail?.name || packageName || fullName).trim(),
-    version: String(detail?.version_number || safeVersion).trim(),
-    downloadUrl: String(detail?.download_url || '').trim(),
-    fileSize: Number(detail?.file_size || 0),
-    icon: String(detail?.icon || '').trim(),
-    description: String(detail?.description || '').trim(),
-    packageUrl: String(
-      buildCommunityPackagePageUrl(communityIdentifier, namespace, packageName) || ''
-    ).trim(),
-    dependencyCount: Number(detail?.dependency_count || 0),
-    dependencies: Array.isArray(detail?.dependencies) ? detail.dependencies : []
-  }
-
-  thunderstorePackageVersionDetailCache.set(cacheKey, result)
-  if (normalized) {
-    const cachedVersions = Array.isArray(thunderstorePackageVersionsCache.get(normalized))
-      ? thunderstorePackageVersionsCache.get(normalized)
-      : []
-    const versionDetail = {
-      name: result.displayName,
-      version_number: result.version,
-      description: result.description,
-      icon: result.icon,
-      downloads: Number(detail?.downloads || 0),
-      download_url: result.downloadUrl,
-      file_size: result.fileSize,
-      date_created: String(detail?.date_created || '').trim(),
-      install_url: String(detail?.install_url || '').trim(),
-      website_url: String(detail?.website_url || '').trim(),
-      dependencies: Array.isArray(detail?.dependencies) ? detail.dependencies : [],
-      is_active: true
-    }
-    const nextCachedVersions = cachedVersions.length
-      ? cachedVersions.map((item) =>
-          String(item?.version_number || '').trim() === result.version
-            ? {
-                ...item,
-                ...versionDetail
-              }
-            : item
-        )
-      : [versionDetail]
-    thunderstorePackageVersionsCache.set(normalized, sortThunderstoreVersions(nextCachedVersions))
-  }
-  if (syncPageItem) {
-    updateThunderstorePageItem(fullName, (currentItem) => ({
-      ...currentItem,
-      owner: currentItem?.owner || result.packageOwner,
-      package_url: currentItem?.package_url || result.packageUrl,
-      versions: mergeThunderstoreVersionsWithPreview(
-        Array.isArray(thunderstorePackageVersionsCache.get(normalized))
-          ? thunderstorePackageVersionsCache.get(normalized)
-          : buildThunderstorePreviewVersions(currentItem),
-        buildThunderstorePreviewVersions(currentItem)
-      )
-    }))
-  }
-  return result
-}
-
-async function getThunderstoreVersionDependenciesByFullName(fullName, versionNumber) {
-  const safeVersion = String(versionNumber || '').trim()
-  if (!safeVersion) {
-    return []
-  }
-
-  const cacheKey = buildThunderstoreVersionCacheKey(fullName, safeVersion)
-  if (thunderstorePackageVersionDependenciesCache.has(cacheKey)) {
-    return thunderstorePackageVersionDependenciesCache.get(cacheKey) || []
-  }
-
-  const { namespace, packageName } = parseThunderstorePackageFullName(fullName)
-  if (!namespace || !packageName) {
-    throw new Error(uiText('ui.invalidPackageNameValue', { value1: (fullName) }))
-  }
-
-  const dependencies = await getAllPackageVersionDependencies(namespace, packageName, safeVersion)
-  const dependencyStrings = dependencies
-    .map((item) => {
-      if (!item?.full_name || !item?.version_number) {
-        return ''
-      }
-      return `${item.full_name}-${item.version_number}`
-    })
-    .filter(Boolean)
-
-  thunderstorePackageVersionDependenciesCache.set(cacheKey, dependencyStrings)
-  return dependencyStrings
-}
-
-async function buildThunderstoreDownloadPlan(rootItem, rootVersionNumber = '') {
-  const targetFullName = String(rootItem?.full_name || '').trim()
-  if (!targetFullName) {
-    throw new Error(uiText('ui.packageIdentifierMissingCannotCreateInstallationPlan'))
-  }
-
-  const result = await ipcRenderer.invoke(
-    'thunderstoreBuildSourceInstallTaskPlan',
-    toPlainInstallPayload(
-      {
-        community: community.value.identifier,
-        packageFullName: targetFullName,
-        versionNumber: String(rootVersionNumber || '').trim(),
-        profileName: activeProfileName.value,
-        packageLoader: gameRuntime.value.packageLoader || '',
-        appId: gameRuntime.value.installed ? gameRuntime.value.appId : 0
-      },
-      {}
-    )
-  )
-  const plan = Array.isArray(result?.installPlan) ? result.installPlan : []
-
-  if (!plan.length) {
-    throw new Error(uiText('ui.thisVersionAndItsDependenciesAreAlreadyInstalledNoDownload'))
-  }
-
-  return plan
-}
-
 function isInstalled(item) {
   return !!getInstallInfoByFullName(item?.full_name)
 }
@@ -1743,7 +1514,8 @@ const listItems = computed(() => {
       translatedTitle,
       subtitle: item.owner ? uiText('ui.authorValueVariant2', { value1: (item.owner) }) : '',
       description: item.latestVersion?.description || uiText('tools.noDescription'),
-      translatedDescription,      author: item.owner ? `${item.owner}` : '--',
+      translatedDescription,
+      author: item.owner ? `${item.owner}` : '--',
       tags: [Number(item.dependencyCount) > 0 ? uiText('ui.dependsOnValueMods', { value1: (item.dependencyCount) }) : ''].filter(
         Boolean
       ),
@@ -2346,16 +2118,14 @@ async function deleteProfile(profileName = '') {
   }
 
   const installedCount = getInstalledCountByProfile(targetProfile)
-  const title = installedCount > 0 ? '删除配置并删除模组？' : '确认删除这个配置？'
-  const content =
-    installedCount > 0
-      ? uiText('ui.profileValueContainsValueModsDeletingItAlsoDeletesThese', { value1: (targetProfile), value2: (installedCount) })
-      : uiText('ui.deletingProfileValueRemovesItsConfigurationFileRecordsThisCannot', { value1: (targetProfile) })
-
-  Modal.confirm({
-    title,
-    content,
-    okText: installedCount > 0 ? uiText('ui.deleteProfileAndMods') : uiText('ui.deleteProfile'),
+  confirmDialog({
+    get title() { return uiText(installedCount > 0 ? 'ui.deleteTheProfileAndItsMods' : 'ui.deleteThisProfile') },
+    get content() {
+      return installedCount > 0
+        ? uiText('ui.profileValueContainsValueModsDeletingItAlsoDeletesThese', { value1: targetProfile, value2: installedCount })
+        : uiText('ui.deletingProfileValueRemovesItsConfigurationFileRecordsThisCannot', { value1: targetProfile })
+    },
+    get okText() { return uiText(installedCount > 0 ? 'ui.deleteProfileAndMods' : 'ui.deleteProfile') },
     get cancelText() { return uiText('ui.cancel') },
     okButtonProps: {
       danger: true
@@ -2713,7 +2483,7 @@ async function installModsFromProfileShare(mods, shareDetail = {}) {
       $message.success(uiText('ui.thisModpackIsAlreadyOnTheLatestVersionValue', { value1: (inspection.remote?.versionName || '') }).trim())
       return
     }
-    if (!(await requestSourceModpackInspectionConfirmation(Modal, inspection))) return
+    if (!(await requestSourceModpackInspectionConfirmation(inspection))) return
     const targetProfileName = ensureImportProfileSelected(
       inspection.profileTargets?.[0]?.profileName || buildSourceModpackImportProfileName(shareDetail, 'thunderstore')
     )
@@ -2800,6 +2570,8 @@ async function updatePackage(
       versionNumber: targetVersion,
       appId: gameRuntime.value.installed ? gameRuntime.value.appId : 0,
       packageLoader: gameRuntime.value.packageLoader || '',
+      dependencyPolicy: options.dependencyPolicy,
+      expectedPackages: options.expectedPackages,
       allowDowngrade: options?.allowDowngrade === true
     })
     await refreshThunderstoreProfileState(targetProfileName, { resetPage: false })
@@ -3264,133 +3036,38 @@ function scheduleThunderstoreListReload(options = {}) {
   thunderstoreListReloadTimer = setTimeout(run, 320)
 }
 
-async function loadInstallVersionDetail(
-  item,
-  versionNumber,
-  token = thunderstoreInstallModalToken
-) {
-  const targetFullName = String(item?.full_name || '').trim()
-  const targetVersion = String(versionNumber || '').trim()
-  if (!targetFullName || !targetVersion) {
-    if (token === thunderstoreInstallModalToken && installVersionModal.value.open) {
-      installVersionModal.value = {
-        ...installVersionModal.value,
-        selectedVersionDetail: null,
-        versionDetailLoading: false,
-        dependencyItems: [],
-        dependencyItemsLoading: false
-      }
-    }
-    return null
-  }
-
-  if (token === thunderstoreInstallModalToken && installVersionModal.value.open) {
-    installVersionModal.value = {
-      ...installVersionModal.value,
-      selectedVersionDetail: null,
-      versionDetailLoading: true,
-      dependencyItems: [],
-      dependencyItemsLoading: false
-    }
-  }
-
+async function loadInstallVersionPlan(policy = installVersionModal.value.dependencyPolicy) {
+  const modal = installVersionModal.value
+  if (!modal.open || modal.confirmLoading) return
+  const token = ++thunderstoreInstallModalToken
+  Object.assign(modal, {
+    dependencyPolicy: policy, versionDetailLoading: true, selectedVersionDetail: null,
+    installPlan: [], planError: null
+  })
   try {
-    const detail = await getThunderstorePackageVersionDetailByFullName(
-      targetFullName,
-      targetVersion,
-      {
-        syncPageItem: false
-      }
-    )
-    if (token === thunderstoreInstallModalToken && installVersionModal.value.open) {
-      installVersionModal.value = {
-        ...installVersionModal.value,
-        selectedVersionDetail: detail
-      }
-    }
-    loadInstallVersionDependencyPreview(item, targetVersion, detail, [], token).catch((error) => {
-      console.error('读取 Thunderstore 依赖预览失败', error)
+    const result = await ipcRenderer.invoke('thunderstoreBuildSourceInstallTaskPlan', {
+      community: community.value.identifier, packageFullName: modal.item.full_name,
+      versionNumber: modal.versionNumber, profileName: modal.profileName,
+      appId: gameRuntime.value.installed ? gameRuntime.value.appId : 0,
+      packageLoader: gameRuntime.value.packageLoader || '',
+      includeInstalled: true, dependencyPolicy: policy
     })
-    return detail
-  } finally {
-    if (token === thunderstoreInstallModalToken && installVersionModal.value.open) {
-      installVersionModal.value = {
-        ...installVersionModal.value,
-        versionDetailLoading: false
-      }
+    if (token !== thunderstoreInstallModalToken) return
+    if (!result?.success || !result.installPlan?.length) {
+      modal.planError = result?.messageKey
+        ? { key: 'modBrowser.' + result.messageKey, params: result.params }
+        : { key: 'ui.couldNotCreateThunderstoreInstallationPlan' }
+      return
     }
-  }
-}
-
-async function loadInstallVersionDependencyPreview(
-  item,
-  versionNumber,
-  detail = null,
-  fallbackDependencies = [],
-  token = thunderstoreInstallModalToken
-) {
-  const targetFullName = String(item?.full_name || '').trim()
-  const targetVersion = String(versionNumber || '').trim()
-  if (!targetFullName || !targetVersion) {
-    if (token === thunderstoreInstallModalToken && installVersionModal.value.open) {
-      installVersionModal.value = {
-        ...installVersionModal.value,
-        dependencyItems: [],
-        dependencyItemsLoading: false
-      }
-    }
-    return []
-  }
-
-  const seededItems = buildThunderstoreDependencyPreviewItems(
-    Array.isArray(detail?.dependencies) && detail.dependencies.length
-      ? detail.dependencies
-      : fallbackDependencies
-  )
-  const detailCount = Number(detail?.dependencyCount || 0)
-  const resolvedCount = detailCount > 0 ? detailCount : seededItems.length
-
-  if (token === thunderstoreInstallModalToken && installVersionModal.value.open) {
-    installVersionModal.value = {
-      ...installVersionModal.value,
-      dependencyItems: seededItems,
-      dependencyItemsLoading: false
-    }
-  }
-
-  if (resolvedCount <= 0 || seededItems.length > 0) {
-    return seededItems
-  }
-
-  if (token === thunderstoreInstallModalToken && installVersionModal.value.open) {
-    installVersionModal.value = {
-      ...installVersionModal.value,
-      dependencyItemsLoading: true
-    }
-  }
-
-  try {
-    const dependencyStrings = await getThunderstoreVersionDependenciesByFullName(
-      targetFullName,
-      targetVersion
-    )
-    const dependencyItems = buildThunderstoreDependencyPreviewItems(dependencyStrings)
-    if (token === thunderstoreInstallModalToken && installVersionModal.value.open) {
-      installVersionModal.value = {
-        ...installVersionModal.value,
-        dependencyItems,
-        dependencyItemsLoading: false
-      }
-    }
-    return dependencyItems
+    modal.installPlan = result.installPlan
+    modal.selectedVersionDetail = result.installPlan.at(-1)
   } catch (error) {
-    if (token === thunderstoreInstallModalToken && installVersionModal.value.open) {
-      installVersionModal.value = {
-        ...installVersionModal.value,
-        dependencyItemsLoading: false
-      }
+    if (token === thunderstoreInstallModalToken) {
+      modal.planError = { key: 'ui.couldNotCreateThunderstoreInstallationPlan' }
+      console.warn('[Thunderstore] Plan preview failed', error)
     }
-    throw error
+  } finally {
+    if (token === thunderstoreInstallModalToken) modal.versionDetailLoading = false
   }
 }
 
@@ -3431,27 +3108,9 @@ async function openInstallVersionModal(item, options = {}) {
       throw new Error(mode === 'switch' ? uiText('ui.noVersionsAvailableToSwitchTo') : uiText('ui.noInstallableVersionsFound'))
     }
 
-    const detail = await getThunderstorePackageVersionDetailByFullName(
-      targetFullName,
-      targetVersion,
-      {
-        syncPageItem: false
-      }
-    )
-    if (currentToken !== thunderstoreInstallModalToken) {
-      return
-    }
-
     const pageItem = getThunderstorePageItemByFullName(targetFullName)
-    const selectedVersion =
-      versions.find((version) => String(version?.version_number || '').trim() === targetVersion) ||
-      null
-    const initialDependencyItems = buildThunderstoreDependencyPreviewItems(
-      Array.isArray(detail?.dependencies) && detail.dependencies.length
-        ? detail.dependencies
-        : selectedVersion?.dependencies
-    )
     installVersionModal.value = {
+      ...createEmptyInstallVersionModalState(),
       open: true,
       mode,
       confirmLoading: false,
@@ -3470,25 +3129,9 @@ async function openInstallVersionModal(item, options = {}) {
         options?.currentVersion || normalizedItem?.currentVersion || ''
       ).trim(),
       versionNumber: targetVersion,
-      versions,
-      versionListLoading: false,
-      versionDetailLoading: false,
-      selectedVersionDetail: detail,
-      dependencyItems: initialDependencyItems,
-      dependencyItemsLoading: false
+      versions
     }
-    loadInstallVersionDependencyPreview(
-      {
-        ...(pageItem || normalizedItem),
-        full_name: targetFullName
-      },
-      targetVersion,
-      detail,
-      selectedVersion?.dependencies || [],
-      currentToken
-    ).catch((error) => {
-      console.error('读取 Thunderstore 依赖预览失败', error)
-    })
+    void loadInstallVersionPlan()
   } catch (error) {
     if (currentToken !== thunderstoreInstallModalToken) {
       return
@@ -3505,6 +3148,7 @@ function closeInstallVersionModal(force = false) {
   if (installVersionModal.value.confirmLoading && !force) {
     return
   }
+  ++thunderstoreInstallModalToken
   installVersionModal.value = createEmptyInstallVersionModalState()
 }
 
@@ -3518,14 +3162,7 @@ function handleInstallVersionChange(value) {
     return
   }
 
-  loadInstallVersionDetail(
-    installVersionModal.value.item,
-    installVersionModal.value.versionNumber,
-    thunderstoreInstallModalToken
-  ).catch((error) => {
-    console.error('读取 Thunderstore 版本详情失败', error)
-    $message.error(uiMessage('ui.couldNotLoadVersionDetailsValue', { value1: (error?.message || uiText('ui.tryAgainLater')) }))
-  })
+  void loadInstallVersionPlan()
 }
 
 async function confirmInstallVersion(action = 'install') {
@@ -3540,6 +3177,7 @@ async function confirmInstallVersion(action = 'install') {
     $message.info(uiMessage('ui.loadingVersionInformationPleaseWait'))
     return
   }
+  if (!installVersionModal.value.installPlan.length || installVersionModal.value.confirmLoading) return
   if (!installVersionModal.value.versionNumber) {
     $message.warning(uiMessage('ui.chooseAVersion'))
     return
@@ -3552,6 +3190,7 @@ async function confirmInstallVersion(action = 'install') {
   const targetVersion = String(installVersionModal.value.versionNumber || '').trim()
   const currentVersion = String(installVersionModal.value.currentVersion || '').trim()
 
+  const { installPlan, dependencyPolicy, profileName } = installVersionModal.value
   if (installVersionModal.value.mode === 'switch') {
     if (currentVersion && currentVersion === targetVersion) {
       $message.info(
@@ -3569,7 +3208,7 @@ async function confirmInstallVersion(action = 'install') {
       },
       profileNameForSwitch,
       targetVersion,
-      { allowDowngrade: true }
+      { allowDowngrade: true, dependencyPolicy, expectedPackages: installPlan.map(row => [row.fullName, row.version]) }
     )
     return
   }
@@ -3583,12 +3222,14 @@ async function confirmInstallVersion(action = 'install') {
   setInstalling(targetFullName, true)
 
   try {
-    const installPlan = await buildThunderstoreDownloadPlan(item, targetVersion)
     closeInstallVersionModal(true)
     const gameExePath = String(launchConfig.value.gameExePath || '').trim()
     const downloadOnly = downloadOnlyAction || !hasDetectedGame.value
     const batchEntries = installPlan.map((planItem, index) =>
-      buildThunderstoreSourceInstallTaskEntry(planItem, index, gameExePath, { downloadOnly })
+      buildThunderstoreSourceInstallTaskEntry(planItem, index, gameExePath, {
+        downloadOnly, profileName, isDependency: index < installPlan.length - 1,
+        preventDependencyDowngrade: dependencyPolicy === 'latest' && index < installPlan.length - 1
+      })
     )
 
     if (!downloadOnly) {
@@ -3597,13 +3238,15 @@ async function confirmInstallVersion(action = 'install') {
         sourceAdapter: 'thunderstore',
         sourceGameId: String(community.value.identifier || '').trim(),
         gameKey: `thunderstore:${String(community.value.identifier || '').trim()}`,
+        gameName: community.value.name,
+        englishTitle: community.value.englishTitle,
         gameRoot: gameExePath,
         title: targetFullName,
         items: batchEntries,
         sourceMeta: {
           source: 'thunderstore',
           community: String(community.value.identifier || '').trim(),
-          profileName: activeProfileName.value,
+          profileName,
           packageLoader: gameRuntime.value.packageLoader || ''
         },
         options: {
@@ -3617,7 +3260,11 @@ async function confirmInstallVersion(action = 'install') {
       }
 
       setInstalling(targetFullName, false)
-      $message.success(result?.message || '已加入安装任务')
+      if (result.state === 'precheck_blocked' || result.precheck?.status === 'blocked') {
+        $message.warning(uiMessage('modBrowser.thunderstorePrecheckBlocked'))
+        return
+      }
+      $message.success(uiMessage('ui.thunderstoreTaskAdded'))
       return
     }
 
@@ -3637,11 +3284,10 @@ async function confirmInstallVersion(action = 'install') {
     }
   } catch (error) {
     const detail = String(error?.message || '').trim()
-    const actionLabel = hasDetectedGame.value ? '安装' : '下载'
-    $message.error(
-      uiMessage('ui.valueFailedValue', { value1: actionLabel, value2: detail || targetFullName })
-    )
-    console.error(`Thunderstore ${actionLabel}失败`, error)
+    const messageKey = downloadOnlyAction || !hasDetectedGame.value
+      ? 'ui.thunderstoreDownloadFailed' : 'ui.thunderstoreInstallFailed'
+    $message.error(uiMessage(messageKey, { reason: detail || targetFullName }))
+    console.error('[Thunderstore] Could not submit task', error)
 
     setInstalling(targetFullName, false)
   } finally {
@@ -3658,6 +3304,7 @@ async function loadByRouteId(routeId) {
   const identifier = normalizeIdentifier(routeId)
   clearThunderstoreListReloadTimer()
   versionDialogLoadingMap.value = {}
+  ++thunderstoreInstallModalToken
   installVersionModal.value = createEmptyInstallVersionModalState()
   query.value.page = 1
   query.value.category = ''
@@ -3778,12 +3425,10 @@ watch(
       installVersionModal.value.open,
       installVersionModal.value.item?.full_name || '',
       installVersionModal.value.versionNumber || '',
-      installVersionModal.value.selectedVersionDetail?.version_number || '',
-      installVersionModal.value.selectedVersionDetail?.download_url || '',
-      installVersionModal.value.selectedVersionDetail?.file_size || '',
-      Array.isArray(installVersionModal.value.dependencyItems)
-        ? installVersionModal.value.dependencyItems.length
-        : 0,
+      installVersionModal.value.selectedVersionDetail?.version || '',
+      installVersionModal.value.selectedVersionDetail?.downloadUrl || '',
+      installVersionModal.value.selectedVersionDetail?.fileSize || '',
+      installVersionModal.value.installPlan.length,
       (Array.isArray(installVersionModal.value.versions) ? installVersionModal.value.versions : [])
         .map((version) => {
           return [
@@ -3853,7 +3498,14 @@ const { activate: activateSourceTaskListeners, deactivate: deactivateSourceTaskL
     listeners: [['update-system-config', handleThunderstoreSystemConfigUpdated]]
   })
 
+function onManagedProfileChanged({detail}) {
+  if(detail?.source!=='thunderstore' || !detail.identifiers?.some(id=>String(id).toLowerCase()===String(community.value.identifier).toLowerCase()))return
+  loadProfileStateByCommunity(community.value.identifier)
+  void switchProfile(detail.selected,{silent:true,forceRefresh:true})
+}
+
 onMounted(async () => {
+  window.addEventListener('vertex:mcp-profile-changed',onManagedProfileChanged)
   activateSourceTaskListeners()
   loadAiSystemConfig().then()
   initialPageLoad = loadByRouteId(route.params.id)
@@ -3891,8 +3543,10 @@ onDeactivated(() => {
 })
 
 onUnmounted(() => {
+  window.removeEventListener('vertex:mcp-profile-changed',onManagedProfileChanged)
   clearThunderstoreListReloadTimer()
   versionDialogLoadingMap.value = {}
+  ++thunderstoreInstallModalToken
   installVersionModal.value = createEmptyInstallVersionModalState()
 
   deactivateSourceTaskListeners()
@@ -3993,6 +3647,7 @@ defineOptions({
         @close="closeInstallVersionModal"
         @confirm="confirmInstallVersion"
         @version-change="handleInstallVersionChange"
+        @resolve-plan="loadInstallVersionPlan"
       />
 
       <source-modpack-share-code-modal

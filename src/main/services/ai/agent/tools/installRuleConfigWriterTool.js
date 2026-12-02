@@ -402,6 +402,8 @@ async function saveNexusInstallRuleConfig(args = {}, compiledRuleJson = {}, deps
     ? mergeGameDetectOnlyRuleJson(compiledRuleJson, parseStoredRuleJson(existing?.ruleJson))
     : compiledRuleJson
   const ruleVersion = resolveNexusRuleVersion(args, existing)
+  const blocked = deps.beforeRuleWrite?.()
+  if (blocked) return { success: false, errorCode: blocked }
   const result = await upsertOverride({
     nexusGameId: toSafeNumber(args.nexusGameId, 0),
     gameId: toSafeNumber(args.gameId, 0),
@@ -461,6 +463,8 @@ async function saveModioInstallRuleConfig(args = {}, compiledRuleJson = {}, deps
     ? mergeGameDetectOnlyRuleJson(compiledRuleJson, parseStoredRuleJson(latest?.ruleJson))
     : compiledRuleJson
   const ruleVersion = resolveModioRuleVersion(args, latest)
+  const blocked = deps.beforeRuleWrite?.()
+  if (blocked) return { success: false, errorCode: blocked }
   const result = await saveRule({
     modioGameId,
     gameId: toSafeNumber(args.gameId, 0),
@@ -521,10 +525,12 @@ export async function saveInstallRuleConfigTool(args = {}, deps = {}) {
     })
   }
 
+  // 恢复补丁已在完整规则上编译校验。持久化保留未改动的模板、别名和其他原始字段。
+  const ruleToStore = deps.preserveRuleSource === true ? args.ruleJson : validation.compiled
   const result =
     sourcePlatform === 'nexus'
-      ? await saveNexusInstallRuleConfig(args, validation.compiled, deps)
-      : await saveModioInstallRuleConfig(args, validation.compiled, deps)
+      ? await saveNexusInstallRuleConfig(args, ruleToStore, deps)
+      : await saveModioInstallRuleConfig(args, ruleToStore, deps)
 
   if (!result.success) {
     return result

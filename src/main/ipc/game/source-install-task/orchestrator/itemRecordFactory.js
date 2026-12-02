@@ -53,7 +53,7 @@ export function buildItemRecord(jobId = '', payload = {}, entry = {}) {
     job_id: jobId,
     item_id: itemId,
     item_type: resolveItemType(entry),
-    source_mod_key: resolveSourceModKey(entry),
+    source_mod_key: resolveSourceModKey(entry, payload.source),
     dependency_key: buildDependencyKey(payload, entry),
     install_key: buildInstallKey(payload, entry),
     artifact_key: artifactKey,

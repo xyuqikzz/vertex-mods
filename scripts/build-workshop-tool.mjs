@@ -110,12 +110,18 @@ correspondingSource.addLocalFolder(path.dirname(project))
 for (const entry of correspondingSource.getEntries()) {
   if (/(^|\/)(obj|bin)\//.test(entry.entryName)) correspondingSource.deleteFile(entry)
 }
-correspondingSource.writeZip('resources/workshop/DepotDownloader-source.zip')
+const sourceBundle = correspondingSource.toBuffer()
+await fs.writeFile('resources/workshop/DepotDownloader-source.zip', sourceBundle)
+const version = '3.4.0-vertex-session1'
 const manifest = {
-  version: '3.4.0-vertex-session1',
+  version,
+  releaseAsset: `vertex-steam-workshop-${version}-win-x64.zip`,
   sourceUrl,
   sourceSha256: sourceHash,
+  sourceBundleSha256: sha(sourceBundle),
+  archiveSize: packed.length,
   archiveSha256: sha(packed),
+  executableSize: binary.length,
   executableSha256: sha(binary),
   protocol: 1
 }

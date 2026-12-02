@@ -1,25 +1,5 @@
 import { normalizeDeploymentPath } from '../../utils/deploymentPathIdentity.js'
 
-export function ensureDeploymentJournalTable(database) {
-  database.run(`CREATE TABLE IF NOT EXISTS mod_deploy_journal (
-    session_id TEXT PRIMARY KEY,
-    game_id INTEGER NOT NULL,
-    source TEXT NOT NULL DEFAULT '',
-    endpoint_type INTEGER NOT NULL DEFAULT 0,
-    deploy_domain TEXT NOT NULL,
-    state TEXT NOT NULL,
-    backup_root TEXT NOT NULL,
-    session_json TEXT NOT NULL,
-    updated_at INTEGER NOT NULL
-  )`)
-  database.run(`CREATE INDEX IF NOT EXISTS idx_mod_deploy_journal_scope
-    ON mod_deploy_journal (game_id, endpoint_type, deploy_domain, state)`)
-  database.run(`CREATE TABLE IF NOT EXISTS mod_deploy_journal_entries (
-    session_id TEXT NOT NULL, entry_type TEXT NOT NULL, entry_index INTEGER NOT NULL,
-    payload_json TEXT NOT NULL, PRIMARY KEY (session_id, entry_type, entry_index)
-  )`)
-}
-
 const LEGACY_OWNER_UNIQUE =
   /(,?)(\s*)((?:CONSTRAINT\s+(?:"(?:[^"]|"")*"|`[^`]*`|\[[^\]]*\]|[\w$]+)\s*)?UNIQUE\s*\(\s*game_id\s*,\s*endpoint_type\s*,\s*deploy_domain\s*,\s*target_relative_path\s*\)(?:\s*ON\s+CONFLICT\s+\w+)?)/i
 
@@ -102,23 +82,32 @@ export function migrateDeploymentOwnerPaths(database) {
     "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'mod_file_owners'"
   )
   const columns = database.all('PRAGMA table_info(mod_file_owners)')
+  const uniquePaths = database
+    .all('PRAGMA index_list(mod_file_owners)')
+    .filter((index) => index.unique && !index.partial)
+    .map((index) => ({
+      name: index.name,
+      columns: database
+        .all('SELECT name FROM pragma_index_info(?) ORDER BY seqno', [index.name])
+        .map((column) => column.name)
+        .join(',')
+    }))
   const legacyIndexes = new Set(
-    database
-      .all('PRAGMA index_list(mod_file_owners)')
+    uniquePaths
       .filter(
-        (index) =>
-          index.unique &&
-          database
-            .all(`PRAGMA index_info("${index.name.replace(/"/g, '""')}")`)
-            .map((column) => column.name)
-            .join(',') === 'game_id,endpoint_type,deploy_domain,target_relative_path'
+        (index) => index.columns === 'game_id,endpoint_type,deploy_domain,target_relative_path'
       )
       .map((index) => index.name)
+  )
+  const hasTargetIdentity = uniquePaths.some(
+    (index) => index.columns === 'game_id,endpoint_type,deploy_domain,target_path_key'
   )
   if (
     columns.some((column) => column.name === 'target_path_key') &&
     !LEGACY_OWNER_UNIQUE.test(maskSqlForMatching(table.sql)) &&
-    !legacyIndexes.size
+    !legacyIndexes.size &&
+    hasTargetIdentity &&
+    !database.get("SELECT 1 FROM mod_file_owners WHERE COALESCE(target_path_key, '') = '' LIMIT 1")
   )
     return
 
@@ -128,6 +117,7 @@ export function migrateDeploymentOwnerPaths(database) {
         "ALTER TABLE mod_file_owners ADD COLUMN target_path_key TEXT NOT NULL DEFAULT ''"
       )
     }
+    const sequence = database.get("SELECT seq FROM sqlite_sequence WHERE name='mod_file_owners'")
     const currentSql = database.get(
       "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'mod_file_owners'"
     ).sql
@@ -143,7 +133,6 @@ export function migrateDeploymentOwnerPaths(database) {
         '$1mod_file_owners_path_migration'
       )
     )
-    database.run('DROP TABLE IF EXISTS mod_file_owners_path_migration')
     database.run(nextSql)
     database.run(`CREATE TABLE IF NOT EXISTS mod_file_owners_migration_archive (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -173,7 +162,8 @@ export function migrateDeploymentOwnerPaths(database) {
         } catch {
           modMetadata = {}
         }
-        if (!modMetadata || typeof modMetadata !== 'object' || Array.isArray(modMetadata)) modMetadata = {}
+        if (!modMetadata || typeof modMetadata !== 'object' || Array.isArray(modMetadata))
+          modMetadata = {}
         const boundary = modMetadata.targetPath || mod?.target_path
         if (boundary) metadata.targetBoundaryRoot = boundary
       }
@@ -187,10 +177,7 @@ export function migrateDeploymentOwnerPaths(database) {
       if (!row.target_path_key || seen.has(key)) {
         database.run(
           'INSERT INTO mod_file_owners_migration_archive(original_json, reason) VALUES (?, ?)',
-          [
-            originalRow,
-            row.target_path_key ? 'duplicate_target_path' : 'missing_target_path'
-          ]
+          [originalRow, row.target_path_key ? 'duplicate_target_path' : 'missing_target_path']
         )
         continue
       }
@@ -204,6 +191,10 @@ export function migrateDeploymentOwnerPaths(database) {
     }
     database.run('DROP TABLE mod_file_owners')
     database.run('ALTER TABLE mod_file_owners_path_migration RENAME TO mod_file_owners')
+    if (sequence)
+      database.run("UPDATE sqlite_sequence SET seq=max(seq, ?) WHERE name='mod_file_owners'", [
+        sequence.seq
+      ])
     for (const entry of extraSchema) database.run(entry.sql)
     database.run(`CREATE UNIQUE INDEX IF NOT EXISTS idx_mod_file_owners_target
       ON mod_file_owners(game_id, endpoint_type, deploy_domain, target_path_key)`)

@@ -14,6 +14,7 @@ export const mcpState = reactive({
 let started = false
 let timer = null
 let inflight = null
+let openRequest = 0
 
 export async function mcpRequest(payload) {
   const result = await ipcRenderer.invoke('mcp:manage', JSON.parse(JSON.stringify(payload)))
@@ -46,20 +47,39 @@ export function refreshMcpState() {
 
 function scheduleRefresh() {
   clearTimeout(timer)
-  timer = setTimeout(() => void refreshMcpState(), 250)
+  timer = setTimeout(async () => {
+    if (inflight) await inflight
+    await refreshMcpState()
+  }, 250)
 }
 
 export function startMcpState() {
   if (started) return
   started = true
   ipcRenderer.on('mcp:changed', scheduleRefresh)
+  ipcRenderer.on('mcp:profile-registry', async (_event, request) => {
+    let reply
+    try {
+      const { handleProfileRegistryRequest } = await import('./profile-registry.js')
+      reply = handleProfileRegistryRequest(request)
+    } catch { reply = {success:false,errorCode:'profile_unavailable'} }
+    await mcpRequest({action:'profileRegistryReply', id:request.id, ...reply})
+  })
   ipcRenderer.on('mcp:open-approvals', (_event, payload = {}) =>
     openMcpApprovals(String(payload?.id || ''))
   )
   void refreshMcpState()
 }
 
-export function openMcpApprovals(id = '') {
+export async function openMcpApprovals(id = '') {
+  const request = ++openRequest
+  const hasRequest = () => mcpState.snapshot?.pending?.some(entry => entry.id === id)
+  // 通知可能先于新快照到达。等待读取再打开，避免空队列把本次通知关闭。
+  if (id && !hasRequest()) {
+    if (inflight) await inflight
+    if (!hasRequest()) await refreshMcpState()
+  }
+  if (request !== openRequest) return
   mcpState.focusId = id
   mcpState.approvalsOpen = true
 }

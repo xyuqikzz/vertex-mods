@@ -1,8 +1,12 @@
 import { toTextOrFallback as toSafeText, toSafeNumber } from '../../../../shared/utils/values.js'
 import crypto from 'crypto'
+import { pipeline } from 'node:stream/promises'
+import { Transform } from 'node:stream'
 import fs from 'fs-extra'
 import path from 'path'
-import AdmZip from 'adm-zip'
+import { createModZip, withModZip } from '../../../utils/modZip.js'
+import dbInstance from '../../../db/dbInstance.js'
+import { nativeText } from '../../../services/uiLanguage.js'
 import userPath from '../../../initPath.js'
 import {
   deleteLocalModLibraryRecord,
@@ -23,6 +27,7 @@ import {
 import {
   analyzeSourcePath,
   createPathFingerprint,
+  fileFingerprint,
   isArchivePath,
   scanPathEntries
 } from './analyzeService.js'
@@ -36,11 +41,6 @@ function normalizeSlash(value = '') {
   return String(value || '').replace(/\\/g, '/').replace(/^\/+/, '')
 }
 
-function isSafeZipEntry(entryName = '') {
-  const normalized = normalizeSlash(entryName)
-  return !!normalized && !normalized.startsWith('../') && !path.isAbsolute(normalized)
-}
-
 function createLibraryFolderName() {
   if (typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID()
@@ -52,19 +52,7 @@ function getLibraryRoot(gameId = 0, folderName = '') {
   return path.join(userPath, 'local-mod-library', String(gameId || 'unknown'), folderName)
 }
 
-function ensureZipEntriesSafe(archivePath = '') {
-  if (path.extname(archivePath).toLowerCase() !== '.zip') {
-    return
-  }
-  const zip = new AdmZip(archivePath)
-  for (const entry of zip.getEntries()) {
-    if (!isSafeZipEntry(entry.entryName)) {
-      throw new Error(`压缩包包含不安全路径：${entry.entryName}`)
-    }
-  }
-}
-
-async function copySourceIntoLibrary(sourcePath = '', sourceType = '', libraryRoot = '') {
+async function copySourceIntoLibrary(sourcePath, sourceType, libraryRoot, fingerprint, signal) {
   const sourceRoot = path.join(libraryRoot, 'source')
   const extractedRoot = path.join(libraryRoot, 'extracted')
   const metaRoot = path.join(libraryRoot, 'meta')
@@ -78,6 +66,8 @@ async function copySourceIntoLibrary(sourcePath = '', sourceType = '', libraryRo
       errorOnExist: false,
       dereference: false
     })
+    if ((await createPathFingerprint(sourceRoot, { signal })) !== fingerprint)
+      throw new Error(nativeText('localImportChanged'))
     return {
       sourceRoot,
       extractedRoot: '',
@@ -86,30 +76,48 @@ async function copySourceIntoLibrary(sourcePath = '', sourceType = '', libraryRo
   }
 
   const targetFile = path.join(sourceRoot, fileName)
-  await fs.copy(sourcePath, targetFile, {
-    overwrite: true,
-    errorOnExist: false,
-    dereference: false
+  const digest = crypto.createHash('sha1')
+  const meter = new Transform({
+    transform(chunk, encoding, done) {
+      digest.update(chunk)
+      done(null, chunk)
+    }
   })
+  await pipeline(
+    fs.createReadStream(sourcePath),
+    meter,
+    fs.createWriteStream(targetFile, { flags: 'wx' }),
+    { signal }
+  )
+  if (fileFingerprint(fileName, digest.digest('hex')) !== fingerprint)
+    throw new Error(nativeText('localImportChanged'))
 
   if (sourceType === 'archive' && path.extname(targetFile).toLowerCase() === '.zip') {
-    ensureZipEntriesSafe(targetFile)
     await fs.ensureDir(extractedRoot)
-    const zip = new AdmZip(targetFile)
-    zip.extractAllTo(extractedRoot, true)
+    await withModZip(
+      targetFile,
+      async ({ entries, extract }) => {
+        for (const entry of entries) await extract(entry, extractedRoot)
+      },
+      { signal }
+    )
   }
 
   if (sourceType === 'archive') {
-    await fs.copy(targetFile, path.join(metaRoot, `original-archive${path.extname(targetFile)}`), {
-      overwrite: true
-    })
+    const original = path.join(metaRoot, `original-archive${path.extname(targetFile)}`)
+    await pipeline(
+      fs.createReadStream(targetFile),
+      fs.createWriteStream(original, { flags: 'wx' }),
+      { signal }
+    )
   }
 
   return {
     sourceRoot,
-    extractedRoot: sourceType === 'archive' && path.extname(targetFile).toLowerCase() === '.zip'
-      ? extractedRoot
-      : '',
+    extractedRoot:
+      sourceType === 'archive' && path.extname(targetFile).toLowerCase() === '.zip'
+        ? extractedRoot
+        : '',
     archivedSourcePath: targetFile
   }
 }
@@ -165,25 +173,32 @@ function normalizeCommitMeta(payload = {}, analysis = {}) {
   }
 }
 
-export async function commitLocalModImport(payload = {}) {
+export async function commitLocalModImport(payload = {}, { signal } = {}) {
   const game = resolveGameRow(payload)
   if (!game?.id) {
-    return { success: false, message: '未找到当前游戏记录，无法导入本地 Mod' }
+    return { success: false, message: nativeText('localImportNoGame') }
   }
 
-  const { sourcePath, analysis: providedAnalysis, sourceType: providedSourceType } =
-    resolveCommitSource(payload)
+  const {
+    sourcePath,
+    analysis: providedAnalysis,
+    sourceType: providedSourceType
+  } = resolveCommitSource(payload)
   if (!sourcePath || !(await fs.pathExists(sourcePath))) {
-    return { success: false, message: '导入来源不存在' }
+    return { success: false, message: nativeText('localImportMissingSource') }
   }
 
-  const analysis = providedAnalysis?.path ? providedAnalysis : await analyzeSourcePath(sourcePath)
+  const analysis = providedAnalysis?.path
+    ? providedAnalysis
+    : await analyzeSourcePath(sourcePath, { signal })
   if (!analysis?.success) {
-    return { success: false, message: analysis?.message || '导入来源分析失败' }
+    return { success: false, message: analysis?.message || nativeText('localImportFailed') }
   }
 
   const importSourceType = providedSourceType || analysis.sourceType
-  const fingerprint = toSafeText(payload.fingerprint) || analysis.fingerprint || await createPathFingerprint(sourcePath)
+  const sourceFingerprint =
+    analysis.fingerprint || (await createPathFingerprint(sourcePath, { signal }))
+  const fingerprint = toSafeText(payload.fingerprint) || sourceFingerprint
   const duplicate = findLocalModLibraryDuplicate({ gameId: game.id, fingerprint })
   const conflictStrategy = toSafeText(payload.conflictStrategy ?? payload.conflict_strategy, 'skip')
 
@@ -191,18 +206,11 @@ export async function commitLocalModImport(payload = {}) {
     return {
       success: false,
       code: 'DUPLICATE_LOCAL_MOD',
-      message: '本地模组库中已存在相同指纹的资产',
+      message: nativeText('localImportDuplicate'),
       data: {
         duplicate
       }
     }
-  }
-
-  if (duplicate && conflictStrategy === 'overwrite') {
-    if (duplicate.library_root_path) {
-      await fs.remove(duplicate.library_root_path)
-    }
-    deleteLocalModLibraryRecord(duplicate.id)
   }
 
   const folderName = createLibraryFolderName()
@@ -210,10 +218,16 @@ export async function commitLocalModImport(payload = {}) {
   await fs.ensureDir(libraryRoot)
 
   try {
-    const copied = await copySourceIntoLibrary(sourcePath, importSourceType, libraryRoot)
+    const copied = await copySourceIntoLibrary(
+      sourcePath,
+      importSourceType,
+      libraryRoot,
+      sourceFingerprint,
+      signal
+    )
     const entries = await collectLibraryEntries(copied.sourceRoot)
     const meta = normalizeCommitMeta(payload, analysis)
-    const libraryId = insertLocalModLibraryItem({
+    const record = {
       gameId: game.id,
       sourcePlatform: meta.sourcePlatform,
       sourceProfile: meta.sourceProfile,
@@ -237,21 +251,53 @@ export async function commitLocalModImport(payload = {}) {
         archivedSourcePath: copied.archivedSourcePath,
         fileCount: entries.filter((entry) => entry.entryType === 'file').length,
         dirCount: entries.filter((entry) => entry.entryType === 'dir').length,
-        sizeBytes: analysis.sizeBytes || entries.reduce((sum, entry) => sum + toSafeNumber(entry.sizeBytes, 0), 0)
+        sizeBytes:
+          analysis.sizeBytes ||
+          entries.reduce((sum, entry) => sum + toSafeNumber(entry.sizeBytes, 0), 0)
+      }
+    }
+    signal?.throwIfAborted()
+    let previousRoot = ''
+    const result = dbInstance.transaction(() => {
+      const current = findLocalModLibraryDuplicate({ gameId: game.id, fingerprint })
+      if (current && conflictStrategy === 'skip') {
+        return {
+          success: false,
+          code: 'DUPLICATE_LOCAL_MOD',
+          message: nativeText('localImportDuplicate'),
+          data: { duplicate: current }
+        }
+      }
+      if (current && conflictStrategy === 'overwrite') {
+        deleteLocalModLibraryRecord(current.id)
+        previousRoot = current.library_root_path
+      }
+      const libraryId = insertLocalModLibraryItem(record)
+      replaceLocalModLibraryEntries(libraryId, entries)
+      return {
+        success: true,
+        message: nativeText('localImportSuccess'),
+        data: getLocalModLibraryItem(libraryId)
       }
     })
-    replaceLocalModLibraryEntries(libraryId, entries)
-
-    return {
-      success: true,
-      message: '本地 Mod 已导入资产库',
-      data: getLocalModLibraryItem(libraryId)
+    if (!result.success) await fs.remove(libraryRoot)
+    // 旧资产只在新记录和文件清单都提交后回收，且仅清理该游戏库的直属目录。
+    if (
+      previousRoot &&
+      path.dirname(path.resolve(previousRoot)) === path.dirname(libraryRoot) &&
+      path.resolve(previousRoot) !== libraryRoot
+    ) {
+      await fs
+        .remove(previousRoot)
+        .catch((error) => console.warn('[本地模组库] 旧目录清理失败', error.code))
     }
+    return result
   } catch (error) {
     await fs.remove(libraryRoot)
     return {
       success: false,
-      message: String(error?.message || '本地 Mod 导入失败')
+      code: error?.code,
+      message: error?.message || nativeText('localImportFailed')
     }
   }
 }
@@ -306,22 +352,6 @@ export async function deleteLibraryItem(payload = {}) {
   }
 }
 
-function addFolderToZip(zip, folderPath = '', rootPath = folderPath, prefix = '') {
-  if (!fs.existsSync(folderPath)) return
-  const names = fs.readdirSync(folderPath)
-  for (const name of names) {
-    const absolutePath = path.join(folderPath, name)
-    const stat = fs.statSync(absolutePath)
-    const relativePath = normalizeSlash(path.relative(rootPath, absolutePath))
-    const zipPath = normalizeSlash(path.posix.join(prefix, relativePath))
-    if (stat.isDirectory()) {
-      addFolderToZip(zip, absolutePath, rootPath, prefix)
-    } else {
-      zip.addLocalFile(absolutePath, path.posix.dirname(zipPath))
-    }
-  }
-}
-
 async function createArchiveForInstall(item = {}) {
   const metadata = item.metadata && typeof item.metadata === 'object' ? item.metadata : {}
   const archivedSourcePath = toSafeText(metadata.archivedSourcePath)
@@ -336,10 +366,8 @@ async function createArchiveForInstall(item = {}) {
 
   const metaRoot = path.join(item.library_root_path, 'meta')
   await fs.ensureDir(metaRoot)
-  const archivePath = path.join(metaRoot, `install-task-${Date.now()}.zip`)
-  const zip = new AdmZip()
-  addFolderToZip(zip, sourceRoot, sourceRoot)
-  zip.writeZip(archivePath)
+  const archivePath = path.join(metaRoot, `install-task-${crypto.randomUUID()}.zip`)
+  await createModZip(sourceRoot, archivePath)
   return archivePath
 }
 

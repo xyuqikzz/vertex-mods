@@ -601,15 +601,6 @@
     ]
   },
   {
-    "name": "@isaacs/fs-minipass",
-    "version": "4.0.1",
-    "license": "ISC",
-    "repository": "https://github.com/npm/fs-minipass.git",
-    "licenseFiles": [
-      "LICENSE"
-    ]
-  },
-  {
     "name": "@jridgewell/gen-mapping",
     "version": "0.3.13",
     "license": "MIT",
@@ -1639,15 +1630,6 @@
     ]
   },
   {
-    "name": "chownr",
-    "version": "3.0.0",
-    "license": "BlueOak-1.0.0",
-    "repository": "git://github.com/isaacs/chownr.git",
-    "licenseFiles": [
-      "LICENSE.md"
-    ]
-  },
-  {
     "name": "chromium-pickle-js",
     "version": "0.2.0",
     "license": "MIT",
@@ -1868,7 +1850,7 @@
   },
   {
     "name": "cross-spawn",
-    "version": "7.0.6",
+    "version": "7.1.2",
     "license": "MIT",
     "repository": "git@github.com:moxystudio/node-cross-spawn.git",
     "licenseFiles": [
@@ -4941,9 +4923,9 @@
   },
   {
     "name": "tar",
-    "version": "7.5.22",
+    "version": "8.0.5",
     "license": "BlueOak-1.0.0",
-    "repository": "https://github.com/isaacs/node-tar.git",
+    "repository": "git+https://github.com/isaacs/node-tar.git",
     "licenseFiles": [
       "LICENSE.md"
     ]
@@ -5076,6 +5058,15 @@
     "licenseFiles": [
       "license-cc0",
       "license-mit"
+    ]
+  },
+  {
+    "name": "typescript",
+    "version": "5.9.3",
+    "license": "Apache-2.0",
+    "repository": "https://github.com/microsoft/TypeScript.git",
+    "licenseFiles": [
+      "LICENSE.txt"
     ]
   },
   {
@@ -5422,15 +5413,6 @@
     ]
   },
   {
-    "name": "yallist",
-    "version": "5.0.0",
-    "license": "BlueOak-1.0.0",
-    "repository": "git+https://github.com/isaacs/yallist.git",
-    "licenseFiles": [
-      "LICENSE.md"
-    ]
-  },
-  {
     "name": "yargs-parser",
     "version": "21.1.1",
     "license": "ISC",
@@ -5477,7 +5459,7 @@
   },
   {
     "name": "zod",
-    "version": "4.2.1",
+    "version": "4.6.7",
     "license": "MIT",
     "repository": "git+https://github.com/colinhacks/zod.git",
     "licenseFiles": [

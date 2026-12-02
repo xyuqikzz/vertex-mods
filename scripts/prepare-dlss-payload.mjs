@@ -1,16 +1,20 @@
 import fs from 'node:fs/promises'
+import { createWriteStream } from 'node:fs'
 import path from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { pipeline } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
+import archiver from 'archiver'
 import release from '../src/main/services/dlss/swapper/payload.json' with { type: 'json' }
 import { packageFiles } from '../src/main/services/dlss/component-catalog.js'
 import { createSwapperPayload } from '../src/main/services/dlss/swapper-payload.js'
-import { hashFile, safeJoin } from '../src/main/services/dlss/files.js'
+import { atomicWrite, hashFile, safeJoin } from '../src/main/services/dlss/files.js'
+import { DLSS_COMPONENT_ASSET } from '../src/main/services/dlss/component-release.js'
+import { extractReleaseComponent } from '../src/main/services/dlss/component-archive.js'
 
-// Runs for both directory and installer builds, including direct builder calls.
-// Only the pinned payload and its notices ship, never the portable upstream app.
-export default async function prepareDlssPayload(context) {
-  const projectRoot =
-    context?.packager?.projectDir || path.resolve(fileURLToPath(new URL('..', import.meta.url)))
+const projectRoot = path.resolve(fileURLToPath(new URL('..', import.meta.url)))
+
+async function prepareDlssPayload() {
   const root = path.join(projectRoot, 'artifacts/dlss-package')
   const payload = createSwapperPayload({
     root,
@@ -38,27 +42,36 @@ export default async function prepareDlssPayload(context) {
     }
     console.log(`[DLSS5 build] ${item.code}`)
   })
-  if (!(await payload.verify())) throw new Error('DLSS5 组件校验失败，已阻止生成不完整安装包')
+  if (!(await payload.verify())) throw new Error('DLSS5 组件文件校验失败')
   console.log(`[DLSS5 build] verified ${packageFiles.length} independently locked component files`)
+  return payload.directory
 }
 
-export async function afterPack(context) {
-  const root = path.join(context.packager.projectDir, 'artifacts/dlss-package')
-  const directory = path.join(root, 'payload-components')
-  const destination = path.join(context.appOutDir, 'resources/dlss/payload')
-  // extraResources transforms/signs .exe files, which would invalidate the
-  // pinned upstream hashes. Copy these data assets after that transformation;
-  // Vertex itself still follows the normal executable signing pipeline.
-  for (const entry of packageFiles) {
-    const from = await safeJoin(directory, entry.path)
-    const to = await safeJoin(destination, entry.path)
-    await fs.mkdir(path.dirname(to), { recursive: true })
-    await fs.copyFile(from, to)
+async function buildComponent(output = path.join(projectRoot, 'artifacts/dlss-component')) {
+  const directory = await prepareDlssPayload()
+  const destination = path.resolve(output)
+  await fs.mkdir(destination, { recursive: true })
+  const archive = path.join(destination, DLSS_COMPONENT_ASSET)
+  const temporary = await safeJoin(destination, `${DLSS_COMPONENT_ASSET}.${randomUUID()}.part`)
+  const verification = await fs.mkdtemp(path.join(destination, '.dlss-check-'))
+  try {
+    const files = await Promise.all(packageFiles.map(async entry => ({
+      name: entry.path,
+      file: await safeJoin(directory, entry.path)
+    })))
+    const zip = archiver('zip', { zlib: { level: 6 } })
+    for (const entry of files) zip.file(entry.file, { name: entry.name })
+    await Promise.all([pipeline(zip, createWriteStream(temporary, { flags: 'wx' })), zip.finalize()])
+    await extractReleaseComponent(temporary, verification)
+    const checksum = await hashFile(temporary)
+    await fs.rename(temporary, archive)
+    await atomicWrite(archive + '.sha256', `${checksum}  ${DLSS_COMPONENT_ASSET}\n`)
+    console.log(`[DLSS5 build] ${DLSS_COMPONENT_ASSET} · ${(await fs.stat(archive)).size} B · ${checksum}`)
+  } finally {
+    await fs.rm(temporary, { force: true })
+    await fs.rm(verification, { recursive: true, force: true })
   }
-  const bundled = createSwapperPayload({ root, bundledDirectory: destination })
-  if (!(await bundled.verify())) throw new Error('目录包中的 DLSS5 组件不完整，已中止打包')
-  console.log(`[DLSS5 build] bundled and verified ${packageFiles.length} unchanged files`)
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url))
-  await prepareDlssPayload()
+  await buildComponent(process.argv[2])

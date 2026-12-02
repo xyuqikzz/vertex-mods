@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { isPathInsideOrEqual, isRealPathInside } from '../ipc/game/install-engine/pathSafety.js'
+import { isPathInsideOrEqual, isRealPathInside } from '../../ipc/game/install-engine/pathSafety.js'
 
 const profileLocks = new Map()
 const mutationContext = new AsyncLocalStorage()
@@ -51,6 +51,7 @@ export async function replaceThunderstoreFiles({
   files,
   obsoleteFiles = [],
   preflight = () => {},
+  signal,
   commit,
   io = fs
 }) {
@@ -83,6 +84,7 @@ export async function replaceThunderstoreFiles({
   }
   try {
     for (const [index, entry] of [...entries.values()].entries()) {
+      signal?.throwIfAborted()
       const stat = await io.lstat(entry.target).catch((error) => {
         if (error.code === 'ENOENT') return null
         throw error
@@ -97,6 +99,7 @@ export async function replaceThunderstoreFiles({
       entries: [...entries.values()]
     })
     for (const [key, entry] of entries) {
+      signal?.throwIfAborted()
       if (writes.has(key)) {
         await replaceFile(safeChild(preparedRoot, entry.relative), entry.target)
         changed.push(entry)
@@ -106,6 +109,7 @@ export async function replaceThunderstoreFiles({
         changed.push(entry)
       }
     }
+    signal?.throwIfAborted()
     return await commit()
   } catch (error) {
     const recoveryErrors = []

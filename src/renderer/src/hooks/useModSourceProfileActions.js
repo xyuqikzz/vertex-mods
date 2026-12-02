@@ -116,8 +116,10 @@ export function useModSourceProfileActions({
         targetProfile: name,
         currentProfile: profileState.activeProfileName.value
       })
-      if (!result?.success)
+      if (!result?.success) {
+        if (result?.needRecovery && !disposed) await refreshInstalled?.('switch')
         throw new Error(result?.message || t('ui.someOperationsFailedWhileSwitchingProfiles'))
+      }
       profileState.setSelectedProfile(name)
       if (!disposed) await refreshInstalled?.('switch')
       message.success(

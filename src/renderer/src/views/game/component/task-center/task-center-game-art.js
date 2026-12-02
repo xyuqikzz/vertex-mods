@@ -22,23 +22,28 @@ function libraryRoot(game = {}) {
   return normalizeRoot(game.client_root_path || game.gameRoot || game.dir)
 }
 
-const coverIndex = computed(() => {
+const libraryIndex = computed(() => {
   const roots = []
   const ids = new Map()
+  const gamesByKey = new Map()
   for (const game of libraryGames.value) {
     const cover = libraryCover(game)
-    if (!cover) continue
     const root = libraryRoot(game)
-    if (root) roots.push({ root, cover })
+    if (cover && root) roots.push({ root, cover })
     const source = normalizeSourcePlatform(game.source || game.currentSource || '')
+    const keys = new Set()
     for (const id of [game.source_id, game.source_slug, game.sourceId, game.sourceSlug]) {
       const key = text(id).toLowerCase()
-      if (source && key && !ids.has(`${source}:${key}`)) ids.set(`${source}:${key}`, cover)
+      if (source && key) keys.add(`${source}:${key}`)
     }
     const appId = text(game.app_id || game.steamAppId)
-    if (appId && appId !== '0' && !ids.has(`steam:${appId}`)) ids.set(`steam:${appId}`, cover)
+    if (appId && appId !== '0') keys.add(`steam:${appId}`)
+    for (const key of keys) {
+      if (!gamesByKey.has(key)) gamesByKey.set(key, game)
+      if (cover && !ids.has(key)) ids.set(key, cover)
+    }
   }
-  return { roots, ids }
+  return { roots, ids, gamesByKey }
 })
 
 /** 任务中心挂载和手动刷新时调用，data 为主进程 getGameListData 的快照。 */
@@ -51,7 +56,7 @@ export function markTaskCenterCoverFailed(url = '') {
 }
 
 function findCover({ gameRoot = '', gameKey = '' } = {}) {
-  const { roots, ids } = coverIndex.value
+  const { roots, ids } = libraryIndex.value
   const root = normalizeRoot(gameRoot)
   if (root) {
     const exact = roots.find((entry) => entry.root === root)
@@ -70,6 +75,10 @@ function findCover({ gameRoot = '', gameKey = '' } = {}) {
     return ids.get(`${source}:${id}`) || ids.get(`steam:${id}`) || ''
   }
   return ''
+}
+
+export function findTaskCenterLibraryGame(gameKey) {
+  return libraryIndex.value.gamesByKey.get(text(gameKey).toLowerCase())
 }
 
 /** 游戏名第一个字：跳过开头的空格和标点，英文字母转大写；没有游戏名返回空。 */

@@ -28,33 +28,6 @@ export const AGENT_TASK_STAGE = Object.freeze({
 const STAGE_SET = new Set(Object.values(AGENT_TASK_STAGE))
 const DEFAULT_LIMIT = 20
 const MAX_LIMIT = 50
-const readyDatabases = new WeakSet()
-
-function assertDatabase(database) {
-  if (
-    !database ||
-    typeof database !== 'object' ||
-    typeof database.run !== 'function' ||
-    typeof database.get !== 'function' ||
-    typeof database.all !== 'function'
-  ) {
-    throw new Error('agent_task database is not available')
-  }
-}
-
-function clearStatementCache(database) {
-  if (typeof database.clearStatementCache === 'function') {
-    database.clearStatementCache()
-  }
-}
-
-function runSchema(database, sql, params = []) {
-  clearStatementCache(database)
-  const result = database.run(sql, params)
-  clearStatementCache(database)
-  return result
-}
-
 function toSafeText(value = '', fallback = '') {
   return toNullishFallbackText(value, fallback)
 }
@@ -108,71 +81,6 @@ export function createAgentTaskId(type = 'agent') {
   return `agent:${safeType}:${Date.now()}:${Math.random().toString(16).slice(2)}`
 }
 
-export function ensureAgentTaskSchemaForDatabase(database) {
-  assertDatabase(database)
-  if (readyDatabases.has(database)) return
-
-  runSchema(
-    database,
-    `
-    CREATE TABLE IF NOT EXISTS agent_task (
-      task_id TEXT PRIMARY KEY,
-      session_id TEXT,
-      type TEXT NOT NULL,
-      stage TEXT NOT NULL,
-      progress INTEGER DEFAULT 0,
-      current_target TEXT,
-      error_code TEXT,
-      error_message TEXT,
-      cancelable INTEGER DEFAULT 0,
-      linked_job_id TEXT,
-      plan_json TEXT,
-      result_json TEXT,
-      backup_ref TEXT,
-      authorization_mode TEXT,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    )
-  `
-  )
-  runSchema(
-    database,
-    `
-    CREATE INDEX IF NOT EXISTS idx_agent_task_session_updated
-    ON agent_task(session_id, updated_at)
-  `
-  )
-  runSchema(
-    database,
-    `
-    CREATE INDEX IF NOT EXISTS idx_agent_task_stage
-    ON agent_task(stage)
-  `
-  )
-  runSchema(
-    database,
-    `
-    CREATE TABLE IF NOT EXISTS agent_task_log (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      task_id TEXT NOT NULL,
-      level TEXT NOT NULL,
-      message TEXT NOT NULL,
-      detail_json TEXT,
-      created_at TEXT NOT NULL
-    )
-  `
-  )
-  runSchema(
-    database,
-    `
-    CREATE INDEX IF NOT EXISTS idx_agent_task_log_task_created
-    ON agent_task_log(task_id, created_at)
-  `
-  )
-
-  readyDatabases.add(database)
-}
-
 export function normalizeAgentTaskRow(row = null) {
   if (!row) return null
 
@@ -197,7 +105,6 @@ export function normalizeAgentTaskRow(row = null) {
 }
 
 export async function createAgentTaskInDatabase(database, options = {}) {
-  ensureAgentTaskSchemaForDatabase(database)
   const createdAt = nowIso()
   const task = {
     taskId: toSafeText(options.taskId) || createAgentTaskId(options.type),
@@ -265,7 +172,6 @@ export async function getAgentTaskFromDatabase(database, taskId = '') {
   const safeTaskId = toSafeText(taskId)
   if (!safeTaskId) return null
 
-  ensureAgentTaskSchemaForDatabase(database)
   return normalizeAgentTaskRow(
     database.get(
       `
@@ -279,7 +185,6 @@ export async function getAgentTaskFromDatabase(database, taskId = '') {
 }
 
 export async function listAgentTasksFromDatabase(database, options = {}) {
-  ensureAgentTaskSchemaForDatabase(database)
   const limit = normalizeLimit(options.limit)
   const sessionId = toSafeText(options.sessionId)
 
@@ -315,7 +220,6 @@ export async function updateAgentTaskInDatabase(database, taskId = '', patch = {
   const safeTaskId = toSafeText(taskId)
   if (!safeTaskId) return null
 
-  ensureAgentTaskSchemaForDatabase(database)
   const updates = []
   const params = []
   const addUpdate = (column, value) => {
@@ -391,7 +295,6 @@ export async function appendAgentTaskLogToDatabase(
   const safeTaskId = toSafeText(taskId)
   if (!safeTaskId) return null
 
-  ensureAgentTaskSchemaForDatabase(database)
   const log = {
     taskId: safeTaskId,
     level: toSafeText(level, 'info') || 'info',

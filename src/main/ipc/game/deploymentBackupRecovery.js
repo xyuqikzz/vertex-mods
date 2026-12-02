@@ -84,6 +84,7 @@ export async function restoreDeploymentBackupEntry(backupEntry = {}, options = {
     }
   }
 
+  options.assertTarget?.(targetPath)
   await fs.ensureDir(path.dirname(targetPath))
   const removeTarget =
     typeof options.removeTarget === 'function'

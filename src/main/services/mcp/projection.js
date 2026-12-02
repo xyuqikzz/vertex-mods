@@ -1,3 +1,4 @@
+import { isPrivateRuleValue, projectRuleEvidence } from '../ai/agent/tools/ruleEvidencePrivacy.js'
 // 对外结果仅保留声明的业务字段；原始计划、凭据和内部执行能力不会跨过此边界。
 const allowed = new Set(
   `success total games game gameId name englishName source sourceId sourceSlug appId installRootConfigured serverInstalled clientModCount serverModCount updatedAt deployDomains endpointType deployDomain targetRootConfigured modSummary activeCount disabledCount mods installedModId modId optionId sourceModKey optionName version isActive priorityOrder installModel profileName installedAt record records title author summary description fileId id files fileName size versionName versions catalogs offset limit page nextOffset hasMore downloadCount endorsements category tags dependencies supportedSources unsupportedSources capabilities status enabled available key reasonCode contract engineVersion schemaVersion capabilities documents documentCount sections heading level content text sectionOffset nextSectionOffset length lineStart lineEnd conflicts conflictCount totalConflicts totalConflictPaths conflictPaths conflictFiles targetRelativePath pathLabel owners ownerModId modName modSource priority isEffective candidateRef planRef taskRef operationId progress stage state currentStep completionState verified completed failed cancelled cancelable warnings risks selectionRequest binding selected groups options required min max label value default disabled children planSummary canSubmit decisionState missingDecisionData items result statistics evidence verification installState installProgress fileCount totalFiles checks passed passedCount failedCount failedChecks verificationStatus sourceLabel`.split(
@@ -34,7 +35,7 @@ const openSensitive =
 export function projectOpen(value, depth = 0, field = '') {
   if (depth > 12) return null
   if (typeof value === 'string')
-    return field === 'content' ? redactText(value).slice(0, 12000) : redactText(value)
+    return field === 'pointer' ? projectRuleEvidence({ pointer: value }).value.pointer : redactText(value)
   if (value == null || typeof value === 'boolean' || typeof value === 'number') return value
   if (Array.isArray(value))
     return value.slice(0, 200).map((item) => projectOpen(item, depth + 1, field))
@@ -42,7 +43,7 @@ export function projectOpen(value, depth = 0, field = '') {
   const result = {}
   for (const [key, entry] of Object.entries(value)) {
     if (openDenied.test(key) || openSensitive.test(key)) continue
-    result[key] = projectOpen(entry, depth + 1, key)
+    result[key] = isPrivateRuleValue(value, key) ? '[redacted]' : projectOpen(entry, depth + 1, key)
   }
   return result
 }

@@ -22,7 +22,7 @@ import { gamePresentation, contentLocale } from '@renderer/i18n/content.js'
 import { describeSharedRuleFailure } from '../../../../../shared/installation/shared-install-rule.js'
 import { computed, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Modal } from 'ant-design-vue'
+import { confirmDialog } from '@renderer/common/confirm-dialog.js'
 import { openLocalModsWithGameRootCheck } from '@renderer/views/game/source/local-mod-binding.js'
 import {
   navigateToModManagement,
@@ -165,7 +165,7 @@ const {
   },
   refreshInstalled: () => refreshInstalledMods(),
   message: $message,
-  confirm: (options) => Modal.confirm(options),
+  confirm: confirmDialog,
   profileSwitching,
   profileSwitchProgress,
   createProfileModal
@@ -1558,7 +1558,7 @@ async function confirmFicsitSourceModpackImport() {
       closeSourceModpackImportModal()
       return
     }
-    if (!(await requestSourceModpackInspectionConfirmation(Modal, inspection))) return
+    if (!(await requestSourceModpackInspectionConfirmation(inspection))) return
     const profileName = inspection.profileTargets?.[0]?.profileName
     if (profileName) await prepareFicsitImportProfile(profileName)
     const result = await applyShareImport({ planToken: inspection.planToken, expectedPlanHash: inspection.planHash })

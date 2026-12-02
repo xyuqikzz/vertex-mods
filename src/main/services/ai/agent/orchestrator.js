@@ -1,3 +1,4 @@
+import { recoveryToolDescriptor } from '../../../../shared/installation/install-failure-recovery.js'
 import { toTrimmedString as toSafeText, toPlainJson } from '../../../../shared/utils/values.js'
 import { attachInstallPlanConfirmation, readAgentConfirmationOutcome } from './confirmationService.js'
 import { fitAgentContext } from './contextBudget.js'
@@ -253,7 +254,7 @@ function buildActiveNativeTools(runtimeState) {
       (item) =>
         runtimeState.activeToolNames.has(item.name) &&
         runtimeState.tools.some((tool) => tool.name === item.name)
-    )
+    ).map((tool) => recoveryToolDescriptor(tool, runtimeState.recovery?.evidence))
   )
 }
 
@@ -431,7 +432,13 @@ async function executeToolCalls(calls = [], runtimeState = {}) {
       }
       runtimeState.emitDelta?.({ type: 'phase', phase: step.detail ? `${step.title}：${step.detail}` : step.title })
       runtimeState.emitDelta?.({ type: 'step', step: { ...step, status: 'running' } })
-      result = await invokeAgentTool(name, args, runtimeState.toolContext)
+      if (runtimeState.recovery) {
+        try {
+          result = await runtimeState.recovery.invoke(name, args, runtimeState.toolContext)
+        } catch (error) {
+          result = { success: false, errorCode: error.code || 'diagnosis_unavailable' }
+        }
+      } else result = await invokeAgentTool(name, args, runtimeState.toolContext)
       assertExecutionActive(runtimeState.execution)
       runtimeState.emitDelta?.({
         type: 'step',
@@ -815,6 +822,7 @@ export async function chatWithAgentV2(payload = {}, options = {}) {
   bindExecutionTask(execution, analysisTask?.taskId)
 
   const runtimeState = {
+    recovery: options.recovery,
     definition,
     execution,
     emitDelta: createDeltaEmitter(options?.event, {
@@ -842,12 +850,18 @@ export async function chatWithAgentV2(payload = {}, options = {}) {
       automaticOperationScopes: new Set()
     }
   }
+  if (options.recovery)
+    runtimeState.tools = runtimeState.tools.filter((tool) =>
+      options.recovery.allowed.includes(tool.name)
+    ).map((tool) => recoveryToolDescriptor(tool, options.recovery.evidence))
   const toolset = resolveAiAgentActiveToolset(
     definition,
     { message, history: payload.history, context, extraToolNames: continuation?.toolNames || [] },
     runtimeState.tools
   )
-  runtimeState.activeToolNames = toolset.names
+  runtimeState.activeToolNames = options.recovery
+    ? new Set(runtimeState.tools.map((tool) => tool.name))
+    : toolset.names
   runtimeState.activeSkillIds = toolset.skillIds
   runtimeState.toolsetVersion = 0
   const loopOptions = { message, context, history: payload.history, model: runtime?.config?.model }
@@ -913,7 +927,7 @@ export async function chatWithAgentV2(payload = {}, options = {}) {
 
     // 自动安装计划只是附加信息；来源接口失败时保留模型已生成的回答，而不是把整轮改判为失败。
     // 智能体本轮已经自己走安装预检/提交，或有待确认的操作时，不再额外生成一张计划卡，避免两套入口并存。
-    const agentHandledInstall =
+    const agentHandledInstall = Boolean(options.recovery) ||
       runtimeState.stopReason === 'context_budget' ||
       runtimeState.pendingConfirmations.length > 0 ||
       runtimeState.toolCallSummaries.some((call) => AGENT_INSTALL_FLOW_TOOLS.has(call.name))

@@ -21,7 +21,7 @@ export function buildSourceInstallTaskListRecord(record = {}) {
   return buildPublicSourceInstallTaskRecord({
     ...pick(record, JOB_FIELDS),
     payload: pick(payload, [
-      'source', 'businessSource', 'gameName', 'game_name', 'sourceGameName', 'source_game_name'
+      'source', 'businessSource', 'gameName', 'game_name', 'sourceGameName', 'source_game_name', 'englishTitle'
     ])
   })
 }

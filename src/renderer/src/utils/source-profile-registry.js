@@ -364,3 +364,51 @@ export const SOURCE_PROFILE_REGISTRY_CONSTANTS = Object.freeze({
   GLOBAL_STORAGE_KEY,
   THUNDERSTORE_LEGACY_STORAGE_KEY
 })
+
+// 同一次主窗口变更原子更新该游戏已登记的别名，兼容旧 Thunderstore 注册表。
+export function selectRegisteredSourceProfile(source, identifiers, change) {
+  if (source === 'thunderstore') migrateLegacyThunderstoreProfiles()
+  const root = readGlobalStorage(),
+    bucket = root[source] || {}
+  const keys = [...new Set(identifiers.map(normalizeSourceProfileKeySegment).filter(Boolean))]
+  const existing = keys.filter((k) => Object.hasOwn(bucket, k))
+  const targets = existing.length ? existing : keys.slice(0, 1)
+  if (!targets.length) return { success: false, errorCode: 'profile_unavailable' }
+  const registry = normalizeProfileRecord(bucket[targets[0]])
+  if (
+    targets.some(
+      (k) => JSON.stringify(normalizeProfileRecord(bucket[k])) !== JSON.stringify(registry)
+    )
+  )
+    return { success: false, errorCode: 'profile_unavailable' }
+  if (!change) return { success: true, registry }
+  if (
+    JSON.stringify(change.expected) !== JSON.stringify(registry) ||
+    !registry.list.includes(change.selected)
+  )
+    return { success: false, errorCode: 'plan_changed' }
+  const next = { ...registry, selected: change.selected },
+    updated = { ...bucket }
+  const legacy = source === 'thunderstore' ? readStorage(THUNDERSTORE_LEGACY_STORAGE_KEY) : null
+  for (const k of targets) updated[k] = next
+  const previous = localStorage.getItem(GLOBAL_STORAGE_KEY)
+  localStorage.setItem(GLOBAL_STORAGE_KEY, JSON.stringify({ ...root, [source]: updated }))
+  try {
+    if (legacy) {
+      for (const k of targets)
+        legacy[k] = {
+          ...legacy[k],
+          list: next.list,
+          selected: next.selected,
+          defaultProfile: next.defaultProfile
+        }
+      localStorage.setItem(THUNDERSTORE_LEGACY_STORAGE_KEY, JSON.stringify(legacy))
+    }
+  } catch (error) {
+    if (previous === null) localStorage.removeItem(GLOBAL_STORAGE_KEY)
+    else localStorage.setItem(GLOBAL_STORAGE_KEY, previous)
+    throw error
+  }
+  for (const identifier of targets) dispatchProfileRegistryUpdated({ source, identifier })
+  return { success: true, registry: next }
+}

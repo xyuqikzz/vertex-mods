@@ -26,6 +26,7 @@ export function buildInstallRuleAuthoringSummary({ audience = 'agent' } = {}) {
     '可直接写非空 install_rules，也可用固定版本 templates + use_templates，展开后必须有安装规则。普通规则使用有证据的 match/source/target 或 routes；declarative 可由 facts/when、units/selector 或 fomod 描述，不强制外层 match/source/target。',
     'declarative 支持环境及内容 facts、多单元 units、互斥/必选 components、FOMOD XML 5.0、config 字段修改和显式 nested_archives ZIP。遗漏文件须有明确去向或 ignore 理由；未知事实、能力、目标 base、组件歧义均不能猜测通过。',
     '配置仅支持 JSON Pointer、INI 键和指定行；禁用时已还原到原值的字段可幂等释放归属，其他受管理字段改动仍阻断。更新在归属上下文内判断 expected。多单元共用一个包记录并整包启停；普通文件同计划使用一个部署边界。FOMOD 不执行 C#，嵌套展开仅支持受预算限制的 ZIP。FOMOD 配置支持 UTF-8 和带 BOM 的 UTF-16，最大 1 MiB；XML 元素最多 20000 个、深度 32，最多 32 个组件组和 128 个插件。',
+    '普通文件使用 conflict_policy=skip 时保留已有同名文件及其归属。文件与目录同名、显式映射的源缺失或越界都会阻断部署。',
     '基础文件先部署，再应用配置字段。常见配置和文本文件独立复制，协调时保留旧配置链接当前内容后拆分；同归属、源路径及计划哈希未变的配置在增量和完整重建时均保留。仍有字段归属或未完成配置事务时，禁止整文件替换和删除。完整重建仍校验资源文件。生命周期授权展示实际执行程序、展开参数及工作目录。',
     'ensure_dir_exists 和 remove_empty_dir 只记录实际目录变更，不备份目录内容；回滚只撤销本次创建且仍为空的目录，保留后来加入的文件。其他文件动作恢复快照仍受 4096 项/128 MiB 预算限制。',
     '依赖按同游戏、端点和配置档案的已启用能力求解，更新排除旧版本能力。GitHub 未指定 tag 或 tag=latest 时选最新正式版；具体 tag 明确固定。asset_name_regex 有独立线程和超时预算。',

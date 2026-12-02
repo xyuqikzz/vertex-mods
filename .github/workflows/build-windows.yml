@@ -85,6 +85,9 @@ jobs:
           npm audit --audit-level=high --registry=https://registry.npmjs.org
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Build Windows installer
+        run: npm run build:win -- --x64
+
       - name: Prepare pinned compatibility archive
         run: |
           # 原 GitHub 归档已下线；镜像必须与仓库锁定的原始大小和 SHA-256 完全一致。
@@ -100,11 +103,8 @@ jobs:
           if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $lock.sha256) {
             throw 'Compatibility archive SHA-256 does not match the pinned source'
           }
-          # 打包钩子再次校验后只提取锁定的组件，不运行上游安装程序。
+          # 独立组件构建只提取锁定的文件。
           "VERTEX_DLSS_SWAPPER_ARCHIVE=$archive" >> $env:GITHUB_ENV
-
-      - name: Build Windows installer
-        run: npm run build:win -- --x64
 
       - name: Collect installer and SHA-256
         env:
@@ -112,6 +112,17 @@ jobs:
         run: |
           $installer = Get-Item -LiteralPath "dist/vertex-$env:VERTEX_BUILD_VERSION-setup.exe"
           if ($installer.Length -eq 0) { throw 'The installer is empty' }
+          node --input-type=module -e 'import { getRawHeader } from "@electron/asar"; import assert from "node:assert/strict"; const { header } = getRawHeader("dist/win-unpacked/resources/app.asar"); assert.deepEqual(Object.keys(header.files).sort(), ["node_modules", "out", "package.json"]);'
+          if ($LASTEXITCODE -ne 0) { throw 'Unexpected files in the application archive' }
+          if (Test-Path -LiteralPath 'dist/win-unpacked/resources/dlss/payload') {
+            throw 'The Windows installer includes the optional DLSS5 payload'
+          }
+          $workshopArchives = @(Get-ChildItem -LiteralPath 'dist/win-unpacked/resources/resources/workshop' -Filter '*.zip' -File)
+          if ($workshopArchives.Length -gt 0) { throw 'The Windows installer includes a Steam Workshop archive' }
+          $sqlite = @(Get-ChildItem -LiteralPath 'dist/win-unpacked/resources/app.asar.unpacked/node_modules/better-sqlite3/prebuilds' -Filter '*.node' -File)
+          if ($sqlite.Length -ne 1 -or $sqlite[0].Name -ne 'win32-x64.node') { throw 'The installer must only include the Windows x64 SQLite prebuild' }
+          $locales = @(Get-ChildItem -LiteralPath 'dist/win-unpacked/locales' -Filter '*.pak' -File | Select-Object -ExpandProperty Name | Sort-Object)
+          if (($locales -join ',') -ne 'en-US.pak,zh-CN.pak') { throw 'The installer must include the English and Simplified Chinese Electron locales' }
           $destination = New-Item -ItemType Directory -Path artifacts/windows -Force
           Copy-Item -LiteralPath $installer.FullName -Destination $destination.FullName
           $hash = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -139,6 +150,12 @@ jobs:
           "Installer: $($installer.Name)" >> $env:GITHUB_STEP_SUMMARY
           "SHA-256: $hash" >> $env:GITHUB_STEP_SUMMARY
           'This is an unsigned installer. Tag builds are published to GitHub Releases after verification.' >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Build separate DLSS5 component
+        run: npm run build:dlss-component -- artifacts/windows
+
+      - name: Prepare separate Steam Workshop component and corresponding source
+        run: npm run build:workshop-component -- artifacts/windows
 
       - name: Upload Windows package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -169,7 +186,7 @@ jobs:
           name: Vertex-${{ needs.build.outputs.version }}-windows-x64
           path: release-assets
 
-      - name: Verify and publish installer
+      - name: Verify and publish Windows assets
         working-directory: release-assets
         shell: bash
         run: |
@@ -185,6 +202,19 @@ jobs:
           test -s "$checksum"
           test -s latest.yml
           sha256sum --check "$checksum"
+          shopt -s nullglob
+          components=(vertex-dlss5-*-win-x64.zip)
+          [[ ${#components[@]} -eq 1 ]]
+          component="${components[0]}"
+          test -s "$component"
+          sha256sum --check "$component.sha256"
+          workshop_components=(vertex-steam-workshop-*-win-x64.zip)
+          [[ ${#workshop_components[@]} -eq 1 ]]
+          workshop="${workshop_components[0]}"
+          workshop_source="${workshop%.zip}-source.zip"
+          test -s "$workshop"
+          test -s "$workshop_source"
+          sha256sum --check "$workshop.sha256" "$workshop_source.sha256"
 
           cat > "$RUNNER_TEMP/release-notes.md" <<EOF
           ## Vertex $RELEASE_VERSION
@@ -193,19 +223,24 @@ jobs:
           - 平台：Windows x64。
           - 下载并运行下方的 $installer 安装客户端。
           - 同名 .sha256 文件用于校验下载完整性。
+          - 安装 DLSS5 时，在游戏工具中下载并激活组件，或下载 $component 后手动导入并激活。
+          - 使用 Steam 创意工坊下载或扫码时，在客户端准备插件，或下载 $workshop 后手动导入。许可证在插件中，对应源码为 $workshop_source。
           - 当前安装包未进行代码签名。
 
           ### English
           - Platform: Windows x64.
           - Download and run $installer below to install the client.
           - Use the accompanying .sha256 file to verify download integrity.
+          - To use DLSS5, download and activate the component in Game Tools, or download $component for local import and activation.
+          - To download from Steam Workshop or sign in with a QR code, set up the plug-in in Vertex or import $workshop. The plug-in includes its license, and its corresponding source is in $workshop_source.
           - This installer is not code-signed.
 
           Source commit: $GITHUB_SHA
           EOF
 
           # gh 先上传附件再发布；已有 Release 不会被静默覆盖。
-          gh release create "$RELEASE_TAG" "$installer" "$checksum" latest.yml \
+          gh release create "$RELEASE_TAG" "$installer" "$checksum" latest.yml "$component" "$component.sha256" \
+            "$workshop" "$workshop.sha256" "$workshop_source" "$workshop_source.sha256" \
             --verify-tag --title "Vertex $RELEASE_VERSION" \
             --notes-file "$RUNNER_TEMP/release-notes.md"
           gh release view "$RELEASE_TAG" --json url --jq '.url' >> "$GITHUB_STEP_SUMMARY"

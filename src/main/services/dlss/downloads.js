@@ -53,7 +53,7 @@ async function request(url, signal, fetcher) {
     const response = await fetcher(parsed.href, {
       redirect: 'manual',
       signal,
-      headers: { 'User-Agent': 'Vertex-DLSS-Components' }
+      headers: { 'User-Agent': 'Vertex-Components' }
     })
     if ([301, 302, 303, 307, 308].includes(response.status)) {
       const location = response.headers.get('location')
@@ -61,11 +61,12 @@ async function request(url, signal, fetcher) {
       if (!location) fail('component_download_failed', '下载服务返回了无效重定向')
       url = new URL(location, parsed).href
     } else {
-      if (!response.ok)
-        fail(
-          'component_download_failed',
-          `组件下载失败（HTTP ${response.status}），可重试或使用本地导入`
-        )
+      if (!response.ok) {
+        await response.body?.cancel()
+        throw Object.assign(new Error(`HTTP ${response.status}`), {
+          code: 'component_download_failed', status: response.status
+        })
+      }
       return response
     }
   }
@@ -81,9 +82,9 @@ async function downloadAttempt(
   const target = await safeJoin(cacheRoot, source.sha256)
   try {
     if ((await hashFile(target)) === source.sha256) {
-      const data = await fs.readFile(target)
-      onProgress({ phase: 'cached', source: 'cache', received: data.length, total: data.length })
-      return data
+      const { size } = await fs.stat(target)
+      onProgress({ phase: 'cached', source: 'cache', received: size, total: size })
+      return target
     }
   } catch (e) {
     if (e.code !== 'ENOENT') throw e
@@ -121,16 +122,17 @@ async function downloadAttempt(
       await handle.close()
     }
     onProgress({ phase: 'verifying', received, total: expected })
-    if (hash.digest('hex') !== source.sha256)
+    if ((source.size && received !== source.size) || hash.digest('hex') !== source.sha256)
       fail('component_checksum', '下载包 SHA-256 校验失败，未安装任何未验证文件')
     combined.throwIfAborted()
     await fs.rename(temp, target)
     onProgress({ phase: 'saved', received, total: received })
-    return await fs.readFile(target)
+    return target
   } catch (error) {
     if (signal?.aborted) fail('component_cancelled', '已取消组件准备，已验证的缓存可继续复用')
-    if (error.name === 'TimeoutError') fail('component_timeout', '组件下载超时，可重试或本地导入')
-    if (error instanceof TypeError)
+    if (error.name === 'TimeoutError' || combined.reason?.name === 'TimeoutError')
+      fail('component_timeout', '组件下载超时，可重试或本地导入')
+    if (error instanceof TypeError || /net::ERR_/.test(error.message))
       fail('component_network', '无法连接组件下载服务，请检查网络后重试或使用本地导入')
     throw error
   } finally {
@@ -138,7 +140,7 @@ async function downloadAttempt(
   }
 }
 
-export async function downloadVerified(source, cacheRoot, options = {}) {
+export async function downloadVerifiedFile(source, cacheRoot, options = {}) {
   const attempts = Math.max(1, Math.min(3, options.attempts ?? 3))
   for (let attempt = 1; ; attempt++) {
     options.signal?.throwIfAborted()
@@ -159,4 +161,8 @@ export async function downloadVerified(source, cacheRoot, options = {}) {
       await new Promise((resolve) => setTimeout(resolve, attempt * 400))
     }
   }
+}
+
+export async function downloadVerified(source, cacheRoot, options) {
+  return fs.readFile(await downloadVerifiedFile(source, cacheRoot, options))
 }

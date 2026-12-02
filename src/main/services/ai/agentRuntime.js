@@ -1,3 +1,4 @@
+import { recoveryToolDescriptor } from '../../../shared/installation/install-failure-recovery.js'
 import { toTrimmedString as toSafeText, toPlainJson } from '../../../shared/utils/values.js'
 import { attachInstallPlanConfirmation, confirmAgentTool } from './agent/confirmationService.js'
 import { statSync } from 'node:fs'
@@ -447,6 +448,30 @@ export async function chatWithAiAgent(payload = {}, options = {}) {
 }
 
 async function chatWithAiAgentInternal(payload = {}, options = {}) {
+  if (payload.diagnosisJobId) {
+    const { openLocalRecovery } = await import('../mcp/localRecoveryDrafts.js')
+    const recovery = await openLocalRecovery(String(payload.diagnosisJobId))
+    const { buildInstallFailureRecoveryPrompt } = await import(
+      '../../../shared/installation/install-failure-recovery.js'
+    )
+    const { mcpText } = await import('../../../shared/mcp/messages.js')
+    const { getNativeLanguage } = await import('../uiLanguage.js')
+    const message = buildInstallFailureRecoveryPrompt(
+      { id: payload.diagnosisJobId },
+      recovery.evidence,
+      (k, p) => mcpText(getNativeLanguage(), k.replace(/^mcp\./, ''), p)
+    )
+    // 当前诊断只带选中任务的证据，不把上一轮会话或完整页面上下文提交给模型。
+    payload = {
+      ...payload,
+      message,
+      history: [],
+      context: {},
+      continuation: undefined,
+      mode: 'safe'
+    }
+    options = { ...options, recovery }
+  }
   if (getAiAgentFeatureFlags().enableAgentV2) {
     return await chatWithAgentV2(payload, options)
   }
@@ -472,15 +497,17 @@ async function chatWithAiAgentInternal(payload = {}, options = {}) {
       message,
       context,
       execution,
-      tools: listAiAgentTools().filter((tool) => !options.readonlyRetry || getAiAgentToolDescriptor(tool.name)?.readonly === true),
+      tools: options.recovery ? options.recovery.allowed.map((name) => recoveryToolDescriptor(getAiAgentToolDescriptor(name), options.recovery.evidence)).filter(Boolean)
+        : listAiAgentTools().filter((tool) => !options.readonlyRetry || getAiAgentToolDescriptor(tool.name)?.readonly === true),
       model: runtime.config.model,
       history: payload.history,
-      executeTool: (call, context) => options.readonlyRetry && getAiAgentToolDescriptor(call.name)?.readonly !== true
+      executeTool: (call, context) => options.recovery ? options.recovery.invoke(call.name,call.arguments||{}, {mode:'safe',signal:execution.controller?.signal})
+        : options.readonlyRetry && getAiAgentToolDescriptor(call.name)?.readonly !== true
         ? { success: false, message: '重试只允许读取操作。' }
         : executeAiAgentToolCall(call, context),
       requestCompletion: (messages) => requestCompatibleAiCompletion(runtime, messages, execution)
     })
-    const autoPlanResult = await resolveAiAgentAutoInstallPlan({
+    const autoPlanResult = options.recovery ? {candidates:[],installPlan:null} : await resolveAiAgentAutoInstallPlan({
       candidates: result.candidates,
       context
     })

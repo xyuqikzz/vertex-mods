@@ -1,4 +1,5 @@
 // Thunderstore 安装参数与来源任务准备。
+import { nativeText } from '../../../uiLanguage.js'
 import { pickFirstText, toSafeText, toSafeNumber, toPlainJson } from '../values.js'
 import { buildLogoFields } from '../images.js'
 import { resolveThunderstoreDownloadUrl, resolveThunderstoreVersion } from '../fileMetadata.js'
@@ -147,6 +148,8 @@ function buildThunderstoreSourceInstallPayload(planItem = {}, context = {}, opti
       description: toSafeText(planItem?.description || planItem?.summary),
       packageUrl: pickFirstText(planItem?.packageUrl, planItem?.profileUrl),
       dependencyRole,
+      taskDependencies: planItem.taskDependencies,
+      preventDependencyDowngrade: isDependency,
       dependencies,
       sourceModKey: ['thunderstore', community, fullName].filter(Boolean).join(':'),
       cleanupSourceArchiveAfterInstall: false,
@@ -228,32 +231,22 @@ function buildThunderstoreSourceInstallTaskEntry(planItem = {}, context = {}, op
 }
 
 async function resolveThunderstoreInstallPlanItems(payload = {}) {
-  const candidate = toPlainJson(payload?.candidate, {})
-  const fallbackItem = toPlainJson(payload?.fallbackItem || candidate, {})
   let buildPlan = payload?.buildThunderstoreInstallPlan
   if (typeof buildPlan !== 'function') {
     const thunderstoreModule = await import('../../../../ipc/game/thunderstore.js')
     buildPlan = thunderstoreModule.thunderstoreBuildSourceInstallTaskPlan
   }
 
-  if (typeof buildPlan !== 'function') {
-    return [fallbackItem]
-  }
-
-  try {
-    const result = await buildPlan({
-      community: payload?.community,
-      packageFullName: payload?.fullName,
-      versionNumber: payload?.version,
-      appId: payload?.appId,
-      packageLoader: payload?.packageLoader,
-      profileName: payload?.profileName
-    })
-    const items = Array.isArray(result?.installPlan) ? result.installPlan : []
-    return items.length ? items : [fallbackItem]
-  } catch {
-    return [fallbackItem]
-  }
+  const result = await buildPlan({
+    community: payload.community,
+    packageFullName: payload.fullName,
+    versionNumber: payload.version,
+    appId: payload.appId,
+    packageLoader: payload.packageLoader,
+    profileName: payload.profileName
+  })
+  if (!result?.installPlan?.length) throw new Error(result?.message || nativeText('thunderstoreVersionUnavailable', { name: payload.fullName }))
+  return result.installPlan
 }
 
 export async function resolveThunderstoreSourceTask(payload, candidate, context) {
@@ -318,8 +311,6 @@ export async function resolveThunderstoreSourceTask(payload, candidate, context)
     context?.thunderstore?.clientExePath
   )
   const planItems = await resolveThunderstoreInstallPlanItems({
-    candidate,
-    fallbackItem: resolvedCandidate,
     community,
     fullName,
     version,

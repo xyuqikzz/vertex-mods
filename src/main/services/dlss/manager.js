@@ -533,6 +533,7 @@ export function createDlssManager({
   }
   return {
     isBusy: () => !!operation,
+    componentStatus: payload.status,
     details,
     saveOptions,
     autoDetect,

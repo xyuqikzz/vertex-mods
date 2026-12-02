@@ -73,6 +73,7 @@ function buildGameProjectionSql(whereClause = '', params = []) {
         g.cover_image AS coverImage,
         g.background_image AS backgroundImage,
         COALESCE(SUM(CASE WHEN m.endpoint_type = 0 THEN 1 ELSE 0 END), 0) AS clientModCount,
+        COALESCE(SUM(CASE WHEN m.endpoint_type = 0 AND m.is_active = 1 THEN 1 ELSE 0 END), 0) AS clientActiveModCount,
         COALESCE(SUM(CASE WHEN m.endpoint_type = 1 THEN 1 ELSE 0 END), 0) AS serverModCount
       FROM games g
       LEFT JOIN mods m ON m.game_id = g.id

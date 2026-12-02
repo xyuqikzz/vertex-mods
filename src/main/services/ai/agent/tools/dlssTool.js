@@ -133,6 +133,10 @@ export async function prepareDlssTool(args = {}, ctx = {}, deps = {}) {
     return denied('invalid_operation', '请选择安装或还原。')
   if (plans.size >= 50) return denied('dlss_plan_limit', '待确认方案过多，请先处理已有方案。')
   const manager = await managerFor(deps)
+  if (args.operation === 'install' && manager.componentStatus && !(await manager.componentStatus()).active) {
+    const { nativeText } = await import('../../../uiLanguage.js')
+    return denied('component_activation_required', nativeText('dlssComponents.errors.component_activation_required'))
+  }
   throwIfToolAborted(ctx)
   const detail = await manager.details({ id: args.reference, signal: ctx.signal })
   if (detail.operation) return denied('binding_busy', '请等待当前安装或还原结束。')

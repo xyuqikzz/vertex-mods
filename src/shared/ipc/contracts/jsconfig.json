@@ -1,0 +1,5 @@
+{
+  "extends": "../../../../jsconfig.json",
+  "compilerOptions": { "checkJs": true, "strict": true, "types": [], "skipLibCheck": true },
+  "include": ["./*.js"]
+}

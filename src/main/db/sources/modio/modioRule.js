@@ -33,34 +33,10 @@ function normalizeRuleRecord(row = null) {
   }
 }
 
-export function ensureModioGameRuleTable() {
-  dbInstance.run(`
-    CREATE TABLE IF NOT EXISTS modio_game_rule
-    (
-      id            INTEGER PRIMARY KEY AUTOINCREMENT,
-      modio_game_id INTEGER NOT NULL,
-      game_id       INTEGER DEFAULT 0,
-      name_id       TEXT    DEFAULT '',
-      rule_version  INTEGER NOT NULL,
-      rule_json     TEXT    NOT NULL DEFAULT '{}',
-      source_type   TEXT    NOT NULL DEFAULT 'server',
-      created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      updated_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      UNIQUE (modio_game_id, rule_version)
-    );
-  `)
-
-  dbInstance.run(`
-    CREATE INDEX IF NOT EXISTS idx_modio_game_rule_latest
-    ON modio_game_rule (modio_game_id, rule_version);
-  `)
-}
-
 export function getLatestModioGameRuleByModioGameId(modioGameId) {
   const safeModioGameId = toSafeNumber(modioGameId, 0)
   if (!safeModioGameId) return null
 
-  ensureModioGameRuleTable()
 
   const sql = `
     SELECT id,
@@ -82,7 +58,6 @@ export function getLatestModioGameRuleByModioGameId(modioGameId) {
 }
 
 export function saveModioGameRuleIfNewer(payload = {}) {
-  ensureModioGameRuleTable()
 
   const safePayload = payload && typeof payload === 'object' ? payload : {}
   const modioGameId = toSafeNumber(safePayload.modioGameId, 0)

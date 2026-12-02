@@ -1,8 +1,9 @@
+import { nativeText } from '../../../services/uiLanguage.js'
 import { assertInstallSourceAvailable } from '../retiredSourceInstallGuard.js'
 import { inspectPackageInstallability } from '../../../services/packageInstallability.js'
-import { previewFingerprint } from '../../../services/mcp/installGuard.js'
+import { previewFingerprint, withMcpInstallApproval } from '../../../services/mcp/installGuard.js'
 import { mcpText } from '../../../../shared/mcp/messages.js'
-import { withDeploymentOperationContext } from '../deploymentScopeMutationLock.js'
+import { withApprovedDeploymentTargets, withDeploymentOperationContext } from '../deploymentScopeMutationLock.js'
 import { withDeferredLocalModRefresh } from '../../data/localModRefresh.js'
 import { FAILURE_STAGE, SOURCE_INSTALL_TASK_ERROR_CODE, toPlainJson, toSafeText } from './contracts.js'
 import {
@@ -69,6 +70,10 @@ function createInstallExecutionError(message = '安装失败', context = {}) {
     context.systemError || structuredResult.systemError || nestedResult.systemError,
     {}
   )
+  for (const key of ['needRecovery', 'rollbackComplete', 'rollbackFailures', 'recoveryPath', 'transactionId', 'sessionId', 'status']) {
+    const value = structuredResult[key] ?? nestedResult[key]
+    if (value !== undefined) error[key] = value
+  }
   error.previewResult = context.previewResult || null
   error.selectionRequest = structuredResult.selectionRequest || nestedResult.selectionRequest || null
   error.installResult = context.installResult || null
@@ -202,24 +207,33 @@ async function executeInstallItemInner(event, options = {}, dependencyOverrides 
   if (source === 'thunderstore' || installPayload.sourceAdapter === 'thunderstore') {
     const deps = await getInstallExecutorDeps(dependencyOverrides, { thunderstore: true })
     enterPhase('deploy')
-    const installResult = await deps.runThunderstoreStorageOperation(() =>
-      deps.thunderstoreInstallDownloadedPackages(invokeEvent, {
-        community: installPayload.community || installPayload.sourceGameId,
-        appId: installPayload.appId || installPayload.gameId,
-        packageLoader: installPayload.packageLoader,
-        profileName: installPayload.profileName,
-        items: [
+    let installResult
+    try {
+      installResult = await deps.runThunderstoreStorageOperation(() =>
+        deps.thunderstoreInstallDownloadedPackages(
+          invokeEvent,
           {
-            ...installPayload,
-            filePath,
-            archivePath: filePath
-          }
-        ]
-      })
-    )
-
-    if (!installResult?.success) {
-      throw new Error(String(installResult?.message || 'Thunderstore 安装失败'))
+            community: installPayload.community || installPayload.sourceGameId,
+            appId: installPayload.appId || installPayload.gameId,
+            packageLoader: installPayload.packageLoader,
+            profileName: installPayload.profileName,
+            items: [
+              {
+                ...installPayload,
+                filePath,
+                archivePath: filePath
+              }
+            ]
+          },
+          { signal }
+        )
+      )
+      if (!installResult?.success) {
+        throw new Error(String(installResult?.message || nativeText('thunderstoreInstallFailed')))
+      }
+    } catch (error) {
+      throwIfAborted(signal)
+      throw error
     }
 
     return {
@@ -297,9 +311,11 @@ async function executeInstallItemInner(event, options = {}, dependencyOverrides 
 
   // PR5/A2：实际落盘部署前的最后检查点——若期间被取消，则不再启动安装。
   enterPhase('deploy')
-  const installResult = await deps.installStandardSourcePackage(invokeEvent, executePayload, {
-    source
-  })
+  const execute = () => deps.installStandardSourcePackage(invokeEvent, executePayload, { source })
+  const installResult = options.mcpApproval
+    ? await withMcpInstallApproval(options.mcpApproval, () => withApprovedDeploymentTargets(
+        (previewResult.standardInstallPlan.operations || []).map((op) => op.targetPath || op.to || op.target), execute))
+    : await execute()
   if (!installResult?.success) {
     throw createInstallExecutionError(String(installResult?.message || '安装失败'), {
       previewResult,

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { VxButton } from '@renderer/component/vertex-ui'
 import { ToolIcon } from '@renderer/component/tool-page'
@@ -10,6 +10,7 @@ import { buildGamebananaDownloadTask } from '../../../../../shared/sources/gameb
 import { createGamebananaClient } from '@renderer/utils/gamebanana-api.js'
 import ipcRenderer from '@renderer/common/ipcRenderer.js'
 import { $message } from '@renderer/common/message.js'
+import { continueWorkshopTask, requestWorkshopComponent } from '@renderer/store/workshopComponent.js'
 
 // 站点详情页工具栏里的「下载模组」（GameBanana、Steam 创意工坊）。只下载，不写入游戏。
 // GameBanana 用统一的安装确认弹窗选文件；Steam 直接提交。提交失败的原因通过 error 事件交给页面。
@@ -34,6 +35,13 @@ const detail = ref(null)
 const selectedId = ref('')
 const api = createGamebananaClient()
 let generation = 0
+let disposed = false
+
+const isWorkshopPage = () => !disposed && props.active && props.source === 'steam-workshop'
+watch(isWorkshopPage, active => {
+  if (active) void requestWorkshopComponent({ automatic: true, isCurrent: isWorkshopPage })
+}, { immediate: true })
+onBeforeUnmount(() => { disposed = true })
 
 watch(
   () => props.url,
@@ -161,10 +169,16 @@ async function download() {
     )
     if (!response?.success)
       throw new Error(response?.message || t('siteDetail.download.submitFailed'))
+    if (await continueWorkshopTask(response) === false) {
+      $message.warning(t('workshopComponent.taskSaved'))
+      return
+    }
     $message.success(t('siteDetail.download.queued'))
   } catch (failure) {
     if (current === generation)
-      emit('error', failure?.message || t('siteDetail.download.submitFailed'))
+      emit('error', failure?.code === 'component_platform_unsupported'
+        ? t('workshopComponent.errors.component_platform_unsupported')
+        : failure?.message || t('siteDetail.download.submitFailed'))
   } finally {
     busy.value = false
   }

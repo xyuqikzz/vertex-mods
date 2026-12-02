@@ -1,3 +1,5 @@
+import { handleInstallWrite } from '../install-write-handler.js'
+import { nativeText } from '../../../services/uiLanguage.js'
 import { ipcMain } from '../../../security/ipc.js'
 import { SOURCE_INSTALL_TASK_CHANNELS } from './contracts.js'
 import {
@@ -15,7 +17,7 @@ import {
   retrySourceInstallTask
 } from './orchestrator.js'
 import { recoverSourceInstallTasksOnStartup } from './taskRecovery.js'
-import { ensureSourceInstallTaskTables } from './taskStore.js'
+import { sanitizePersistedSourceInstallTaskData } from './taskStore.js'
 import { emitJobUpdated } from './taskEvents.js'
 import { runTaskCollectionMutation } from './taskCollectionMutation.js'
 import { isThunderstoreStorageMigrationActive } from '../../../services/profiles/thunderstoreStorage.js'
@@ -41,19 +43,20 @@ function createTaskCollectionChangeOptions(changeType = '') {
 }
 
 export function sourceInstallTaskIndex() {
-  ensureSourceInstallTaskTables()
+  sanitizePersistedSourceInstallTaskData()
   recoverSourceInstallTasksOnStartup()
   initSourceInstallTaskOrchestrator()
 
-  ipcMain.handle(SOURCE_INSTALL_TASK_CHANNELS.CREATE, async (event, payload = {}) => {
+  handleInstallWrite(SOURCE_INSTALL_TASK_CHANNELS.CREATE, (event, payload) => {
     if (isThunderstoreTaskPayload(payload) && isThunderstoreStorageMigrationActive()) {
       return {
         success: false,
         code: 'thunderstore_storage_busy',
-        message: 'Thunderstore 文件正在迁移，请稍后再提交安装任务'
+        messageKey: 'ipcContract.storageBusy',
+        message: nativeText('ipcContract.storageBusy')
       }
     }
-    return await createSourceInstallTask(event, payload)
+    return createSourceInstallTask(event, payload)
   })
 
   ipcMain.handle(SOURCE_INSTALL_TASK_CHANNELS.LIST, async (_event, payload = {}) => {
@@ -77,7 +80,7 @@ export function sourceInstallTaskIndex() {
       return {
         success: false,
         code: 'thunderstore_storage_busy',
-        message: 'Thunderstore 文件正在迁移，请稍后恢复安装任务'
+        message: nativeText('ipcContract.storageBusy')
       }
     }
     return await resumeSourceInstallTask(event, payload)
@@ -96,7 +99,7 @@ export function sourceInstallTaskIndex() {
       return {
         success: false,
         code: 'thunderstore_storage_busy',
-        message: 'Thunderstore 文件正在迁移，请稍后重试安装任务'
+        message: nativeText('ipcContract.storageBusy')
       }
     }
     return await retrySourceInstallTask(event, payload)

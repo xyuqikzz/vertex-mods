@@ -7,6 +7,7 @@ import { useI18n } from 'vue-i18n'
 import { $message } from '@renderer/common/message.js'
 import { sanitizeIpcPayload } from '@renderer/utils/ipc-payload.js'
 import { useModSourceProfiles } from '@renderer/hooks/useModSourceProfiles.js'
+import { continueWorkshopTask, requestWorkshopComponent, workshopComponent } from '@renderer/store/workshopComponent.js'
 
 export function useCommunityInstall(identity) {
   const { t } = useI18n()
@@ -111,10 +112,17 @@ export function useCommunityInstall(identity) {
       if (!result.success || result.data?.success === false)
         throw new Error(result.message || result.data?.message || t('modBrowser.submitFailed'))
       files.value.open = false
+      if (identity.source === 'steam-workshop' && await continueWorkshopTask(result.data) === false) {
+        $message.warning(t('workshopComponent.taskSaved'))
+        return
+      }
       $message.success(mode === 'install' ? t('modBrowser.queued') : t('modBrowser.queuedDownload'))
     } catch (error) {
-      files.value.error = error.message
-      $message.error(error.message)
+      const message = error.code === 'component_platform_unsupported'
+        ? t('workshopComponent.errors.component_platform_unsupported')
+        : error.message || t('modBrowser.submitFailed')
+      files.value.error = message
+      $message.error(message)
     } finally {
       files.value.busy = false
       busy.value = { ...busy.value, [detail.id]: false }
@@ -152,6 +160,8 @@ export function useCommunityInstall(identity) {
       disabled: !hasRule.value || contextBusy.value
     },
     { key: 'open-root', label: t('modBrowser.openRoot'), placement: 'more', visible: canManage.value },
+    { key: 'workshop-component', label: t('workshopComponent.download'), placement: 'more',
+      visible: identity.source === 'steam-workshop' && workshopComponent.status.value?.supported && !workshopComponent.status.value.ready },
     { key: 'source', label: t('modBrowser.openSource'), placement: 'more' },
     { key: 'back', label: t('modBrowser.back'), placement: 'more' }
   ])
@@ -163,6 +173,9 @@ export function useCommunityInstall(identity) {
     sourcePlatform: identity.source
   }))
   async function headerAction(key) {
+    if (key === 'workshop-component') {
+      await requestWorkshopComponent().catch(() => $message.error(t('workshopComponent.errors.component_failed')))
+    }
     if (key === 'scan') await loadContext()
     if (key === 'manual-bind') await loadContext(true)
     if (key === 'profile') profileOpen.value = true

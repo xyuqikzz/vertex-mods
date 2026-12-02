@@ -16,10 +16,7 @@ import AiAgentMascot from '@renderer/component/ai-agent-mascot.vue'
 import GlobalConfirmDialogHost from '@renderer/component/global-confirm-dialog-host.vue'
 import GlobalMessageTipHost from '@renderer/component/global-message-tip-host.vue'
 import LifecycleAuthorizationDialogHost from '@renderer/component/lifecycle-authorization-dialog-host.vue'
-import NexusManualDownloadDialog from '@renderer/views/game/sourceModpack/component/NexusManualDownloadDialog.vue'
 import { VxConfirmModal } from '@renderer/component/vertex-ui'
-import VxpackExportDialog from '@renderer/views/game/vxpack/VxpackExportDialog.vue'
-import OfflinePackImportDialog from '@renderer/views/game/vxpack/OfflinePackImportDialog.vue'
 import {
   OFFLINE_PACK_EXPORT_EVENT,
   OFFLINE_PACK_IMPORT_EVENT
@@ -33,7 +30,18 @@ import {
 import { useAiPageContext } from '@renderer/composables/useAiPageContext.js'
 import { sanitizeIpcPayload } from '@renderer/utils/ipc-payload.js'
 
-// 外部智能体审批窗按需加载，不计入首屏入口。
+import { afterFirstOpen } from '@renderer/composables/after-first-open.js'
+import { mcpState, startMcpState } from '@renderer/component/mcp/mcp-state.js'
+
+const OfflinePackImportDialog = defineAsyncComponent(
+  () => import('@renderer/views/game/vxpack/OfflinePackImportDialog.vue')
+)
+const VxpackExportDialog = defineAsyncComponent(
+  () => import('@renderer/views/game/vxpack/VxpackExportDialog.vue')
+)
+const NexusManualDownloadDialog = defineAsyncComponent(
+  () => import('@renderer/views/game/sourceModpack/component/NexusManualDownloadDialog.vue')
+)
 const McpApprovalHost = defineAsyncComponent(
   () => import('@renderer/component/mcp/McpApprovalHost.vue')
 )
@@ -52,6 +60,13 @@ const offlinePackExportOpen = ref(false)
 const offlinePackExportPayload = ref({})
 const offlinePackDragActive = ref(false)
 const offlinePackDragInvalid = ref(false)
+const mountImport = afterFirstOpen(() => offlinePackImportOpen.value)
+const mountExport = afterFirstOpen(() => offlinePackExportOpen.value)
+const mountNexus = afterFirstOpen(() => nexusAuthorizationPanel.state.open)
+const mountMcp = afterFirstOpen(
+  () => mcpState.snapshot && (mcpState.approvalsOpen || mcpState.snapshot.pending?.length)
+)
+
 let offlinePackDragDepth = 0
 let internalFileDrag = false
 
@@ -60,6 +75,7 @@ onMounted(async () => {
     router.replace('/app/ai-assistant-sidecar')
     return
   }
+  startMcpState()
   ipcRenderer
     .invoke('ai-assistant-window:state')
     .then((state) => aiAssistantStore.applyAssistantWindowState(state))
@@ -324,21 +340,21 @@ useIpc('offline-pack:open', (payload = {}) => {
         <LifecycleAuthorizationDialogHost
           v-if="!isAssistantSidecarWindow"
         />
-        <McpApprovalHost v-if="!isAssistantSidecarWindow" />
+        <McpApprovalHost v-if="!isAssistantSidecarWindow && mountMcp" />
         <OfflinePackImportDialog
-          v-if="!isAssistantSidecarWindow"
+          v-if="!isAssistantSidecarWindow && mountImport"
           v-model="offlinePackImportOpen"
           :package-path="offlinePackPackagePath"
         />
         <VxpackExportDialog
-          v-if="!isAssistantSidecarWindow"
+          v-if="!isAssistantSidecarWindow && mountExport"
           v-model="offlinePackExportOpen"
           :payload="offlinePackExportPayload"
           :items="offlinePackExportPayload.exportItems || offlinePackExportPayload.items || []"
           :context="offlinePackExportPayload"
         />
         <NexusManualDownloadDialog
-          v-if="!isAssistantSidecarWindow"
+          v-if="!isAssistantSidecarWindow && mountNexus"
           :open="nexusAuthorizationPanel.state.open"
           :job-id="nexusAuthorizationPanel.state.jobId"
           :item-id="nexusAuthorizationPanel.state.itemId"

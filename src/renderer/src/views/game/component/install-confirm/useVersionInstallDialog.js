@@ -195,13 +195,14 @@ export function useVersionInstallDialog(props, emit, options) {
   })
 
   const dependencies = computed(() => {
+    if (options.resolvedDependencies) return options.resolvedDependencies(modal.value)
     const preview = dependencyItems.value.slice(0, VERSION_DEPENDENCY_PREVIEW_LIMIT)
     const more = Math.max(selectedDependencyCount.value - preview.length, 0)
-    const statusText = isDownload.value ? '安装时解析' : '自动安装'
+    const statusText = uiText(isDownload.value ? 'ui.resolveDuringInstallation' : 'ui.installAutomatically')
     return {
       state: isDependencyResolving.value ? 'resolving' : 'ready',
       count: selectedDependencyCount.value,
-      progressText: preview.length ? '正在补充依赖详情…' : '正在解析依赖…',
+      progressText: uiText(preview.length ? 'ui.loadingAdditionalDependencyDetails' : 'ui.resolvingDependencies'),
       summary:
         !isDependencyResolving.value && selectedDependencyCount.value
           ? {
@@ -214,7 +215,7 @@ export function useVersionInstallDialog(props, emit, options) {
       items: preview.map((dependency) => ({
         key: dependency.key,
         name: dependency.packageName,
-        meta: [dependency.requiredVersion || '自动匹配版本', dependency.namespace]
+        meta: [dependency.requiredVersion || uiText('modBrowser.matchVersion'), dependency.namespace]
           .filter(Boolean)
           .join(' · '),
         status: 'install',
@@ -234,8 +235,8 @@ export function useVersionInstallDialog(props, emit, options) {
       rows.push({
         get label() { return uiText('siteDetail.download.writeTo') },
         value: isDownload.value
-          ? '下载目录（不写入游戏）'
-          : `${options.profileLabel} ${profileName} 的独立目录`,
+          ? uiText('siteDetail.download.downloadDir')
+          : uiText('ui.separateFolderForValueValue', { value1: options.profileLabel, value2: profileName }),
         small: true
       })
     }
@@ -245,8 +246,8 @@ export function useVersionInstallDialog(props, emit, options) {
   const footerHint = computed(() => {
     if (modal.value.versionListLoading) return ''
     if (!versions.value.length) return ''
-    if (!modal.value.versionNumber) return '请选择一个版本'
-    if (selectionUnchanged.value) return '已是当前版本，请选择其他版本'
+    if (!modal.value.versionNumber) return uiText('ui.chooseAVersion')
+    if (selectionUnchanged.value) return uiText('ui.theTargetVersionIsTheSameAsTheInstalledVersion')
     return ''
   })
 
@@ -302,14 +303,14 @@ export function useVersionInstallDialog(props, emit, options) {
     get emptyText() { return uiText('ui.noVersionsAvailable') },
     busy: !!modal.value.confirmLoading,
     selectionType: 'single',
-    selectionTitle: '选择版本',
-    selectionCaption: '最新版本在前',
-    nameLabel: '版本',
+    selectionTitle: uiText('tools.chooseVersion'),
+    selectionCaption: uiText('modBrowser.latestFirst'),
+    nameLabel: uiText('siteDetail.download.columnVersion'),
     columns: columns.value,
     items: items.value,
     selectedKeys: selectedKeys.value,
     sharedDescription: sharedDescription.value,
-    planTitle: isSwitch.value ? '切换计划' : isDownload.value ? '下载计划' : '安装计划',
+    planTitle: uiText(isSwitch.value ? 'modBrowser.switchPlan' : isDownload.value ? 'siteDetail.download.planTitle' : 'modBrowser.installPlan'),
     target: target.value,
     showSelected: false,
     versionSummary: versionSummary.value,

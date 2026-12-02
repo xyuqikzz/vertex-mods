@@ -25,7 +25,8 @@ import { useSourceDescriptionTranslation } from '@renderer/composables/source-de
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { Modal } from 'ant-design-vue'
+import { Button as AButton, Select as ASelect } from 'ant-design-vue'
+import { confirmDialog } from '@renderer/common/confirm-dialog.js'
 import { openLocalModsWithGameRootCheck } from '@renderer/views/game/source/local-mod-binding.js'
 import { openSourceModpackUpdate } from '@renderer/views/game/source/source-list-navigation.js'
 import PageBody from '@renderer/component/page-body.vue'
@@ -410,7 +411,8 @@ const listItems = computed(() =>
       translatedTitle,
       subtitle: [item.username, item.version_string].filter(Boolean).join(' / '),
       description: toSafeText(item.tag_line || stripHtml(item.description), uiText('ui.noDescription')),
-      translatedDescription,      cover: item.image_url || item.icon_url,
+      translatedDescription,
+      cover: item.image_url || item.icon_url,
       tags: ['VAM-Hub', item.type, item.category].filter(Boolean),
       downloadCount: formatNumber(item.download_count),
       detailText: '详情',
@@ -2099,7 +2101,7 @@ const {
   }),
   refreshInstalled: (action) => (action === 'switch' ? refreshInstalledVamHubMods() : undefined),
   message: $message,
-  confirm: (options) => Modal.confirm(options),
+  confirm: confirmDialog,
   profileSwitching,
   profileSwitchProgress,
   createProfileModal

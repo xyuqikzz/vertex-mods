@@ -1,6 +1,6 @@
 import fs from 'fs'
 import path from 'path'
-import { PRECHECK_STATUS, parseJsonObject, toSafeText } from './contracts.js'
+import { PRECHECK_STATUS, TERMINAL_ITEM_STATES, parseJsonObject, resolveArtifactDownloadUrl, toSafeText } from './contracts.js'
 import { resolveNexusAuthorizationTarget } from './nexusAuthorizationTask.js'
 import { normalizeWorkshopTarget } from '../../../../shared/sources/steam-workshop.js'
 
@@ -72,6 +72,7 @@ export function runInstallPrecheck(options = {}) {
   const items = Array.isArray(options.items) ? options.items : []
   const artifacts = Array.isArray(options.artifacts) ? options.artifacts : []
   const artifactMap = new Map(artifacts.map((item) => [toSafeText(item.artifact_key), item]))
+  const workshopComponent = options.workshopComponent
   const checks = []
 
   if (items.length > 0) {
@@ -113,6 +114,13 @@ export function runInstallPrecheck(options = {}) {
     const artifact = artifactMap.get(artifactKey)
     const title = toSafeText(item.title, '安装项')
     const metadata = resolveMetadata(item)
+    const filePath = toSafeText(artifact?.file_path)
+    const fileExists = Boolean(filePath && fs.existsSync(filePath))
+    const thunderstore = artifact?.source === 'thunderstore'
+    const downloadUrl = thunderstore ? resolveArtifactDownloadUrl(metadata.entry, artifact) : toSafeText(artifact?.download_url)
+    const workshopTarget = metadata.source === 'steam-workshop' ? metadata.entry?.item?.workshopDownload : null
+    // 恢复任务时不为已结束的工坊项重新要求下载插件。
+    if (workshopTarget && TERMINAL_ITEM_STATES.has(item.state)) continue
     const installPayload =
       metadata.installPayload && typeof metadata.installPayload === 'object'
         ? metadata.installPayload
@@ -128,9 +136,20 @@ export function runInstallPrecheck(options = {}) {
           { itemId: item.item_id, artifactKey }
         )
       )
-    } else if (toSafeText(artifact.file_path)) {
+    } else if (workshopTarget && !fileExists) {
+      try {
+        normalizeWorkshopTarget(workshopTarget)
+        if (workshopComponent) {
+          checks.push(createCheck(`workshop_component:${item.item_id}`, PRECHECK_STATUS.BLOCKED,
+            workshopComponent.title, workshopComponent.message, { code: workshopComponent.code }))
+        } else {
+          checks.push(createCheck(`workshop:${item.item_id}`, PRECHECK_STATUS.PASSED, 'Steam下载', 'Steam 下载目标已准备'))
+        }
+      } catch {
+        checks.push(createCheck(`workshop:${item.item_id}`, PRECHECK_STATUS.BLOCKED, 'Steam下载', 'Steam 下载目标无效'))
+      }
+    } else if (filePath && (fileExists || downloadUrl || !thunderstore)) {
       // 文件不在了会自动重新下载，不算警告。
-      const fileExists = fs.existsSync(artifact.file_path)
       checks.push(
         createCheck(
           `artifact_file:${item.item_id}`,
@@ -140,7 +159,7 @@ export function runInstallPrecheck(options = {}) {
           { path: artifact.file_path, artifactKey, exists: fileExists }
         )
       )
-    } else if (toSafeText(artifact?.download_url || artifact?.file_path)) {
+    } else if (downloadUrl) {
       checks.push(
         createCheck(
           `artifact_source:${item.item_id}`,
@@ -150,13 +169,6 @@ export function runInstallPrecheck(options = {}) {
           { artifactKey }
         )
       )
-    } else if (metadata.source === 'steam-workshop' && metadata.entry?.item?.workshopDownload) {
-      try {
-        normalizeWorkshopTarget(metadata.entry.item.workshopDownload)
-        checks.push(createCheck(`workshop:${item.item_id}`, PRECHECK_STATUS.PASSED, 'Steam下载', 'Steam 下载目标已准备'))
-      } catch {
-        checks.push(createCheck(`workshop:${item.item_id}`, PRECHECK_STATUS.BLOCKED, 'Steam下载', 'Steam 下载目标无效'))
-      }
     } else if (resolveNexusAuthorizationTarget({ ...item, metadata })) {
       checks.push(
         createCheck(
