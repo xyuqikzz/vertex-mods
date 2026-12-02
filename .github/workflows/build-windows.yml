@@ -77,6 +77,22 @@ jobs:
         run: |
           npm install --global npm@10.9.2
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # tar 8 cannot use node-gyp's legacy streaming extractor. Pass a verified local header archive.
+          $nodeVersion = (node -p 'process.version').Trim()
+          if ($LASTEXITCODE -ne 0 -or $nodeVersion -notmatch '^v\d+\.\d+\.\d+$') {
+            throw 'Could not determine the build Node.js version'
+          }
+          $distribution = "https://nodejs.org/download/release/$nodeVersion"
+          $headerName = "node-$nodeVersion-headers.tar.gz"
+          $headerArchive = Join-Path $env:RUNNER_TEMP $headerName
+          $checksums = (Invoke-WebRequest -Uri "$distribution/SHASUMS256.txt" -TimeoutSec 60).Content
+          $checksum = [regex]::Match($checksums, "(?m)^([a-f0-9]{64})  $([regex]::Escape($headerName))\r?$")
+          if (!$checksum.Success) { throw 'Node.js header checksum is missing' }
+          Invoke-WebRequest -Uri "$distribution/$headerName" -OutFile $headerArchive -TimeoutSec 60
+          if ((Get-FileHash -LiteralPath $headerArchive -Algorithm SHA256).Hash -ine $checksum.Groups[1].Value) {
+            throw 'Node.js header checksum mismatch'
+          }
+          $env:npm_config_tarball = $headerArchive
           npm ci --no-audit --no-fund
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
